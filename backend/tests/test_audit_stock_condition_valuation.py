@@ -6,6 +6,7 @@ from hashlib import sha256
 import duckdb
 import pytest
 
+from scripts.research.audit_stock_common_equity_limits import _limit, energy_eps, rail_eps
 from scripts.research.audit_stock_condition_valuation import (
     _file_metrics,
     _receipt,
@@ -92,3 +93,45 @@ def test_lower_limit_rounds_the_exchange_price_and_enforces_a_tick():
     assert earliest_band_touch("603898.SH", D("0.03"), D("0.01"), through=3) == (
         2, [D("0.02"), D("0.01"), D("0.01")],
     )
+
+
+def test_energy_common_profit_handles_eps_precision_and_other_equity():
+    prior = {"shares": "4757389916", "treasury": "0", "basic_eps": "0.3555",
+             "parent_profit": "1964477405.04", "parent_recurring": "1799952781.71"}
+    annual = {"weighted_shares": "4757389916", "ordinary_profit": "1480300376.89",
+              "ordinary_recurring": "1249670885.97"}
+    current = {"shares": "4757389916", "treasury": "0", "basic_eps": "0.40",
+               "parent_profit": "2210230812.81", "parent_recurring": "2150099223.92",
+               "parent_equity": "52366143198.80", "other_equity": "18798811320.76"}
+    result = energy_eps(prior, annual, current)
+    lower, upper = result["eps"]
+    assert upper - lower == D("0.01010")
+    assert result["equity"] == D("33567331878.04")
+    ordinary = _limit("000027.SZ", D("6.38"), D("6.23"), lower, D("10.58"))
+    recurring = _limit("000027.SZ", D("6.38"), D("6.23"), result["recurring_eps"][0], D("10.58"))
+    assert (ordinary["limit"], ordinary["first_day"]) == (D("5.25"), 2)
+    assert (recurring["limit"], recurring["first_day"]) == (D("4.86"), 3)
+    with pytest.raises(ValueError, match="share base"):
+        energy_eps(prior, annual, {**current, "shares": "4757389917"})
+
+
+def test_rail_buyback_uses_both_share_classes_and_only_incremental_principal():
+    prior = {"parent_profit": "1456266050", "parent_recurring": "1103490432"}
+    annual = {"parent_profit": "1425789018", "parent_recurring": "1062284265"}
+    current = {"parent_profit": "1359060714", "parent_recurring": "1364880358",
+               "prior_cmp_parent_profit": prior["parent_profit"],
+               "prior_cmp_parent_recurring": prior["parent_recurring"],
+               "parent_equity": "29109563723", "shares": "7083537000",
+               "treasury_cost": "59999817"}
+    interim = {"repurchased_as_of_period": "20012300", "repurchase_paid_pre_fee": "59995617"}
+    final = {"repurchased": "32653700", "repurchase_paid_pre_fee": "99999171",
+             "before_total": "7083537000", "after_total": "7050883300",
+             "after_a": "5619583300", "after_h": "1431300000"}
+    result = rail_eps(prior, annual, current, interim, final)
+    assert result["equity"] == D("29069560169")
+    assert result["shares"] == D("7050883300")
+    assert _limit("601333.SH", D("3.20"), D("3.16"), result["eps"][0], D("6.18"))["limit"] == D(
+        "2.82",
+    )
+    with pytest.raises(ValueError, match="both ordinary share classes"):
+        rail_eps(prior, annual, current, interim, {**final, "after_h": "0"})
