@@ -17,6 +17,7 @@ from scripts.research.audit_stock_historical_valuation import _filings, issuer_r
 from scripts.research.challenge_conditional_fill_paths import (
     BUY_BUDGET,
     CASES,
+    HOLD_SESSIONS,
     INITIAL_CASH,
     LOT,
     THROUGH,
@@ -26,12 +27,17 @@ from scripts.research.challenge_conditional_fill_paths import (
     SecondBuySnapshot,
     Tape,
     _fee,
+    _known_close,
     _markdown_ledger,
     _plans,
     read_tape,
     replay,
 )
-from scripts.research.challenge_conditional_portfolio_drawdown import MAX_DRAWDOWN, price_step
+from scripts.research.challenge_conditional_portfolio_drawdown import (
+    MAX_DRAWDOWN,
+    Position,
+    price_step,
+)
 from scripts.research.challenge_stock_drawdown_path import (
     ExitPosition,
     drawdown_bound,
@@ -252,17 +258,71 @@ def _ready_to_replay(
 def _path_table(paths: list[Account]) -> list[str]:
     table = [
         "| 情景编号 | 成交买入次数 | 成交卖出次数 | 最多同时持有证券数 |"
-        " 期末持仓（股） | 期末现金 | 期末净值 | 收盘最大回撤 | 盘中回撤上界 |",
-        "| ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |",
+        " 期末持仓（股） | 期末现金 | 期末净值 | 窗内收盘最大回撤 |"
+        " 窗内盘中回撤上界 | 期末退出状态 |",
+        "| ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | --- |",
     ]
     for number, path in enumerate(paths, 1):
         fills = Counter(a.order.side for a in path.attempts if a.fill_quantity > 0)
         holdings = "、".join(f"{p.symbol} {p.quantity}" for p in path.holdings) or "空仓"
+        if path.pending and path.pending.side == "buy":
+            status = f"待买 {path.pending.symbol}，须确认撤销"
+        elif path.holdings:
+            status = "持仓未退出"
+        else:
+            status = "空仓，无活动单"
         table.append(
             f"| {number} | {fills['buy']} | {fills['sell']} | {path.maximum_positions} |"
             f" {holdings} | {path.cash:.2f} | {path.equity:.2f} |"
-            f" {path.drawdown:.4%} | {path.drawdown_ceiling:.4%} |"
+            f" {path.drawdown:.4%} | {path.drawdown_ceiling:.4%} | {status} |"
         )
+    return table
+
+
+def _exit_tail_legs(tape: Tape, path: Account, refusals: int) -> tuple[ExitPosition, ...]:
+    """Latest whole-lot exits, with no more buys and one attempt per opening."""
+    if path.pending and path.pending.side == "buy":
+        return ()
+    pending_symbol = path.pending.symbol if path.pending else None
+    holdings = sorted(path.holdings, key=lambda p: (p.symbol != pending_symbol, p.acquired))
+    last_index = len(tape.days) - 1
+    deadline = 0
+    legs = []
+    for holding in holdings:
+        close = _known_close(tape, holding.symbol, tape.days[-1])
+        if close is None or holding.quantity != LOT:
+            return ()
+        due = 1 if holding.symbol == pending_symbol else (
+            holding.acquired + HOLD_SESSIONS - last_index
+        )
+        deadline = max(due, deadline + 1) + refusals
+        legs.append(ExitPosition(Position(holding.symbol, holding.quantity, close), deadline))
+    return tuple(legs)
+
+
+def _exit_tail_table(tape: Tape, paths: list[Account]) -> list[str]:
+    table = [
+        "| 未退出情景 | 窗后每股可连续零成交次数（假设） | 最迟完成开盘序号 |"
+        " 整手退出费用上界 | 含窗后盘中回撤上界 |",
+        "| ---: | ---: | --- | ---: | ---: |",
+    ]
+    for number, path in enumerate(paths, 1):
+        if not path.holdings:
+            continue
+        for refusals in (0, 3, REFUSALS):
+            legs = _exit_tail_legs(tape, path, refusals)
+            if not legs:
+                table.append(f"| {number} | — | 待买未撤销或末日持仓输入缺证据 | — | — |")
+                break
+            fees = sum(sale_fee_cap(leg, tape.days[-1]) for leg in legs)
+            tail = drawdown_bound(legs, cash=path.cash, prior_peak=path.peak_ceiling,
+                                  total_debit=fees, intraday=True)
+            ceiling = max(path.drawdown_ceiling, tail.ceiling)
+            deadlines = "、".join(f"{leg.position.symbol} 第 {leg.last_open} 开" for leg in legs)
+            table.append(f"| {number} | {refusals} | {deadlines} | {fees:.4f} | {ceiling:.4%} |")
+    if len(table) == 2:
+        return []
+    table.append("| — | 无可验证拒卖上限 | 无有效交接与退出证据 | — | 无法验证 |")
     return table
 
 
@@ -335,6 +395,9 @@ def main(argv: list[str] | None = None) -> None:
     if not counts:
         print("| 无次单评估 | 0 |")
     print("\n".join(("", *_path_table(paths))))
+    tail = _exit_tail_table(tape, paths)
+    if tail:
+        print("\n".join(("", *tail)))
     print(f"\n| 下方逐日账本对应情景编号 |\n| ---: |\n| {number} |")
     if example.second_buy_reviews:
         print("\n".join(("", *_decision_table(example, versions))))

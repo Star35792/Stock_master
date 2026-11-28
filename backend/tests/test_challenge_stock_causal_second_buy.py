@@ -10,6 +10,7 @@ from scripts.research import challenge_stock_causal_second_buy as causal
 from scripts.research.challenge_conditional_fill_paths import (
     Account,
     Holding,
+    Order,
     Plan,
     SecondBuyDecision,
     SecondBuySnapshot,
@@ -167,6 +168,34 @@ def _tape(*, second_close: str = "3.20") -> Tape:
             )
             prior = close
     return Tape(review, days, bars)
+
+
+def test_open_tail_serializes_sell_priority_and_restarts_refusal_scenarios() -> None:
+    tape = _tape()
+    end = len(tape.days) - 1
+    # An unresolved old sale occupies the next opening. The recent holding must age.
+    path = Account(
+        cash=D("99182.95"),
+        holdings=(Holding(FIRST, 100, 0), Holding(SECOND, 100, end - 1)),
+        pending=Order("sell", FIRST, 100, D("5.74"), None),
+    )
+    zero = causal._exit_tail_legs(tape, path, 0)
+    assert [(leg.position.symbol, leg.last_open) for leg in zero] == [(FIRST, 1), (SECOND, 4)]
+    many = causal._exit_tail_legs(tape, path, 30)
+    assert [(leg.position.symbol, leg.last_open) for leg in many] == [(FIRST, 31), (SECOND, 62)]
+    tail = causal._exit_tail_table(tape, [Account(), path])
+    assert tail[2].startswith(f"| 2 | 0 | {FIRST} 第 1 开、{SECOND} 第 4 开 |")
+    assert tail[-1].endswith("| 无法验证 |")
+    assert causal._exit_tail_table(tape, [Account()]) == []
+
+    pending_buy = replace(path, holdings=path.holdings[:1],
+                          pending=Order("buy", SECOND, 100, D("2.82"), end + 1))
+    assert causal._exit_tail_legs(tape, pending_buy, 0) == ()
+    assert "须确认撤销" in causal._path_table([pending_buy])[-1]
+    assert "待买未撤销" in causal._exit_tail_table(tape, [pending_buy])[2]
+    incomplete = dict(tape.bars)
+    del incomplete[SECOND, tape.days[-1]]
+    assert causal._exit_tail_legs(replace(tape, bars=incomplete), path, 0) == ()
 
 
 def test_second_buy_recomputes_reach_risk_and_cash_from_prior_snapshot() -> None:
