@@ -68,9 +68,15 @@ def _screen(signal: Signals, valuations: list[tuple], target: date) -> dict:
 
     cap = min(min(close * 15 / pe, close * Decimal("1.5") / pb)
               for _, close, pe, pb, _, _ in usable).quantize(CENT, ROUND_DOWN)
+    return {**result, **price_scenario(signal, cap, target),
+            "valuation_ids": [row[0] for row in usable]}
+
+
+def price_scenario(signal: Signals, cap: Decimal, target: date) -> dict:
+    """Evaluate a supplied price cap against the ordinary-band and first-buy scenarios."""
     limit = min(cap, signal.technical_limit)
-    result.update(valuation_ids=[row[0] for row in usable], valuation_cap=cap,
-                  scenario_limit=limit)
+    result = {"valuation_cap": cap, "scenario_limit": limit, "day_three_floor": None,
+              "earliest_touch": None, "stress_shares": 0}
     if limit < CENT:
         return {**result, "reason": "价格不足一分"}
     if signal.close % CENT:

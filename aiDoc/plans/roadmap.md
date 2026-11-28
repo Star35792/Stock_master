@@ -354,6 +354,8 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 
 [可信日线修订时间核对](../data/20261128-1303-stock-daily-revision-timestamps.md)定位了 11 月 27 日信号的 25,384 条选定 raw 时间倒置。批量构建和共享构建在市场行修订时记录新事务时间，历史倒置继续按严格时点规则拒绝。
 
+[技术前二十估值覆盖](../research/20261128-1313-stock-vendor-valuation-coverage.md)用同日同可信收盘的供应商原件对照，7 只通过三日可达及首单压力情景，其中四只是银行。原冻结前瞻继续单独观察，组合成交与回撤仍待证据。
+
 [主板股票决策时点及独立交易证据](../data/20261125-1006-stock-decision-time-evidence.md)按次开竞价前检查 21 日量价血缘，找到 4 个新增广覆盖价量信号日。交易所公告证实历史风险警示标签错位，BaoStock 逐股历史字段和分钟样本已留 raw，并发现日线与分钟低点冲突。尚未发布或形成新样本外收益证据。
 
 状态：单次回测研究合同闭环已完成；批量运行、跨运行比较、基准比较、样本外验证区间合同和交易日滚动窗口规划与执行 API 已交付。样本外运行只执行测试区间；滚动窗口通过 `POST /api/v1/strategy-research/rolling-backtests` 可执行，每个窗口生成独立 `backtest_run` 并绑定到 `strategy.training_artifact` 的不可变训练产物（含训练期因子快照与 SHA-256）。滚动执行仍由调用方指定公共策略参数；平台内训练选参首切片已交付（2026-10-24）：`selection_policy=training_ic_v1` 可选启用，逐训练窗按预注册 RankIC 门槛（|mean RankIC1|≥0.02、|IR|≥0.30、方向正率≥0.55、观测≥10）从候选池自动选因子与方向（相对先验只维持或拒绝，<60 开市日的窗不允许翻转），选择证据写入 artifact 快照 v2，window_id 追加 `|sel-<policy>-<config_hash8>` 后缀隔离不同配置，测试窗纯样本外执行；默认不启用时行为与历史逐字节一致。政策定义与四角色评审裁决见 `aiDoc/plans/20261024-1522-training-window-selection-plan.md`。

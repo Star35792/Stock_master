@@ -1,6 +1,7 @@
 from base64 import b64decode
 from contextlib import nullcontext
 from datetime import date, datetime
+from decimal import Decimal
 from hashlib import sha256
 from http.client import IncompleteRead
 from io import BytesIO
@@ -13,17 +14,24 @@ from app.database.session import initialize_database
 from app.models.raw import ImportBatch, RawVendorSnapshot
 from scripts.ingest import collect_tencent_stock_bands as capture
 from scripts.ingest.collect_tencent_stock_bands import SHANGHAI, parse_bands
+from scripts.research.audit_stock_valuation_coverage import _quote_rows
 
 DAY = date(2026, 11, 30)
 CODES = {"sh601166": "601166.SH"}
 
 
-def _reply(clock: str, *, code: str = "601166", upper: str = "22.14") -> bytes:
+def _reply(
+    clock: str, *, code: str = "601166", upper: str = "22.14", volume: str = "0", pe: str = "10",
+) -> bytes:
     fields = ["0"] * 49
     fields[1] = "兴业银行"
     fields[2] = code
+    fields[3] = "20"
     fields[4] = "20.13"
+    fields[6] = volume
     fields[30] = clock
+    fields[39] = pe
+    fields[46] = "1.20"
     fields[47] = upper
     fields[48] = "18.12"
     return ('v_sh601166="' + "~".join(fields) + '";').encode("gb18030")
@@ -70,6 +78,20 @@ def test_capture_rejects_invalid_quote_rows(content, status):
         trade_date=DAY, codes=CODES,
     )
     assert rows == {"601166.SH": {"status": status}}
+
+
+def test_valuation_reads_reported_loss_without_using_intraday_or_duplicate_quote():
+    observed = datetime(2026, 11, 28, 13, 10, tzinfo=SHANGHAI)
+    symbols = list(CODES.values())
+    loss = _reply("20261127161430", volume="27", pe="-12")
+    assert _quote_rows(loss, symbols, observed) == {
+        "601166.SH": (Decimal("20"), Decimal("-12"), Decimal("1.20")),
+    }
+    assert _quote_rows(loss * 2, symbols, observed) == {}
+    assert _quote_rows(_reply("20261127150000", volume="27"), symbols, observed) == {}
+    assert _quote_rows(_reply("20261126161430", volume="27"), symbols, observed) == {}
+    assert _quote_rows(_reply("20261127161430", volume="0"), symbols, observed) == {}
+    assert _quote_rows(_reply("20261127161430", volume="27", pe="NaN"), symbols, observed) == {}
 
 
 def test_raw_capture_deduplicates_and_keeps_truncated_attempt(monkeypatch):
