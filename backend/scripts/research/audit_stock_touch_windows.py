@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from hashlib import sha256
+from typing import Literal
 
 import duckdb
 
@@ -27,6 +28,13 @@ WINDOWS = (
     (time(13, 10), time(14, 57)),
     (time(13, 11), time(14, 57)),
 )
+HISTORICAL_SYMBOL = "601998.SH"
+HISTORICAL_ORDERS = (
+    (date(2026, 10, 8), 11693, "buy", Decimal("8.95")),
+    (date(2026, 10, 15), 11694, "sell", Decimal("8.34")),
+    (date(2026, 10, 16), 11695, "sell", Decimal("8.24")),
+    (date(2026, 10, 19), 11696, "sell", Decimal("8.18")),
+)
 
 
 @dataclass(frozen=True)
@@ -44,7 +52,9 @@ def _expected_endpoints(day: date) -> tuple[datetime, ...]:
                  for start in (time(9, 30), time(13)) for step in range(1, 25))
 
 
-def read_sample(db: duckdb.DuckDBPyConnection, *, as_of: datetime) -> tuple[int, list[MinuteBar]]:
+def _read_minutes(
+    db: duckdb.DuckDBPyConnection, *, symbol: str, day: date, snapshot_id: int, as_of: datetime,
+) -> tuple[int, list[MinuteBar]]:
     if as_of.utcoffset() is None:
         raise ValueError("an aware audit time is required")
     row = db.execute("""
@@ -53,19 +63,19 @@ def read_sample(db: duckdb.DuckDBPyConnection, *, as_of: datetime) -> tuple[int,
         WHERE v.id=? AND v.source_name=? AND v.dataset=? AND v.snapshot_date=?
           AND v.source_name=b.source_name AND v.dataset=b.dataset
           AND b.status='success' AND b.finished_at<?
-    """, [SAMPLE_ID, SOURCE, DATASET, SAMPLE_DATE, as_of]).fetchone()
+    """, [snapshot_id, SOURCE, DATASET, day, as_of]).fetchone()
     if row is None:
         raise ValueError("sample receipt unavailable at the audit time")
     raw, digest, batch_id, request_meta, finished = row
     payload, meta = json.loads(raw), json.loads(request_meta)
-    request = Request(SYMBOL, SAMPLE_DATE, SAMPLE_DATE, "5")
+    request = Request(symbol, day, day, "5")
     observed_at = datetime.fromisoformat(meta["observed_at_utc"])
     canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     if sha256(canonical.encode()).hexdigest() != digest or meta["response_sha256"] != digest:
         raise ValueError("sample hash mismatch")
     if (
         observed_at.utcoffset() is None
-        or not datetime.combine(SAMPLE_DATE, time(15), SHANGHAI) <= observed_at <= finished
+        or not datetime.combine(day, time(15), SHANGHAI) <= observed_at <= finished
         or payload["error_code"] != "0" or payload["request"] != request.parameters()
         or payload["fields"] != request.fields.split(",")
     ):
@@ -76,7 +86,7 @@ def read_sample(db: duckdb.DuckDBPyConnection, *, as_of: datetime) -> tuple[int,
         raw_bar = dict(zip(payload["fields"], values, strict=True))
         end = datetime.strptime(raw_bar["time"], "%Y%m%d%H%M%S%f").replace(tzinfo=SHANGHAI)
         if (
-            raw_bar["date"] != str(SAMPLE_DATE)
+            raw_bar["date"] != str(day)
             or raw_bar["code"] != request.vendor_code or raw_bar["adjustflag"] != "3"
         ):
             raise ValueError("minute bar identity mismatch")
@@ -87,29 +97,50 @@ def read_sample(db: duckdb.DuckDBPyConnection, *, as_of: datetime) -> tuple[int,
         if min(bar.open, bar.close) < bar.low or max(bar.open, bar.close) > bar.high:
             raise ValueError("sample OHLC ordering mismatch")
         bars.append(bar)
-    if tuple(bar.end for bar in bars) != _expected_endpoints(SAMPLE_DATE):
+    if tuple(bar.end for bar in bars) != _expected_endpoints(day):
         raise ValueError("sample minute labels are missing, duplicated or out of order")
-    daily = db.execute("""
+    return batch_id, bars
+
+
+def _market_daily(
+    db: duckdb.DuckDBPyConnection, *, symbol: str, day: date, as_of: datetime, minimum_sources: int,
+) -> list[tuple[Decimal, ...]]:
+    return db.execute("""
         SELECT open, high, low, close, volume FROM market.daily_bar
         WHERE symbol=? AND trade_date=? AND security_type='stock' AND adjust_type='none'
-          AND quality_status='trusted' AND source_count>=2 AND is_suspect IS FALSE
+          AND quality_status='trusted' AND source_count>=? AND is_suspect IS FALSE
           AND is_suspended IS FALSE
           AND created_at<? AND updated_at<?
-    """, [SYMBOL, SAMPLE_DATE, as_of, as_of]).fetchall()
-    aggregate = (bars[0].open, max(b.high for b in bars), min(b.low for b in bars),
-                 bars[-1].close, sum(b.volume for b in bars))
-    if daily != [aggregate]:
+    """, [symbol, day, minimum_sources, as_of, as_of]).fetchall()
+
+
+def _daily_aggregate(bars: list[MinuteBar]) -> tuple[Decimal, ...]:
+    return (bars[0].open, max(b.high for b in bars), min(b.low for b in bars),
+            bars[-1].close, sum((b.volume for b in bars), Decimal(0)))
+
+
+def read_sample(db: duckdb.DuckDBPyConnection, *, as_of: datetime) -> tuple[int, list[MinuteBar]]:
+    batch_id, bars = _read_minutes(db, symbol=SYMBOL, day=SAMPLE_DATE,
+                                   snapshot_id=SAMPLE_ID, as_of=as_of)
+    daily = _market_daily(db, symbol=SYMBOL, day=SAMPLE_DATE, as_of=as_of, minimum_sources=2)
+    if daily != [_daily_aggregate(bars)]:
         raise ValueError("sample lacks matching dual-source trusted OHLC and volume")
     return batch_id, bars
 
 
 def detect(
     bars: list[MinuteBar], *, activate: datetime, expire: datetime, allow_equal: bool,
+    limit: Decimal = LIMIT, side: Literal["buy", "sell"] = "buy",
 ) -> dict:
     """Classify nominal buckets for one fixed window, without inferring orders or fills."""
     if activate >= expire or activate.date() != expire.date():
         raise ValueError("expected a nonempty window on one local session")
-    touches = [b for b in bars if b.low < LIMIT or (allow_equal and b.low == LIMIT)]
+    if side == "buy":
+        touches = [b for b in bars if b.low < limit or (allow_equal and b.low == limit)]
+    elif side == "sell":
+        touches = [b for b in bars if b.high > limit or (allow_equal and b.high == limit)]
+    else:
+        raise ValueError("expected a buy or sell window")
     before = [b for b in touches if b.end < activate]
     after = [b for b in touches if b.end - BAR_LENGTH > expire]
     candidates = [b for b in touches if b not in before and b not in after]
@@ -154,12 +185,46 @@ def report(db: duckdb.DuckDBPyConnection, *, as_of: datetime) -> str:
     return "\n".join(lines)
 
 
+def historical_report(db: duckdb.DuckDBPyConnection, *, as_of: datetime) -> str:
+    lines = [
+        "| 日期 | 证券 | 方向 | 限价 | 行情快照/批次 | 当日开盘 | 日线/分钟复核 |"
+        " 活动窗（北京时间） | 严格越价桶 | 跨界或竞价混合 | 研究账本成交 |",
+        "| --- | --- | --- | ---: | --- | ---: | --- | --- | --- | --- | ---: |",
+    ]
+    fields = ("开", "高", "低", "收", "成交量")
+    for day, snapshot_id, side, limit in HISTORICAL_ORDERS:
+        batch, bars = _read_minutes(db, symbol=HISTORICAL_SYMBOL, day=day,
+                                    snapshot_id=snapshot_id, as_of=as_of)
+        daily = _market_daily(db, symbol=HISTORICAL_SYMBOL, day=day, as_of=as_of,
+                              minimum_sources=1)
+        if len(daily) != 1:
+            raise ValueError(f"expected one trusted market daily row for {HISTORICAL_SYMBOL} {day}")
+        differing = [f"{field} {market:g}/{minute:g}" for field, market, minute in
+                     zip(fields, daily[0], _daily_aggregate(bars), strict=True) if market != minute]
+        check = "冲突，" + "；".join(differing) if differing else "OHLC 和股数吻合"
+        for start in (time(9, 30), time(9, 35)):
+            result = detect(bars, activate=datetime.combine(day, start, SHANGHAI),
+                            expire=datetime.combine(day, time(14, 57), SHANGHAI),
+                            allow_equal=False, limit=limit, side=side)
+            inside = result["inside"]
+            count = f"{len(inside)}，首个标签 {inside[0].end:%H:%M}" if inside else "0"
+            boundary = "、".join(f"{bar.end:%H:%M}" for bar in result["boundary"]) or "—"
+            lines.append(f"| {day} | {HISTORICAL_SYMBOL} | {'买' if side == 'buy' else '卖'} |"
+                         f" {limit:.2f} | {snapshot_id}/{batch} | {daily[0][0]:.2f} | {check} |"
+                         f" {start:%H:%M} 至 14:57 | {count} | {boundary} | 0 |")
+    return "\n".join(lines)
+
+
 def main() -> None:
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--historical-diagnostic", action="store_true",
+                        help="显示旧历史诊断路径的分钟越价与数据冲突")
+    args = parser.parse_args()
     with duckdb.connect(settings.metadata_db_path, read_only=True) as db:
         db.execute("SET TimeZone='UTC'")
         db.execute("BEGIN TRANSACTION")
-        print(report(db, as_of=datetime.now(SHANGHAI)))
+        build_report = historical_report if args.historical_diagnostic else report
+        print(build_report(db, as_of=datetime.now(SHANGHAI)))
 
 
 if __name__ == "__main__":

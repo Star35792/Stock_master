@@ -6,6 +6,7 @@ from hashlib import sha256
 import duckdb
 import pytest
 
+from scripts.research import audit_stock_touch_windows as audit
 from scripts.research.audit_stock_touch_windows import (
     DATASET,
     SAMPLE_DATE,
@@ -63,6 +64,14 @@ def test_expiry_at_bucket_start_or_end_is_not_an_in_window_confirmation():
     for expire in (_at(11, 10), _at(11, 15)):
         result = detect([bar], activate=_at(11, 0), expire=expire, allow_equal=False)
         assert result["boundary"] == [bar] and result["inside"] == []
+
+
+def test_sell_uses_high_and_does_not_count_an_equal_high_as_traded_through():
+    bar = _bar(10, 0, "6.70")
+    window = {"activate": _at(9, 30), "expire": _at(14, 57), "side": "sell"}
+    assert detect([bar], **window, limit=D("6.84"), allow_equal=False)["inside"] == [bar]
+    assert detect([bar], **window, limit=D("6.85"), allow_equal=False)["inside"] == []
+    assert detect([bar], **window, limit=D("6.85"), allow_equal=True)["inside"] == [bar]
 
 
 def _seed(db, *, missing=False, wrong_daily=False):
@@ -123,3 +132,17 @@ def test_read_sample_enforces_availability_calendar_and_daily_crosscheck(options
         else:
             batch, bars = read_sample(db, as_of=cutoff)
             assert batch == 7 and len(bars) == 48
+
+
+def test_historical_diagnostic_displays_minute_conflict_and_activation_boundary(monkeypatch):
+    monkeypatch.setattr(audit, "HISTORICAL_SYMBOL", SYMBOL)
+    monkeypatch.setattr(audit, "HISTORICAL_ORDERS", ((SAMPLE_DATE, SAMPLE_ID, "buy", D("6.75")),))
+    with duckdb.connect(":memory:") as db:
+        _seed(db)
+        db.execute("UPDATE market.daily_bar SET source_count=1, high=6.86")
+        table = audit.historical_report(db, as_of=_at(16, 2))
+        data_rows = table.splitlines()[2:]
+        assert len(data_rows) == 2
+        assert all("冲突，高" in row and row.endswith("| 0 |") for row in data_rows)
+        assert "09:30 至 14:57 | 46，首个标签 09:40 | 09:35、15:00" in data_rows[0]
+        assert "09:35 至 14:57 | 45，首个标签 09:45 | 09:35、09:40、15:00" in data_rows[1]
