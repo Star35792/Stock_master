@@ -11,6 +11,8 @@ from scripts.research.challenge_conditional_portfolio_drawdown import (
     rotate_after_refusal,
     serial_exit_envelope,
 )
+from scripts.research.challenge_stock_second_buy import challenge
+from scripts.research.compare_stock_condition_eligibility import ELIGIBLE
 
 
 def test_serial_sell_deadline_includes_preceding_symbols_and_wait() -> None:
@@ -36,6 +38,26 @@ def test_pending_buy_reserves_cash_without_using_sale_proceeds() -> None:
     )
     assert result.equity_floor == Decimal("90984.69")
     assert [slot.last_open for slot in result.slots] == [9, 15]
+
+
+def test_second_stock_challenge_applies_separate_refusal_counts_and_reserves_cash() -> None:
+    rows = [
+        {"symbol": "601333.SH", "close": Decimal("3.20"), "scenario_limit": Decimal("2.82"),
+         "reason": ELIGIBLE},
+        {"symbol": "601916.SH", "close": Decimal("3.10"), "scenario_limit": Decimal("3.06"),
+         "reason": ELIGIBLE},
+        {"symbol": "600001.SH", "reason": "missing"},
+    ]
+    first, reverse = challenge(rows)
+    assert (first["first"], first["second"]) == ("601333.SH", "601916.SH")
+    assert (reverse["first"], reverse["second"]) == ("601916.SH", "601333.SH")
+    assert first["both_filled_cash"] == reverse["both_filled_cash"] == Decimal("99401.965485")
+    floor = Decimal("99391.945485")
+    assert first["per_stock"].equity_floor == first["shared"].equity_floor == floor
+    assert [slot.last_open for slot in first["per_stock"].slots] == [38, 69]
+    assert [slot.last_open for slot in first["shared"].slots] == [38, 39]
+    assert first["shared"].drawdown_ceiling < MAX_DRAWDOWN < first["per_stock"].drawdown_ceiling
+    assert first["approved_shares"] == reverse["approved_shares"] == 0
 
 
 def test_same_four_stock_exposure_can_breach_with_any_first_symbol() -> None:
