@@ -52,9 +52,9 @@ def _expected_endpoints(day: date) -> tuple[datetime, ...]:
                  for start in (time(9, 30), time(13)) for step in range(1, 25))
 
 
-def _read_minutes(
-    db: duckdb.DuckDBPyConnection, *, symbol: str, day: date, snapshot_id: int, as_of: datetime,
-) -> tuple[int, list[MinuteBar]]:
+def _read_receipt(
+    db: duckdb.DuckDBPyConnection, request: Request, snapshot_id: int, as_of: datetime,
+) -> tuple[int, datetime, list[dict[str, str]]]:
     if as_of.utcoffset() is None:
         raise ValueError("an aware audit time is required")
     row = db.execute("""
@@ -63,33 +63,38 @@ def _read_minutes(
         WHERE v.id=? AND v.source_name=? AND v.dataset=? AND v.snapshot_date=?
           AND v.source_name=b.source_name AND v.dataset=b.dataset
           AND b.status='success' AND b.finished_at<?
-    """, [snapshot_id, SOURCE, DATASET, day, as_of]).fetchone()
+    """, [snapshot_id, SOURCE, DATASET, request.end, as_of]).fetchone()
     if row is None:
         raise ValueError("sample receipt unavailable at the audit time")
     raw, digest, batch_id, request_meta, finished = row
     payload, meta = json.loads(raw), json.loads(request_meta)
-    request = Request(symbol, day, day, "5")
     observed_at = datetime.fromisoformat(meta["observed_at_utc"])
     canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     if sha256(canonical.encode()).hexdigest() != digest or meta["response_sha256"] != digest:
         raise ValueError("sample hash mismatch")
     if (
         observed_at.utcoffset() is None
-        or not datetime.combine(day, time(15), SHANGHAI) <= observed_at <= finished
+        or not datetime.combine(request.end, time(15), SHANGHAI) <= observed_at <= finished
         or payload["error_code"] != "0" or payload["request"] != request.parameters()
         or payload["fields"] != request.fields.split(",")
     ):
         raise ValueError("sample receipt identity or clock mismatch")
+    rows = [dict(zip(payload["fields"], values, strict=True)) for values in payload["rows"]]
+    if not 1 <= len(rows) <= 64:
+        raise ValueError("sample row count outside collection bounds")
+    if any(row["code"] != request.vendor_code or row["adjustflag"] != "3"
+           or not request.start <= date.fromisoformat(row["date"]) <= request.end for row in rows):
+        raise ValueError("sample row identity mismatch")
+    return batch_id, observed_at, rows
 
+
+def _read_minutes(
+    db: duckdb.DuckDBPyConnection, *, symbol: str, day: date, snapshot_id: int, as_of: datetime,
+) -> tuple[int, list[MinuteBar]]:
+    batch_id, _, rows = _read_receipt(db, Request(symbol, day, day, "5"), snapshot_id, as_of)
     bars = []
-    for values in payload["rows"]:
-        raw_bar = dict(zip(payload["fields"], values, strict=True))
+    for raw_bar in rows:
         end = datetime.strptime(raw_bar["time"], "%Y%m%d%H%M%S%f").replace(tzinfo=SHANGHAI)
-        if (
-            raw_bar["date"] != str(day)
-            or raw_bar["code"] != request.vendor_code or raw_bar["adjustflag"] != "3"
-        ):
-            raise ValueError("minute bar identity mismatch")
         numbers = tuple(Decimal(raw_bar[key]) for key in ("open", "high", "low", "close", "volume"))
         if not all(n.is_finite() and n > 0 for n in numbers):
             raise ValueError("sample requires positive valid OHLC and volume")

@@ -1,12 +1,14 @@
 import json
-from datetime import datetime, time
+from datetime import date, datetime, time
 from decimal import Decimal as D
 from hashlib import sha256
+from types import SimpleNamespace
 
 import duckdb
 import pytest
 
 from scripts.research import audit_stock_touch_windows as audit
+from scripts.research.audit_stock_historical_bands import inferred_band
 from scripts.research.audit_stock_touch_windows import (
     DATASET,
     SAMPLE_DATE,
@@ -146,3 +148,30 @@ def test_historical_diagnostic_displays_minute_conflict_and_activation_boundary(
         assert all("冲突，高" in row and row.endswith("| 0 |") for row in data_rows)
         assert "09:30 至 14:57 | 46，首个标签 09:40 | 09:35、15:00" in data_rows[0]
         assert "09:35 至 14:57 | 45，首个标签 09:45 | 09:35、09:40、15:00" in data_rows[1]
+
+
+def test_historical_band_uses_corroborated_prior_close_and_rejects_conflicts():
+    values = {"open": "9.09", "high": "9.22", "low": "9.05", "close": "9.09",
+              "volume": "200", "amount": "1818"}
+    bar = SimpleNamespace(
+        **{key: D(value) for key, value in values.items()},
+        pre_close=D("9.15"), symbol="601998.SH", trade_date=date(2026, 10, 16),
+        is_suspended=False, special_treatment_status="normal", security_type="stock",
+        source_name="hithink_finance_dump",
+    )
+    raw = {**values, "preclose": "9.15", "tradestatus": "1", "isST": "0"}
+    assert inferred_band(bar, raw, D("9.15")) == (D("10.07"), D("8.24"))
+    for key, value in (("isST", "1"), ("tradestatus", "0"), ("preclose", "9.14"),
+                       ("volume", "201"), ("amount", "1817")):
+        with pytest.raises(ValueError, match="conflicts"):
+            inferred_band(bar, {**raw, key: value}, D("9.15"))
+    for status in ("ST", None):
+        bar.special_treatment_status = status
+        with pytest.raises(ValueError, match="conflicts"):
+            inferred_band(bar, raw, D("9.15"))
+    bar.special_treatment_status = "normal"
+    with pytest.raises(ValueError, match="conflicts"):
+        inferred_band(bar, raw, D("9.14"))
+    bar.low = D("8.23")
+    with pytest.raises(ValueError, match="outside the inferred band"):
+        inferred_band(bar, {**raw, "low": "8.23"}, D("9.15"))
