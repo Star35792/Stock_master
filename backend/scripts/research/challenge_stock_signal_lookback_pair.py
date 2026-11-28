@@ -7,6 +7,7 @@ import json
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from hashlib import sha256
 from pathlib import Path
 from statistics import mean
 
@@ -45,22 +46,65 @@ TOUCH_HORIZONS = (1, VALID_OPENS)
 
 
 @dataclass(frozen=True)
+class BatchEvidence:
+    count: int
+    sha256: str
+    candidate_raw_ids: dict[str, tuple[int, ...]]
+    candidate_sha256: str
+
+
+@dataclass(frozen=True)
 class WindowPair:
     sessions: tuple[date, ...]
     shared_pool: int
     shared_price_sha256: str
     candidates: dict[int, tuple[Signals, ...]]
+    batch_evidence: BatchEvidence | None = None
+
+
+def _completed_batches(
+    db: duckdb.DuckDBPyConnection, sessions: tuple[date, ...], cutoff: datetime,
+) -> dict[int, tuple[int, datetime]]:
+    return {
+        raw_id: (batch_id, finished)
+        for raw_id, batch_id, finished in db.execute("""
+            SELECT r.id, b.id, b.finished_at
+            FROM raw.daily_bar r JOIN raw.import_batch b
+              ON r.batch_id=b.id AND r.source_name=b.source_name
+            WHERE r.trade_date IN (SELECT unnest(?)) AND r.security_type='stock'
+              AND r.adjust_type='none' AND b.status IN ('success', 'partial')
+              AND r.imported_at >= timezone('Asia/Shanghai',
+                                             r.trade_date::TIMESTAMP + interval '15:30')
+              AND b.started_at <= r.imported_at AND r.imported_at <= b.finished_at
+              AND b.finished_at < ?
+        """, [list(sessions), cutoff]).fetchall()
+    }
+
+
+def _candidate_raw_digest(rows: list[tuple]) -> str:
+    def canonical(value):
+        return str(value.normalize()) if isinstance(value, Decimal) else str(value)
+
+    encoded = json.dumps(
+        [[canonical(value) for value in row] for row in sorted(rows)],
+        separators=(",", ":"),
+    ).encode()
+    return sha256(encoded).hexdigest()
 
 
 def freeze_pair(
     db: duckdb.DuckDBPyConnection, execution: date, cutoff: datetime,
+    *, require_completed_batches: bool = False,
 ) -> WindowPair:
     sessions = _sessions(db, execution, cutoff)
     complete = _complete_histories(_price_history(db, sessions, cutoff), sessions)
     actions = _action_symbols(db, sessions, cutoff)
+    batches = _completed_batches(db, sessions, cutoff) if require_completed_batches else None
     long_signals, short_signals, shared_histories = [], [], {}
     for symbol, history in complete.items():
         if symbol in actions or not all(map(_ordered_lineage, history)):
+            continue
+        if batches is not None and any(row[4] not in batches for row in history):
             continue
         baseline = _signal(symbol, history)
         challenger = _signal(symbol, history[-SHORT_SESSIONS:])
@@ -75,8 +119,28 @@ def freeze_pair(
         for lookback, signals in ((BASELINE, long_signals), (CHALLENGER, short_signals)):
             ranked, _, _ = _rank_signals(signals)
             candidates[lookback] = tuple(ranked[:PICKS])
+    evidence = None
+    if batches is not None:
+        used = sorted({batches[row[4]] for rows in shared_histories.values() for row in rows})
+        encoded = json.dumps(used, default=str, separators=(",", ":")).encode()
+        candidate_raw_ids = {
+            symbol: tuple(row[4] for row in shared_histories[symbol])
+            for symbol in sorted({s.symbol for group in candidates.values() for s in group})
+        }
+        candidate_rows = []
+        for symbol in candidate_raw_ids:
+            for row in shared_histories[symbol]:
+                _, day, close, amount, raw_id, _, imported, op, high, low, volume, *_, source = row
+                candidate_rows.append(
+                    (raw_id, symbol, day, op, high, low, close, volume, amount, imported,
+                     source, *batches[raw_id]),
+                )
+        evidence = BatchEvidence(
+            len(used), sha256(encoded).hexdigest(), candidate_raw_ids,
+            _candidate_raw_digest(candidate_rows),
+        )
     return WindowPair(
-        sessions, len(shared_histories), _history_digest(shared_histories), candidates,
+        sessions, len(shared_histories), _history_digest(shared_histories), candidates, evidence,
     )
 
 
@@ -142,6 +206,33 @@ def _touch_delta(
     }
 
 
+def evaluate_frozen_groups(
+    db: duckdb.DuckDBPyConnection, keys: dict[int, tuple[tuple[str, Decimal], ...]],
+    forward: tuple[date, ...], observed_at: datetime,
+) -> dict:
+    union = set(keys[BASELINE]) | set(keys[CHALLENGER])
+    # Freeze both top fours before querying any outcome. A missing label never changes a seat.
+    prices, actions = _label_prices(db, tuple(sorted({s for s, _ in union})), forward, observed_at)
+    labels = {(s, limit): _labels(forward, prices.get(s, {}), actions.get(s, set()), limit)
+              for s, limit in union}
+    groups = {n: _group_report(group_keys, labels) for n, group_keys in keys.items()}
+    price_delta = {}
+    for horizon in HORIZONS:
+        baseline = groups[BASELINE]["price"][horizon]["mean_open_to_close"]
+        challenger = groups[CHALLENGER]["price"][horizon]["mean_open_to_close"]
+        price_delta[horizon] = (
+            challenger - baseline if baseline is not None and challenger is not None else None
+        )
+    return {
+        "groups": groups,
+        "challenger_minus_baseline": {
+            "price": price_delta,
+            "touch": {h: _touch_delta(set(keys[CHALLENGER]), set(keys[BASELINE]), labels, h)
+                      for h in TOUCH_HORIZONS},
+        },
+    }
+
+
 def compare_window(
     db: duckdb.DuckDBPyConnection, execution: date, observed_at: datetime,
 ) -> dict:
@@ -157,33 +248,11 @@ def compare_window(
         "shared_pool": frozen.shared_pool, "shared_price_sha256": frozen.shared_price_sha256,
         "status": "insufficient_shared_pool", "groups": {}, "challenger_minus_baseline": {},
     }
-    if not frozen.candidates:
-        return report
-
-    keys = {n: tuple((s.symbol, s.technical_limit) for s in candidates)
-            for n, candidates in frozen.candidates.items()}
-    union = set(keys[BASELINE]) | set(keys[CHALLENGER])
-    # Freeze both top fours before querying any outcome. A missing label never changes a seat.
-    prices, actions = _label_prices(db, tuple(sorted({s for s, _ in union})), forward, observed_at)
-    labels = {(s, limit): _labels(forward, prices.get(s, {}), actions.get(s, set()), limit)
-              for s, limit in union}
-    groups = {n: _group_report(group_keys, labels) for n, group_keys in keys.items()}
-    price_delta = {}
-    for horizon in HORIZONS:
-        baseline = groups[BASELINE]["price"][horizon]["mean_open_to_close"]
-        challenger = groups[CHALLENGER]["price"][horizon]["mean_open_to_close"]
-        price_delta[horizon] = (
-            challenger - baseline if baseline is not None and challenger is not None else None
-        )
-    report.update(
-        status="historical_diagnostic",
-        groups=groups,
-        challenger_minus_baseline={
-            "price": price_delta,
-            "touch": {h: _touch_delta(set(keys[CHALLENGER]), set(keys[BASELINE]), labels, h)
-                      for h in TOUCH_HORIZONS},
-        },
-    )
+    if frozen.candidates:
+        keys = {n: tuple((s.symbol, s.technical_limit) for s in candidates)
+                for n, candidates in frozen.candidates.items()}
+        report.update(evaluate_frozen_groups(db, keys, forward, observed_at))
+        report["status"] = "historical_diagnostic"
     return report
 
 
