@@ -316,6 +316,8 @@ manual < vendor < qmt < csv < api < akshare
 
 这条入口只写原始观察。价带、日期与成交量分别留痕，停牌证券也可能有同日价带。正常开市股票在开盘前也可能尚无成交量。停复牌与风险警示仍需核对交易所状态或公告生效时间，报价字段和简称无权直接发布市场状态或改写历史价带。
 
+[四只主板候选的财报估值诊断](../research/20261128-1139-stock-condition-valuation-audit.md)以独立 raw 收据记录公告 URL、长度、原件 SHA-256、转录值和实际接收时间。诊断要求实收与导入完结均早于审计截点，并核对同日可信收盘与报价。收据晚于原冻结，不用于回填早期选股或发布市场估值。
+
 ## 14. 公司行为登记日与派息日补证据
 
 现有同花顺 A 股 `adjustment-factors` 接口和全市场调整包已经提供除权除息日 `ex_date_ms`、每股现金分红 `dividend_per_share`、送股比例 `per_share_bonus`，并已进入 `raw.corporate_action` / `market.corporate_action`。2026-10-28 对 `600519.SH` 的 REST 实测返回 30 条事件，字段并集仅有 `ticker/ex_date_ms/dividend_per_share/per_share_bonus`；本地调整包列也没有登记日或派息日。因此这里补的是**同一 A 股事件**的股权登记日与实际派息日，不重复计算已有的除权除息日期和分红金额。同花顺的基金分红接口虽另有登记/派息日，但基金事件不能代替 A 股公司行为。
