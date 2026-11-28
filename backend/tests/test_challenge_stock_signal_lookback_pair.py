@@ -141,3 +141,45 @@ def test_forward_labels_require_the_selected_postclose_record_and_finished_batch
         None, "unverified_postclose_price", "unverified_postclose_price", "corporate_action",
     ]
     assert result["challenger_minus_baseline"]["price"] == {1: None, 5: None}
+    assert result["groups"][20]["touch_path"]["first_touch_counts"] == {
+        "intraday_below": 1, "unknown": 3,
+    }
+
+
+@pytest.mark.parametrize(("opening", "low", "relation"), [
+    ("9.4", "9.2", "open_below"), ("9.5", "9.2", "open_at"),
+    ("10", "9.2", "intraday_below"), ("10", "9.5", "intraday_at"),
+])
+def test_first_touch_separates_opening_and_intraday_evidence(opening, low, relation):
+    days = tuple(date(2026, 9, d) for d in (24, 28, 29, 30)) + (date(2026, 10, 8),)
+    prices = dict.fromkeys(days, (D(10), D(10), D("10.1")))
+    prices[days[0]] = (D(opening), D(low), D(10))
+    prices[days[1]] = (D("9.31"), D(9), D("9.4"))
+    path = pair._touch_path(days, prices, set(), D("9.5"), set())
+    assert path["relation"] == relation and path["first_touch_session"] == 1
+    assert path["next_open"] == {
+        "date": days[1], "missing_reason": None, "price": D("9.31"),
+        "relative_to_limit": D("-.02"),
+    }
+    assert path["fifth_close"]["date"] == days[-1]
+
+
+def test_first_touch_does_not_skip_unknown_days_or_erase_a_verified_touch():
+    prices = dict.fromkeys(FORWARD, (D(10), D(10), D(10)))
+    prices[FORWARD[1]] = (D(10), D(9), D(10))
+    first, hit, next_day, *_ = FORWARD
+    early_gap = pair._touch_path(FORWARD, prices, set(), D("9.5"), {first})
+    assert early_gap == {
+        "status": "unknown", "blocked_day": first, "missing_reason": "unverified_postclose_price",
+    }
+    late_action = pair._touch_path(FORWARD, prices, {FORWARD[-1]}, D("9.5"), set())
+    assert late_action["first_touch"] == hit
+    assert late_action["next_open"]["date"] == next_day
+    assert late_action["fifth_close"]["missing_reason"] == "corporate_action"
+    assert late_action["fifth_close"]["relative_to_limit"] is None
+
+    del prices[next_day]
+    missing_next = pair._touch_path(FORWARD, prices, set(), D("9.5"), set())
+    assert missing_next["first_touch"] == hit
+    assert missing_next["next_open"]["missing_reason"] == "missing_price"
+    assert missing_next["fifth_close"]["missing_reason"] == "missing_price"

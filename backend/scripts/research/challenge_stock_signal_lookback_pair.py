@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -145,22 +146,27 @@ def freeze_pair(
     )
 
 
+def _missing_price_reason(
+    days: tuple[date, ...], prices: dict, actions: set[date], unverified: set[date],
+) -> str | None:
+    if actions.intersection(days):
+        return "corporate_action"
+    if unverified.intersection(days):
+        return "unverified_postclose_price"
+    if any(day not in prices for day in days):
+        return "missing_price"
+    return None
+
+
 def _labels(
     forward: tuple[date, ...], prices: dict, actions: set[date], limit: Decimal,
-    unverified: set[date] | None = None,
+    unverified: set[date],
 ) -> dict[int, dict]:
     results = {}
     for horizon in sorted(set(HORIZONS) | set(TOUCH_HORIZONS)):
         days = forward[:horizon]
         value = _measure(days, prices, actions, limit)
-        reason = None
-        if value is None:
-            if actions.intersection(days):
-                reason = "corporate_action"
-            elif unverified and unverified.intersection(days):
-                reason = "unverified_postclose_price"
-            else:
-                reason = "missing_price"
+        reason = _missing_price_reason(days, prices, actions, unverified) if value is None else None
         label = {"missing_reason": reason}
         if horizon in HORIZONS:
             label["open_to_close"] = value[0] if value is not None else None
@@ -168,6 +174,56 @@ def _labels(
             label["price_touched"] = value[1] if value is not None else None
         results[horizon] = label
     return results
+
+
+def _touch_path(
+    forward: tuple[date, ...], prices: dict, actions: set[date], limit: Decimal,
+    unverified: set[date],
+) -> dict:
+    for index, day in enumerate(forward[:VALID_OPENS]):
+        if reason := _missing_price_reason((day,), prices, actions, unverified):
+            return {"status": "unknown", "blocked_day": day, "missing_reason": reason}
+        opening, low, _ = prices[day]
+        if low > limit:
+            continue
+        relation = (
+            "open_below" if opening < limit else "open_at" if opening == limit
+            else "intraday_below" if low < limit else "intraday_at"
+        )
+        result = {
+            "status": "touched", "first_touch": day, "first_touch_session": index + 1,
+            "relation": relation, "opening_price": opening, "daily_low": low,
+        }
+        for name, end_index, field in [
+            ("next_open", index + 1, 0), ("fifth_close", len(forward) - 1, 2),
+        ]:
+            end = forward[end_index]
+            reason = _missing_price_reason(
+                forward[index:end_index + 1], prices, actions, unverified,
+            )
+            price = prices[end][field] if reason is None else None
+            result[name] = {
+                "date": end, "missing_reason": reason, "price": price,
+                "relative_to_limit": price / limit - 1 if price is not None else None,
+            }
+        return result
+    return {"status": "not_touched"}
+
+
+def _add_touch_paths(groups: dict, paths: dict) -> None:
+    for group in groups.values():
+        states = Counter()
+        outcomes = {name: {"known": 0, "below_limit": 0} for name in ("next_open", "fifth_close")}
+        for seat in group["candidates"]:
+            path = paths[seat["symbol"], seat["technical_limit"]]
+            seat["touch_path"] = path
+            states[path.get("relation", path["status"])] += 1
+            for name, counts in outcomes.items():
+                if label := path.get(name):
+                    distance = label["relative_to_limit"]
+                    counts["known"] += distance is not None
+                    counts["below_limit"] += distance is not None and distance < 0
+        group["touch_path"] = {"first_touch_counts": dict(states), **outcomes}
 
 
 def _group_report(keys: tuple[tuple[str, Decimal], ...], labels: dict) -> dict:
@@ -229,7 +285,7 @@ def evaluate_frozen_groups(
         unverified = {}
     labels = {
         (s, limit): _labels(
-            forward, prices.get(s, {}), actions.get(s, set()), limit, unverified.get(s),
+            forward, prices.get(s, {}), actions.get(s, set()), limit, unverified.get(s, set()),
         )
         for s, limit in union
     }
@@ -250,6 +306,12 @@ def evaluate_frozen_groups(
         },
     }
     if require_postclose_lineage:
+        _add_touch_paths(groups, {
+            (s, limit): _touch_path(
+                forward, prices.get(s, {}), actions.get(s, set()), limit, unverified.get(s, set()),
+            )
+            for s, limit in union
+        })
         result["label_evidence"] = {
             "policy": "selected_postclose_raw_v1",
             "checked_stock_days": len(symbols) * len(forward),
@@ -261,6 +323,7 @@ def evaluate_frozen_groups(
 
 def compare_window(
     db: duckdb.DuckDBPyConnection, execution: date, observed_at: datetime,
+    *, require_postclose_lineage: bool = False,
 ) -> dict:
     deadline = datetime.combine(execution, time(9, 15), SHANGHAI)
     if observed_at.utcoffset() is None or observed_at < deadline:
@@ -277,13 +340,21 @@ def compare_window(
     if frozen.candidates:
         keys = {n: tuple((s.symbol, s.technical_limit) for s in candidates)
                 for n, candidates in frozen.candidates.items()}
-        report.update(evaluate_frozen_groups(db, keys, forward, observed_at))
+        report.update(evaluate_frozen_groups(
+            db, keys, forward, observed_at, require_postclose_lineage=require_postclose_lineage,
+        ))
         report["status"] = "historical_diagnostic"
     return report
 
 
-def audit(db: duckdb.DuckDBPyConnection, observed_at: datetime) -> dict:
-    reports = [compare_window(db, day, observed_at) for day in EXECUTION_DAYS]
+def audit(
+    db: duckdb.DuckDBPyConnection, observed_at: datetime,
+    *, require_postclose_lineage: bool = False,
+) -> dict:
+    reports = [
+        compare_window(db, day, observed_at, require_postclose_lineage=require_postclose_lineage)
+        for day in EXECUTION_DAYS
+    ]
     left, right = (set(report["reference_sessions"]) for report in reports)
     return {
         "status": "historical_diagnostic", "observed_at": observed_at,
@@ -304,12 +375,14 @@ def audit(db: duckdb.DuckDBPyConnection, observed_at: datetime) -> dict:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, default=settings.metadata_db_path)
+    parser.add_argument("--touch-paths", action="store_true",
+                        help="add first-touch diagnostics with selected post-close raw evidence")
     args = parser.parse_args(argv)
     options = {"threads": 2, "memory_limit": "1200MB", "temp_directory": ""}
     with duckdb.connect(args.database, read_only=True, config=options) as db:
         db.execute("SET TimeZone='UTC'")
         db.execute("BEGIN TRANSACTION")
-        report = audit(db, datetime.now(SHANGHAI))
+        report = audit(db, datetime.now(SHANGHAI), require_postclose_lineage=args.touch_paths)
     print(json.dumps(report, indent=2, default=str, ensure_ascii=False))
 
 
