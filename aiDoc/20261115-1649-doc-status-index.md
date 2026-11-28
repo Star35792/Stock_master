@@ -74,7 +74,6 @@ note: >-
 | [`research/20261128-1158-stock-price-tick-replay-audit.md`](research/20261128-1158-stock-price-tick-replay-audit.md) | evidence | 2026-11-28 | — | — |
 | [`research/20261128-1204-stock-band-source-and-single-lot-stress.md`](research/20261128-1204-stock-band-source-and-single-lot-stress.md) | evidence | 2026-11-28 | — | — |
 | [`research/20261128-1217-stock-candidate-cutoff-reconstruction.md`](research/20261128-1217-stock-candidate-cutoff-reconstruction.md) | evidence | 2026-11-28 | — | — |
-| [`research/20261128-1226-stock-auction-continuous-cutoff-observation.md`](research/20261128-1226-stock-auction-continuous-cutoff-observation.md) | decision | 2026-11-28 | — | — |
 | [`research/20261128-1231-stock-continuous-price-touch-control.md`](research/20261128-1231-stock-continuous-price-touch-control.md) | evidence | 2026-11-28 | — | — |
 | [`research/20261128-1238-stock-conditional-window-challenge.md`](research/20261128-1238-stock-conditional-window-challenge.md) | evidence | 2026-11-28 | — | — |
 | [`research/20261128-1246-stock-technical-factor-increment.md`](research/20261128-1246-stock-technical-factor-increment.md) | evidence | 2026-11-28 | — | — |
@@ -92,6 +91,7 @@ note: >-
 | [`research/20261128-1528-stock-replay-initial-selection-gate.md`](research/20261128-1528-stock-replay-initial-selection-gate.md) | evidence | 2026-11-28 | — | — |
 | [`research/20261128-1542-stock-replay-unclosed-exit-risk.md`](research/20261128-1542-stock-replay-unclosed-exit-risk.md) | evidence | 2026-11-28 | — | — |
 | [`research/20261128-1549-stock-historical-band-rounding-audit.md`](research/20261128-1549-stock-historical-band-rounding-audit.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1558-stock-forward-quote-read-witness.md`](research/20261128-1558-stock-forward-quote-read-witness.md) | evidence | 2026-11-28 | — | — |
 | [`strategy/20260922-1314-price-value-margin-strategy.md`](strategy/20260922-1314-price-value-margin-strategy.md) | decision | 2026-11-16 | — | 活合同文档，正文按最新版本维护（@v1/@v2 已 retired，@v3 生效），as_of 取最近一次口径核实日。 |
 
 ## 一次性快照 `status: snapshot`（9 份）
@@ -108,7 +108,7 @@ note: >-
 | [`research/20261116-2207-backtest-comparison-acceptance.md`](research/20261116-2207-backtest-comparison-acceptance.md) | evidence | 2026-11-16 | — | — |
 | [`research/20261117-0310-portfolio-plan-discovery-acceptance.md`](research/20261117-0310-portfolio-plan-discovery-acceptance.md) | evidence | 2026-11-17 | — | — |
 
-## 部分被取代 `status: partially_superseded`（30 份）
+## 部分被取代 `status: partially_superseded`（31 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -142,6 +142,7 @@ note: >-
 | [`research/20261118-1746-signal-behavior-audit.md`](research/20261118-1746-signal-behavior-audit.md) | decision | 2026-11-18 | — | 三项目吸收方案 A1 的首个前后端实现：有界内存行为审计器及因子选股运行适配器。 只核验 factor_frame 到 signal 的抽样稳定性，不认证历史 PIT、收益或公司行为会计。 A1 已交付事实与范围继续有效。A2 仅有合同、B–H 全部待实施的状态被后续文档部分取代： 已新增 A2 合成工具和 B 比较首片，真实事件引擎与其余能力仍待准入。 |
 | [`research/20261125-0947-conditional-order-fill-paths.md`](research/20261125-0947-conditional-order-fill-paths.md) | evidence | 2026-11-25 | [`data/20261125-1025-stock-price-limit-lineage.md`](data/20261125-1025-stock-price-limit-lineage.md) | 结果保留为成交情景对照。后续严格回放按原始价带与状态血缘阻断两个历史窗口。 |
 | [`research/20261128-1110-stock-exit-auction-acceptance.md`](research/20261128-1110-stock-exit-auction-acceptance.md) | evidence | 2026-11-28 | [`research/20261128-1158-stock-price-tick-replay-audit.md`](research/20261128-1158-stock-price-tick-replay-audit.md) | 合成持仓、受理故障表与失败预算保留。整数档位的跌停价取整顺序已修正，受影响的回撤值以复核记录为准。 |
+| [`research/20261128-1226-stock-auction-continuous-cutoff-observation.md`](research/20261128-1226-stock-auction-continuous-cutoff-observation.md) | decision | 2026-11-28 | [`research/20261128-1558-stock-forward-quote-read-witness.md`](research/20261128-1558-stock-forward-quote-read-witness.md) | 冻结参数和两个截止仍在用。实读现在可经独立凭证回看，取代只标注当次读取时间的显示方式。 |
 
 ## 已撤销 `status: withdrawn`（1 份）
 
@@ -149,4 +150,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 101 份带时间戳文档。
+合计 102 份带时间戳文档。

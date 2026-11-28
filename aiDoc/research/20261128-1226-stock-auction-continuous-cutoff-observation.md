@@ -1,7 +1,11 @@
 ---
 doc_type: decision
-status: current
+status: partially_superseded
 as_of: 2026-11-28
+superseded_by:
+  - research/20261128-1558-stock-forward-quote-read-witness.md
+note: >-
+  冻结参数和两个截止仍在用。实读现在可经独立凭证回看，取代只标注当次读取时间的显示方式。
 ---
 
 # 同一股票条件单的 09:15 和 09:30 收据观察
