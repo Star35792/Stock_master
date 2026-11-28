@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（57 份）
+## 现行有效 `status: current`（58 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -88,6 +88,7 @@ note: >-
 | [`research/20261128-1444-stock-historical-minutes-challenge.md`](research/20261128-1444-stock-historical-minutes-challenge.md) | evidence | 2026-11-28 | — | — |
 | [`research/20261128-1500-stock-historical-issuer-limit-audit.md`](research/20261128-1500-stock-historical-issuer-limit-audit.md) | evidence | 2026-11-28 | — | — |
 | [`research/20261128-1507-stock-replay-prior-version-gate.md`](research/20261128-1507-stock-replay-prior-version-gate.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1523-stock-september-remaining-issuer-audit.md`](research/20261128-1523-stock-september-remaining-issuer-audit.md) | evidence | 2026-11-28 | — | — |
 | [`strategy/20260922-1314-price-value-margin-strategy.md`](strategy/20260922-1314-price-value-margin-strategy.md) | decision | 2026-11-16 | — | 活合同文档，正文按最新版本维护（@v1/@v2 已 retired，@v3 生效），as_of 取最近一次口径核实日。 |
 
 ## 一次性快照 `status: snapshot`（9 份）
@@ -145,4 +146,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 97 份带时间戳文档。
+合计 98 份带时间戳文档。

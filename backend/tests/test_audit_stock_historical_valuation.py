@@ -46,6 +46,19 @@ def test_reprice_reconciles_cancellation_and_blocks_an_unreachable_book_cap():
         audit.issuer_reprice("600803.SH", D("18.58"), D("18.39"), pieces)
 
 
+def test_reprice_excludes_loss_even_with_positive_book_and_reachable_technical_price():
+    pieces = [
+        _filing(ordinary_profit="1676574.82"),
+        _filing(ordinary_profit="-7985557.67"),
+        _filing(ordinary_profit="-58386550.37", prior_ordinary_profit="1676574.82",
+                ordinary_equity="1919649418.72", issued_shares="645962414"),
+    ]
+    value = audit.issuer_reprice("605008.SH", D("14.25"), D("14.10"), pieces)
+    assert value["ttm_common_profit"] == D("-68048682.86")
+    assert value["pb_1_5_cap"] == D("4.45")
+    assert all(value[key] is None for key in ("pe_15_cap", "limit", "first_day", "day_three_floor"))
+
+
 def test_filing_clock_distinguishes_public_disclosure_and_local_availability(monkeypatch):
     symbol = "601298.SH"
     signal = date(2026, 9, 23)

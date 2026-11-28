@@ -25,6 +25,10 @@ RECEIPTS = {
     "601298.SH": (11697, 11698, 11699),
     "601998.SH": (11700, 11701, 11702, 11703),
     "600803.SH": (11704, 11705, 11706, 11707),
+    "605008.SH": (11708, 11709, 11710),
+    "600886.SH": (11711, 11712, 11713),
+    "600377.SH": (11714, 11715, 11716),
+    "601328.SH": (11717, 11718, 11719),
 }
 
 
@@ -123,7 +127,8 @@ def audit(db: duckdb.DuckDBPyConnection, as_of: datetime) -> str:
             cells = (str(price[key]) if price[key] is not None else "—" for key in fields)
             values = " | ".join(cells)
             status = "收据早于截点" if ready < decision_cutoff else "缺"
-            lines.append(start + f" {values} | {status} | 事后核算 |")
+            reason = "普通股 TTM 利润非正，排除" if price["pe_15_cap"] is None else "复算"
+            lines.append(start + f" {values} | {status} | 事后核算，{reason} |")
     return "\n".join((*lines, "", "| 研究委托 | 成交 | 持仓 | 现金 |",
                       "| ---: | ---: | --- | ---: |", f"| 0 | 0 | 空仓 | {INITIAL_CASH:,.2f} |"))
 
