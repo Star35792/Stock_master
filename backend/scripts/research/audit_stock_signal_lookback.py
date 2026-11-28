@@ -79,17 +79,35 @@ def _signal(symbol: str, history: list[tuple]) -> Signals | None:
                    pstdev(returns), amount, median_close, limit)
 
 
-def _window(db, prices, sessions, cutoff, execution) -> tuple[dict, dict[str, Signals]]:
-    signal_date = sessions[-1]
+def _complete_histories(
+    prices: dict[str, list[tuple]], sessions: tuple[date, ...],
+) -> dict[str, list[tuple]]:
     complete = {}
     for symbol, rows in prices.items():
         history = [row for row in rows if row[1] >= sessions[0]]
         if tuple(row[1] for row in history) == sessions:
             complete[symbol] = history
-    actions = {row[0] for row in db.execute("""
+    return complete
+
+
+def _action_symbols(
+    db: duckdb.DuckDBPyConnection, sessions: tuple[date, ...], cutoff: datetime,
+) -> set[str]:
+    return {row[0] for row in db.execute("""
         SELECT DISTINCT symbol FROM market.corporate_action
         WHERE ex_date BETWEEN ? AND ? AND created_at<? AND updated_at<?
-    """, [sessions[1], signal_date, cutoff, cutoff]).fetchall()}
+    """, [sessions[1], sessions[-1], cutoff, cutoff]).fetchall()}
+
+
+def _history_digest(histories: dict[str, list[tuple]]) -> str:
+    encoded = json.dumps(histories, sort_keys=True, default=str, separators=(",", ":")).encode()
+    return sha256(encoded).hexdigest()
+
+
+def _window(db, prices, sessions, cutoff, execution) -> tuple[dict, dict[str, Signals]]:
+    signal_date = sessions[-1]
+    complete = _complete_histories(prices, sessions)
+    actions = _action_symbols(db, sessions, cutoff)
     auction_by_day = {
         day: datetime.combine(next_open, time(9, 15), SHANGHAI)
         for day, next_open in zip(sessions, (*sessions[1:], execution), strict=True)
@@ -136,12 +154,11 @@ def _window(db, prices, sessions, cutoff, execution) -> tuple[dict, dict[str, Si
             "technical_only_tested_shares": stress["tested_shares"],
             "technical_only_drawdown_ceiling": stress["stress_drawdown_ceiling"],
         })
-    encoded = json.dumps(complete, sort_keys=True, default=str, separators=(",", ":")).encode()
     return {
         "execution": execution, "cutoff": cutoff.isoformat(), "sessions": sessions,
         "signal_date_price_rows": sum(row[1] == signal_date for rows in prices.values()
                                       for row in rows),
-        "complete": len(complete), "complete_price_sha256": sha256(encoded).hexdigest(),
+        "complete": len(complete), "complete_price_sha256": _history_digest(complete),
         "complete_ordered": counts["complete_ordered"],
         "complete_at_every_next_open": counts["complete_at_every_next_open"],
         "late_ordered_rows_by_session": {

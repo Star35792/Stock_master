@@ -6,6 +6,7 @@ import pytest
 
 from scripts.research.audit_stock_signal_input_timing import audit as audit_input_timing
 from scripts.research.audit_stock_signal_lookback import ORIGINAL_FREEZE, _price_history, _window
+from scripts.research.challenge_stock_signal_lookback_pair import freeze_pair
 from scripts.research.compare_stock_condition_eligibility import compare
 from scripts.research.freeze_stock_condition_candidates import SHANGHAI, _sessions, freeze
 
@@ -191,6 +192,43 @@ def test_input_timing_separates_raw_batch_and_selected_market_cutoffs(market) ->
     assert before_auction["raw_batch_completed_with_late_selected_market"] == 1
     assert before_freeze["input_cutoff"] == ORIGINAL_FREEZE
     assert before_freeze["market_selected_ordered_and_batch_completed"] == 4
+
+
+def test_paired_selection_requires_both_liquidity_gates_and_full_ordered_lineage(market) -> None:
+    market.execute("""
+        INSERT INTO raw.daily_bar
+        SELECT f.* REPLACE (id+n*1000 AS id, '60000' || n || '.SH' AS symbol,
+            CASE
+                WHEN n=5 AND trade_date>='2026-11-18' THEN 1000000
+                WHEN n=5 THEN 120000000
+                WHEN n=6 AND trade_date<'2026-11-18' THEN 1000000
+                ELSE amount
+            END AS amount)
+        FROM raw.daily_bar f, range(5,9) r(n) WHERE symbol='600004.SH';
+        INSERT INTO market.daily_bar
+        SELECT *, id AS selected_raw_id, imported_at + interval 10 minutes AS created_at,
+            imported_at + interval 10 minutes AS updated_at, 'trusted' AS quality_status,
+            false AS is_suspect, false AS is_suspended
+        FROM raw.daily_bar WHERE symbol IN ('600005.SH','600006.SH','600007.SH','600008.SH');
+        UPDATE market.daily_bar SET source_name='other'
+        WHERE symbol='600007.SH' AND trade_date='2026-11-08';
+        INSERT INTO market.corporate_action VALUES
+        ('600008.SH','2026-11-09','2026-11-09 18:00:00+08','2026-11-09 18:00:00+08');
+    """)
+
+    frozen = freeze_pair(market, EXECUTION, AS_OF)
+    assert frozen.shared_pool == 4
+    expected = {"600001.SH", "600002.SH", "600003.SH", "600004.SH"}
+    assert {row.symbol for row in frozen.candidates[10]} == expected
+    assert {row.symbol for row in frozen.candidates[20]} == expected
+
+    market.execute("""
+        UPDATE raw.daily_bar SET imported_at=TIMESTAMPTZ '2026-11-28 10:00:00+08'
+        WHERE symbol='600004.SH' AND trade_date='2026-11-27'
+    """)
+    incomplete = freeze_pair(market, EXECUTION, AS_OF)
+    assert incomplete.shared_pool == 3
+    assert incomplete.candidates == {}
 
 
 def test_valuation_first_can_surface_eligible_stocks_outside_the_technical_four(market) -> None:
