@@ -154,8 +154,9 @@ def _size(row: Signals, limit: Decimal, execution: date) -> dict:
     return result
 
 
-def freeze(db: duckdb.DuckDBPyConnection, execution: date, as_of: datetime) -> dict:
-    sessions = _sessions(db, execution, as_of)
+def _signal_pool(
+    db: duckdb.DuckDBPyConnection, sessions: tuple[date, ...], as_of: datetime,
+) -> tuple[list[Signals], dict[str, list[tuple]], int, int]:
     review = sessions[-1]
     prices = defaultdict(list)
     for row in db.execute(_PRICE_ROWS, {
@@ -188,10 +189,23 @@ def freeze(db: duckdb.DuckDBPyConnection, execution: date, as_of: datetime) -> d
         limit = min(close[-1] * D("0.99"), median_close).quantize(CENT, ROUND_DOWN)
         signals.append(Signals(symbol, close[-1], close[-1] / close[0] - 1,
                                pstdev(returns), amount, median_close, limit))
+    return signals, complete, low_amount, known_actions
 
+
+def _rank_signals(
+    signals: list[Signals],
+) -> tuple[list[Signals], dict[str, Decimal], dict[str, Decimal]]:
     momentum = _average_ranks(signals, factor="return_20", descending=True)
     vol = _average_ranks(signals, factor="volatility_20", descending=False)
     ordered = sorted(signals, key=lambda s: (momentum[s.symbol] + vol[s.symbol], s.symbol))
+    return ordered, momentum, vol
+
+
+def freeze(db: duckdb.DuckDBPyConnection, execution: date, as_of: datetime) -> dict:
+    sessions = _sessions(db, execution, as_of)
+    review = sessions[-1]
+    signals, complete, low_amount, known_actions = _signal_pool(db, sessions, as_of)
+    ordered, momentum, vol = _rank_signals(signals)
     candidates = []
     for rank, signal in enumerate(ordered[:PICKS], 1):
         valuations = _valuation(
