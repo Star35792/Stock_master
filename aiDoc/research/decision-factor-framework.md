@@ -64,6 +64,8 @@
 
 [前向价带实读留证](20261128-1558-stock-forward-quote-read-witness.md)将本机实际读取完成时刻和特定原始快照及采集批次绑定。截止前价带有冲突时保留阻断，单独的真实委托和组合资格仍待核对。
 
+[11 月旧价量归档复核](20261128-1626-stock-archived-november-signal-audit.md)按次开截止核对完整输入，旧版所谓收盘实际来自盘中，晚一版收盘和成交数据更新但历史发布顺序仍缺。完整链不通过时不产生可用候选。
+
 运维可按原运行 ID 定向恢复因子值，完整还原输出窗口、证券及复权，要求当前计算器支持同一版本；旧 `input_start_date` 含预热，不能再当输出起点。新 run 记录当前代码、实际价格摘要、active trusted QFQ 发布和原运行引用；空输入、日期缺口或超限阻断，覆盖不足保持 partial。旧失败保留，公式、方向、PIT 和池资格不变；画像仅诊断已有值。见[运维恢复决策](../plans/20261119-1014-operations-recovery-and-index-consistency.md)。
 
 因子核心池的证据长度现按 horizon 单独校验：除总画像天数外，1/5/20 日 Rank IC 与 1 日端点的非空观测数均须达到 `min_trade_dates`。正均值不能替代足够样本；缺失计数按 0 fail-closed。该门禁不改变因子公式或存储结构，也不补齐 release、输入快照、日期身份和样本外资格，详见[因子多周期有效观测数资格闸门](20261102-2152-factor-horizon-observation-gate.md)。
