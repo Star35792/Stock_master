@@ -13,8 +13,6 @@ from app.services.paper_approval import (
 )
 from app.services.paper_execution import PaperExecutionConflict, PaperExecutionService
 
-NOW = datetime.now(UTC)
-
 
 class FakeSession:
     def flush(self):
@@ -54,7 +52,7 @@ class FakeExecutionRepository:
 
     def save(self, db, *, values: dict):
         self.save_count += 1
-        batch = SimpleNamespace(id=51, created_at=NOW, **values)
+        batch = SimpleNamespace(id=51, created_at=datetime.now(UTC), **values)
         self.by_key[batch.idempotency_key] = batch
         self.by_approval[batch.approval_id] = batch
         self.by_id[batch.id] = batch
@@ -215,7 +213,7 @@ def _setup(
         account=account,
         broker=_default_paper_broker(),
     )
-    approved_at = NOW
+    approved_at = datetime.now(UTC)
     expires_at = approved_at + timedelta(minutes=5)
     approval_hash = build_approval_hash(
         check=check,
