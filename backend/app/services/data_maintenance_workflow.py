@@ -8,34 +8,69 @@ from app.config.settings import settings
 from app.repositories.market import SecurityRepository, TradingCalendarRepository
 from app.repositories.strategy.price_value_screen import PriceValueScreenRepository
 from app.repositories.system import JobLogRepository
-from app.services.auto_data_sync import AutoDataSyncService, completed_daily_cutoff
+from app.services.auto_data_sync import (
+    MIN_STOCK_COVERAGE_RATE,
+    AutoDataSyncService,
+    completed_daily_cutoff,
+)
 from app.services.daily_data_workflow import run_daily_loop
 
 FACTOR_LOOKBACK_DAYS = 14
 
 
+def daily_sync_calendar(db, repository, cutoff: date, *, target_date: date | None = None):
+    target = target_date or PriceValueScreenRepository().latest_open_date(
+        db, before=cutoff + timedelta(days=1)
+    )
+    if target is None or target > cutoff:
+        return target, False
+    calendar = TradingCalendarRepository().get_many_on_date(
+        db, exchanges={"SH", "SZ", "BJ"}, trade_date=target
+    )
+    try:
+        repository.require_calendar_coverage(db, start_date=target, end_date=cutoff)
+    except ValueError:
+        return target, False
+    return target, (
+        {row.exchange for row in calendar} == {"SH", "SZ", "BJ"}
+        and any(row.is_open for row in calendar)
+    )
+
+
+def daily_sync_recheck(target: date | None, coverage: dict, *, calendar_ready: bool = True) -> dict:
+    covered = coverage.get("trade_date")
+    rate = coverage.get("stock_coverage_rate")
+    expected = target.isoformat() if target else None
+    if expected is None or not calendar_ready:
+        reasons = ["DAILY_SYNC_TARGET_UNVERIFIED"]
+    elif not isinstance(covered, str) or not covered:
+        reasons = ["DAILY_SYNC_COVERAGE_DATE_UNKNOWN"]
+    elif covered < expected:
+        reasons = ["DAILY_SYNC_BEHIND_TARGET"]
+    elif covered != expected:
+        reasons = ["DAILY_SYNC_COVERAGE_DATE_MISMATCH"]
+    elif type(rate) not in (int, float) or not MIN_STOCK_COVERAGE_RATE <= rate <= 1:
+        reasons = ["DAILY_SYNC_TARGET_COVERAGE_INCOMPLETE"]
+    else:
+        reasons = []
+    return {
+        "target_trade_date": expected,
+        "coverage_date": covered,
+        "coverage": coverage,
+        "calendar_ready": calendar_ready and target is not None,
+        "reason_codes": reasons,
+    }
+
+
 class DataMaintenanceWorkflow:
     def checks(self, db, *, target_date: date | None = None):
         cutoff = completed_daily_cutoff()
-        target = target_date or PriceValueScreenRepository().latest_open_date(
-            db, before=cutoff + timedelta(days=1)
-        )
-        calendar = (
-            TradingCalendarRepository().get_many_on_date(
-                db, exchanges={"SH", "SZ", "BJ"}, trade_date=target
-            )
-            if target is not None
-            else []
-        )
         symbols = sorted(set(SecurityRepository().get_active_symbols(db)))
         sync_repository = AutoDataSyncService().repository
+        target, calendar_ready = daily_sync_calendar(
+            db, sync_repository, cutoff, target_date=target_date
+        )
         completed = sync_repository.completed_through(db)
-        calendar_covers_cutoff = target is not None
-        if target is not None:
-            try:
-                sync_repository.require_calendar_coverage(db, start_date=target, end_date=cutoff)
-            except ValueError:
-                calendar_covers_cutoff = False
         return {
             "target_trade_date": target.isoformat() if target else None,
             "safe_cutoff": cutoff.isoformat(),
@@ -45,13 +80,7 @@ class DataMaintenanceWorkflow:
                 (completed is not None and completed > target)
                 or sync_repository.has_unadjusted_bars_after(db, trade_date=target)
             ),
-            "calendar_ready": (
-                target is not None
-                and calendar_covers_cutoff
-                and target <= cutoff
-                and {row.exchange for row in calendar} == {"SH", "SZ", "BJ"}
-                and any(row.is_open for row in calendar)
-            ),
+            "calendar_ready": calendar_ready,
             "api_key_configured": bool(settings.hithink_finance_api_key),
             "curated_enabled": settings.factor_reads_curated,
             "active_symbols": len(symbols),
@@ -102,14 +131,9 @@ class DataMaintenanceWorkflow:
                 "market_rows": sync.market_rows,
                 "batch_nos": list(sync.batch_nos),
             },
-            "recheck": {
-                "target_trade_date": target.isoformat(),
-                "coverage": sync.coverage,
-                "scope": checks["scope"],
-            },
+            "recheck": {**daily_sync_recheck(target, sync.coverage), "scope": checks["scope"]},
         }
-        if sync.end_date < target:
-            payload["recheck"]["reason_codes"] = ["DAILY_SYNC_BEHIND_TARGET"]
+        if payload["recheck"]["reason_codes"]:
             return payload, "partial"
         # The dump sync may refresh reference data. A changed universe must not
         # silently enlarge the factor computation approved by the user.

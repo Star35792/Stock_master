@@ -76,6 +76,8 @@
 
 [热身输入诊断](20261128-2320-stock-signal-warmup-diagnostics.md)按各输入日的次开截止分辨采集、原始批次和发布缺口。任务日志同时保留盘后最近尝试与此前已完结的成功水位，单日广覆盖仍须核对后续 21 日交集。
 
+[热身同步目标复查](20261128-2331-stock-signal-sync-target-recheck.md)使用目标日实际覆盖判断同步动作，保留错误日期的实际证据并阻断后续因子，继续按盘前实读核验研究资格。
+
 运维可按原运行 ID 定向恢复因子值，完整还原输出窗口、证券及复权，要求当前计算器支持同一版本；旧 `input_start_date` 含预热，不能再当输出起点。新 run 记录当前代码、实际价格摘要、active trusted QFQ 发布和原运行引用；空输入、日期缺口或超限阻断，覆盖不足保持 partial。旧失败保留，公式、方向、PIT 和池资格不变；画像仅诊断已有值。见[运维恢复决策](../plans/20261119-1014-operations-recovery-and-index-consistency.md)。
 
 因子核心池的证据长度现按 horizon 单独校验：除总画像天数外，1/5/20 日 Rank IC 与 1 日端点的非空观测数均须达到 `min_trade_dates`。正均值不能替代足够样本；缺失计数按 0 fail-closed。该门禁不改变因子公式或存储结构，也不补齐 release、输入快照、日期身份和样本外资格，详见[因子多周期有效观测数资格闸门](20261102-2152-factor-horizon-observation-gate.md)。

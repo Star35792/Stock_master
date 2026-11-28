@@ -27,13 +27,13 @@ from app.schemas.operations import (
     TencentQuoteCaptureArgs,
 )
 from app.services.agent_maintenance_contract import MAINTENANCE_ACTIONS
-from app.services.auto_data_sync import (
-    MIN_STOCK_COVERAGE_RATE,
-    AutoDataSyncService,
-    completed_daily_cutoff,
-)
+from app.services.auto_data_sync import AutoDataSyncService, completed_daily_cutoff
 from app.services.daily_bar_market_builder import DailyBarMarketBuildService
-from app.services.data_maintenance_workflow import DataMaintenanceWorkflow
+from app.services.data_maintenance_workflow import (
+    DataMaintenanceWorkflow,
+    daily_sync_calendar,
+    daily_sync_recheck,
+)
 from app.services.factor_batch_profiler import FactorBatchProfilerService
 from app.services.factor_recovery import FactorRecoveryService
 from app.services.gap_backfill import MissingDailyBarBackfillService
@@ -188,14 +188,20 @@ class OperationsActionService:
             )
         if action_type == "daily_data_sync":
             cutoff = completed_daily_cutoff()
-            previous = AutoDataSyncService().repository.completed_through(db)
+            repository = AutoDataSyncService().repository
+            target, calendar_ready = daily_sync_calendar(db, repository, cutoff)
+            previous = repository.completed_through(db)
             configured = bool(settings.hithink_finance_api_key)
+            target_label = (
+                f"同步可信日线至 {target.isoformat()}。"
+                if calendar_ready else f"以 {cutoff.isoformat()} 为上限刷新日历并同步可信日线。"
+            )
             return OperationsActionPreview(
                 action_type=action_type,
                 executable=configured,
                 summary=(
-                    f"同步可信日线至 {cutoff.isoformat()}；当前完成至 "
-                    f"{previous.isoformat() if previous else '尚无成功水位'}。"
+                    f"{target_label}当前成功水位"
+                    f"{previous.isoformat() if previous else '尚无记录'}。"
                 ),
                 parameters=normalized,
                 warnings=[
@@ -206,6 +212,7 @@ class OperationsActionService:
                     "api_key_configured": configured,
                     "completed_through": previous.isoformat() if previous else None,
                     "safe_cutoff": cutoff.isoformat(),
+                    "target_trade_date": target.isoformat() if calendar_ready else None,
                 },
             )
 
@@ -439,12 +446,37 @@ class OperationsActionService:
                 job_repository=self.job_repository,
             )
         if action_type == "daily_data_sync":
-            result = AutoDataSyncService().sync(db)
-            closed = result.coverage.get("stock_coverage_rate", 0) >= MIN_STOCK_COVERAGE_RATE
+            job = self.job_repository.get(db, action_id)
+            checks = ((job.metadata_ or {}).get("preview") or {}).get("checks") or {}
+            safe_cutoff = checks.get("safe_cutoff")
+            if not safe_cutoff:
+                raise ValueError("原同步任务缺少预检截止日期，请重新预检确认。")
+            approved_cutoff = date.fromisoformat(safe_cutoff)
+            frozen = checks.get("target_trade_date")
+            target = date.fromisoformat(frozen) if frozen else None
+            if approved_cutoff > completed_daily_cutoff() or (
+                target is not None and target > approved_cutoff
+            ):
+                raise ValueError("原同步日期超过当前安全截止，请重新预检确认。")
+            service = AutoDataSyncService()
+            if target is not None and not daily_sync_calendar(
+                db, service.repository, approved_cutoff, target_date=target,
+            )[1]:
+                raise ValueError("原同步目标的交易日历已变化，请重新预检确认。")
+            result = service.sync(db, cutoff=target or approved_cutoff)
+            target, calendar_ready = daily_sync_calendar(
+                db, service.repository, approved_cutoff, target_date=target,
+            )
+            recheck = daily_sync_recheck(target, result.coverage, calendar_ready=calendar_ready)
+            closed = not recheck["reason_codes"]
             return {
                 "sync": self._json_ready(result),
                 "problem_closed": closed,
-                "recheck": {"coverage": result.coverage, "scope": "unadjusted_daily_prices_only"},
+                "recheck": {
+                    **recheck,
+                    "safe_cutoff": safe_cutoff,
+                    "scope": "unadjusted_daily_prices_only",
+                },
             }, "success" if closed else "partial"
 
         if action_type == "factor_values_rebuild":

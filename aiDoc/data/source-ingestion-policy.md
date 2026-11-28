@@ -287,6 +287,7 @@ manual < vendor < qmt < csv < api < akshare
 - 全市场未复权日线成功推进后，自动任务继续触发 `qfq(v1)` 复权因子、`curated/prices_qfq` 与因子批量计算；若同一行情水位尚无 `publish_eligible=true` 的 `daily_loop`，即使日期没有再次前进也会重试。curated 先写临时目录，目标日股票与 7 个生产价量因子覆盖、重复键和 QFQ 完整性闸门通过后才原子切换正式目录并激活 release。零行因子族记为 `empty/partial`，不得伪装为成功；它不替代相应上游数据源，也不自动进入研究或交易。
 - 来源若携带停牌、ST、*ST、退市整理等状态字段，应写入 `market.security_status_event` 并记录来源与批次；这些记录不进入 `market.daily_bar`。
 - 成功任务的 `metadata.end_date` 是整体处理水位，只有参考数据、raw、market 构建和最新日股票横截面覆盖闸门全部完成才更新；它仍不代表指数或每只停牌证券都有 bar。成功水位按 `started_at`（再以 id 作同刻 tie-breaker）取最近任务，不能依赖可能在控制面重建后回退的序列 id。失败任务保留错误日志，下轮仍从上次成功水位判断覆盖。批次号、release、跳过数、可信记录数和逐所覆盖留在任务 metadata 中。
+- 本轮股票覆盖日取近期包日期范围内、不晚于安全上界的最后一个已确认开市日。闭市上界不作为股票覆盖日期。人工运维及日线加因子任务以 `coverage.trade_date` 精确复核认可的目标日，再核 95% 覆盖率。任务审计同时保留累计水位和本轮覆盖证据。 [目标交易日复查](../research/20261128-2331-stock-signal-sync-target-recheck.md)
 - `AUTO_DATA_SYNC_ENABLED` 控制开关，`AUTO_DATA_SYNC_INTERVAL_SECONDS` 控制间隔（最小 60 秒）；测试默认禁用外部同步。单 worker 串行运行，关闭等待正在执行的任务完成；不可同时对同一库启动独立写库调度进程。
 
 ## 13. 全市场相对估值的晚间研究观察值

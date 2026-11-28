@@ -213,11 +213,13 @@ def test_completed_through_uses_started_at_not_rebuilt_sequence_id(db):
 def test_success_watermark_uses_recent_only_and_does_not_regress(db):
     seed_success(db, date(2026, 9, 21))
     service, collection, _ = make_service()
-    service.sync(db, cutoff=date(2026, 9, 20))
+    result = service.sync(db, cutoff=date(2026, 9, 20))
 
     assert collection.collected == [HithinkDumpKind.RECENT_DAILY]
     assert jobs(db)[-1].metadata_["mode"] == "recent"
     assert AutoDataSyncRepository().completed_through(db) == date(2026, 9, 21)
+    assert result.end_date == date(2026, 9, 21)
+    assert result.coverage["trade_date"] == "2026-09-18"
 
 
 def test_long_shutdown_reloads_full_history(db):

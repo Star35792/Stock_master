@@ -10,6 +10,15 @@ AUTO_DATA_SYNC_JOB = "auto_data_sync"
 
 
 class AutoDataSyncRepository:
+    def latest_open_in_range(self, db: Session, *, start_date: date, end_date: date) -> date | None:
+        return db.scalar(
+            select(func.max(TradingCalendar.trade_date)).where(
+                TradingCalendar.exchange.in_(("SH", "SZ", "BJ")),
+                TradingCalendar.trade_date.between(start_date, end_date),
+                TradingCalendar.is_open.is_(True),
+            )
+        )
+
     def has_unadjusted_bars_after(self, db: Session, *, trade_date: date) -> bool:
         return db.scalar(
             select(DailyBar.id)

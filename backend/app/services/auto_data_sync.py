@@ -83,6 +83,11 @@ class AutoDataSyncService:
                     start_date=min(start for start, _ in ranges),
                     end_date=min(max(end for _, end in ranges), cutoff),
                 )
+                covered_date = self.repository.latest_open_in_range(
+                    db, start_date=recent_start, end_date=min(recent_end, cutoff),
+                )
+                if covered_date is None:
+                    raise ValueError("No calendar-confirmed open session in the recent dump range")
                 for dump in dumps:
                     result = self.collection.collect(
                         db, full=dump.kind == HithinkDumpKind.FULL_DAILY, dump=dump
@@ -94,23 +99,21 @@ class AutoDataSyncService:
                     rows_inserted += result.accepted_count
                     rows_skipped += result.skipped_count
                     batches.append(result.batch_no)
-                end_date = min(recent_end, cutoff)
                 coverage = self.repository.market_coverage_on_date(
-                    db, trade_date=end_date
+                    db, trade_date=covered_date
                 )
                 if coverage["stock_coverage_rate"] < MIN_STOCK_COVERAGE_RATE:
                     raise ValueError(
                         "Latest stock cross-section is incomplete: "
                         f"{coverage['covered_stocks']}/{coverage['eligible_stocks']} "
-                        f"({coverage['stock_coverage_rate']:.4f}) on {end_date}; "
+                        f"({coverage['stock_coverage_rate']:.4f}) on {covered_date}; "
                         f"minimum={MIN_STOCK_COVERAGE_RATE:.4f}"
                     )
                 job.rows_read = rows_read
                 job.rows_inserted = rows_inserted
                 # A successful scan is a processing watermark, not a promise
                 # that every security traded or passed the quality gate.
-                if previous is not None:
-                    end_date = max(previous, end_date)
+                end_date = max(previous, covered_date) if previous is not None else covered_date
                 job.metadata_ = {
                     "mode": "full_then_recent" if needs_full else "recent",
                     "end_date": end_date.isoformat(),

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.schemas.operations import OperationsActionPreview, OperationsActionStartRequest
-from app.services import data_maintenance_workflow as module
+from app.services import data_maintenance_workflow as module, operations_actions
 from app.services.data_maintenance_workflow import DataMaintenanceWorkflow
 from app.services.factor_pipeline_workflow import FactorBatchResult
 from app.services.operations_actions import OperationsActionConflictError, OperationsActionService
@@ -48,13 +48,15 @@ def workflow(monkeypatch):
         rows_inserted=4,
         market_rows=4,
         batch_nos=("synthetic-batch",),
-        coverage={"stock_coverage_rate": 1},
+        coverage={"trade_date": state["target"].isoformat(), "stock_coverage_rate": 1},
     )
 
     def sync(db, **kwargs):
         state["sync_calls"].append(kwargs)
         if "after_sync_symbols" in state:
             state["symbols"] = state["after_sync_symbols"]
+        if "after_sync_calendar" in state:
+            state["calendar"] = state["after_sync_calendar"]
         return state["sync"]
 
     monkeypatch.setattr(
@@ -158,11 +160,22 @@ def test_reference_refresh_cannot_silently_expand_factor_scope(workflow):
     assert workflow["loop_calls"] == []
 
 
-def test_daily_sync_behind_target_does_not_start_factor_calculation(workflow):
-    workflow["sync"].end_date = date(2026, 11, 18)
+@pytest.mark.parametrize(
+    ("covered", "rate", "reason"),
+    [
+        ("2026-11-18", 1, "DAILY_SYNC_BEHIND_TARGET"),
+        (None, 1, "DAILY_SYNC_COVERAGE_DATE_UNKNOWN"),
+        ("2026-11-19", 0.94, "DAILY_SYNC_TARGET_COVERAGE_INCOMPLETE"),
+    ],
+)
+def test_combined_sync_stops_before_factors_without_target_coverage(
+    workflow, covered, rate, reason,
+):
+    workflow["sync"].coverage = {"trade_date": covered, "stock_coverage_rate": rate}
     payload, status = execute(workflow)
     assert status == "partial" and payload["problem_closed"] is False
-    assert payload["recheck"]["reason_codes"] == ["DAILY_SYNC_BEHIND_TARGET"]
+    assert payload["sync"]["completed_through"] == "2026-11-19"
+    assert payload["recheck"]["reason_codes"] == [reason]
     assert workflow["loop_calls"] == []
 
 
@@ -184,8 +197,6 @@ def test_partial_unknown_or_failed_production_is_never_closed(workflow, failure)
 
 
 def test_operation_uses_frozen_preview_and_rejects_client_scope_parameters(workflow, monkeypatch):
-    from app.services import operations_actions
-
     service = OperationsActionService(
         job_repository=SimpleNamespace(
             get=lambda db, action_id: SimpleNamespace(
@@ -213,10 +224,98 @@ def test_operation_uses_frozen_preview_and_rejects_client_scope_parameters(workf
     assert called[0]["checks"] == workflow["checks"]
 
 
+def _daily_action(workflow, monkeypatch, checks):
+    monkeypatch.setattr(operations_actions, "AutoDataSyncService", module.AutoDataSyncService)
+    monkeypatch.setattr(operations_actions, "completed_daily_cutoff", module.completed_daily_cutoff)
+    return OperationsActionService(
+        job_repository=SimpleNamespace(
+            get=lambda db, action_id: SimpleNamespace(metadata_={"preview": {"checks": checks}})
+        )
+    )
+
+
+def _execute_daily_action(service):
+    return service._execute_action(None, action_id=1, action_type="daily_data_sync", parameters={})
+
+
+@pytest.mark.parametrize(("covered", "rate", "reason"), [
+    ("2026-11-18", 0.997, "DAILY_SYNC_BEHIND_TARGET"),
+    ("2026-11-20", 1, "DAILY_SYNC_COVERAGE_DATE_MISMATCH"),
+    ("2026-11-19", None, "DAILY_SYNC_TARGET_COVERAGE_INCOMPLETE"),
+    ("2026-11-19", 0.95, None),
+])
+def test_daily_only_action_rechecks_actual_target_coverage(
+    workflow, monkeypatch, covered, rate, reason,
+):
+    checks = {"safe_cutoff": "2026-11-19", "target_trade_date": "2026-11-19"}
+    service = _daily_action(workflow, monkeypatch, checks)
+    workflow["sync"].coverage = {"trade_date": covered, "stock_coverage_rate": rate}
+    payload, status = _execute_daily_action(service)
+    assert status == ("partial" if reason else "success")
+    assert payload["problem_closed"] is (reason is None)
+    assert payload["recheck"]["target_trade_date"] == "2026-11-19"
+    assert payload["recheck"]["coverage_date"] == covered
+    assert payload["recheck"]["reason_codes"] == ([reason] if reason else [])
+
+
+def test_daily_only_action_keeps_accepted_trade_date_when_execution_crosses_day(
+    workflow, monkeypatch,
+):
+    saturday = date(2026, 11, 28)
+    friday = date(2026, 11, 27)
+    workflow.update(cutoff=saturday, target=friday)
+    checks = {}
+    service = _daily_action(workflow, monkeypatch, checks)
+    checks.update(service.preview(None, action_type="daily_data_sync", parameters={}).checks)
+    assert checks["safe_cutoff"] == saturday.isoformat()
+    assert checks["target_trade_date"] == friday.isoformat()
+
+    workflow.update(cutoff=date(2026, 11, 30), target=date(2026, 11, 30))
+    workflow["sync"].coverage["trade_date"] = friday.isoformat()
+    payload, status = _execute_daily_action(service)
+    assert status == "success"
+    assert payload["recheck"]["target_trade_date"] == friday.isoformat()
+    assert workflow["sync_calls"] == [{"cutoff": friday}]
+
+
+@pytest.mark.parametrize("published_calendar", [True, False])
+def test_legacy_daily_action_keeps_safe_cap_and_allows_calendar_refresh(
+    workflow, monkeypatch, published_calendar,
+):
+    workflow["after_sync_calendar"] = workflow["calendar"] if published_calendar else []
+    workflow["calendar"] = []
+    service = _daily_action(workflow, monkeypatch, {"safe_cutoff": "2026-11-19"})
+    workflow["cutoff"] = date(2026, 11, 20)
+    preview = service.preview(None, action_type="daily_data_sync", parameters={})
+    assert preview.executable is True
+    assert preview.checks["target_trade_date"] is None
+    payload, status = _execute_daily_action(service)
+    assert workflow["sync_calls"] == [{"cutoff": date(2026, 11, 19)}]
+    assert status == ("success" if published_calendar else "partial")
+    assert payload["recheck"]["reason_codes"] == (
+        [] if published_calendar else ["DAILY_SYNC_TARGET_UNVERIFIED"]
+    )
+
+
+def test_daily_action_refuses_future_approved_cap_after_clock_rollback(workflow, monkeypatch):
+    service = _daily_action(workflow, monkeypatch, {"safe_cutoff": "2026-11-20"})
+    with pytest.raises(ValueError, match="超过当前安全截止"):
+        _execute_daily_action(service)
+    assert workflow["sync_calls"] == []
+
+
+def test_daily_action_checks_the_frozen_calendar_before_sync(workflow, monkeypatch):
+    service = _daily_action(
+        workflow, monkeypatch, {"safe_cutoff": "2026-11-19", "target_trade_date": "2026-11-19"},
+    )
+    workflow["calendar"] = workflow["calendar"][:1]
+    with pytest.raises(ValueError, match="交易日历已变化"):
+        _execute_daily_action(service)
+    assert workflow["sync_calls"] == []
+
+
 @pytest.fixture
 def action_start(monkeypatch, workflow):
-    from app.services import operations_actions
-
     held = []
     created = []
     now = datetime.now(UTC)
