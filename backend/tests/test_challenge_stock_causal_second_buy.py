@@ -269,6 +269,11 @@ def test_replay_from_empty_waits_adds_one_lot_and_eventually_returns_to_cash() -
     assert sales == [FIRST, SECOND]
     assert result.cash == result.equity == D("100092.438625")
     assert any(path.maximum_positions == 0 and path.cash == D("100000") for path in paths)
+    table = causal._path_table(paths)
+    assert table[2 + paths.index(result)].startswith(
+        f"| {paths.index(result) + 1} | 2 | 2 | 2 | 空仓 | 100092.44 | 100092.44 |"
+    )
+    assert table[2].startswith("| 1 | 0 | 0 | 0 | 空仓 | 100000.00 | 100000.00 |")
     assert all("second_buy_reviews" not in packed for key, packed in
                summarize(tape, plans).items() if key.endswith("_path"))
 

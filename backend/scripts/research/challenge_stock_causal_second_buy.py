@@ -249,13 +249,33 @@ def _ready_to_replay(
     )
 
 
-def main() -> None:
+def _path_table(paths: list[Account]) -> list[str]:
+    table = [
+        "| 情景编号 | 成交买入次数 | 成交卖出次数 | 最多同时持有证券数 |"
+        " 期末持仓（股） | 期末现金 | 期末净值 | 收盘最大回撤 | 盘中回撤上界 |",
+        "| ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |",
+    ]
+    for number, path in enumerate(paths, 1):
+        fills = Counter(a.order.side for a in path.attempts if a.fill_quantity > 0)
+        holdings = "、".join(f"{p.symbol} {p.quantity}" for p in path.holdings) or "空仓"
+        table.append(
+            f"| {number} | {fills['buy']} | {fills['sell']} | {path.maximum_positions} |"
+            f" {holdings} | {path.cash:.2f} | {path.equity:.2f} |"
+            f" {path.drawdown:.4%} | {path.drawdown_ceiling:.4%} |"
+        )
+    return table
+
+
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--signal-date", type=date.fromisoformat, choices=tuple(CASES),
                         required=True)
     parser.add_argument("--diagnostic-tape", action="store_true",
                         help="显式运行使用原冻结诊断价的事后情景")
-    args = parser.parse_args()
+    parser.add_argument("--ledger-path", type=int, help="查看指定情景的逐日账本，从 1 起")
+    args = parser.parse_args(argv)
+    if args.ledger_path is not None and args.ledger_path < 1:
+        parser.error("--ledger-path 需要从 1 起的情景编号")
     symbols = [row[0] for row in CASES[args.signal_date]]
     plans = _plans(CASES[args.signal_date], 3)
     with duckdb.connect(settings.metadata_db_path, read_only=True) as db:
@@ -295,7 +315,15 @@ def main() -> None:
         return
 
     paths = list(replay(tape, plans, refusals=REFUSALS, second_buy=evaluate_second_buy))
-    exemplar = max(paths, key=lambda path: (path.maximum_positions, len(path.second_buy_reviews)))
+    if args.ledger_path is not None and args.ledger_path > len(paths):
+        parser.error(f"--ledger-path 的有效情景编号为 1 至 {len(paths)}")
+    if args.ledger_path is None:
+        number, example = max(
+            enumerate(paths, 1),
+            key=lambda entry: (entry[1].maximum_positions, len(entry[1].second_buy_reviews)),
+        )
+    else:
+        number, example = args.ledger_path, paths[args.ledger_path - 1]
     counts = Counter(row.decision.reason for state in paths for row in state.second_buy_reviews)
     print("\n| 模拟路径 | 两股并存路径 | 期末仍有持仓 |")
     print("| ---: | ---: | ---: |")
@@ -306,11 +334,11 @@ def main() -> None:
         print(f"| {REASONS[reason]} | {count} |")
     if not counts:
         print("| 无次单评估 | 0 |")
-    print("\n| 展示路径 | 期末现金 | 期末净值 |\n| --- | ---: | ---: |")
-    print(f"| 按持仓数、决策记录数取首个最深情景 | {exemplar.cash:.2f} | {exemplar.equity:.2f} |")
-    if exemplar.second_buy_reviews:
-        print("\n".join(("", *_decision_table(exemplar, versions))))
-    print("\n".join(("", *_markdown_ledger(tape, exemplar))))
+    print("\n".join(("", *_path_table(paths))))
+    print(f"\n| 下方逐日账本对应情景编号 |\n| ---: |\n| {number} |")
+    if example.second_buy_reviews:
+        print("\n".join(("", *_decision_table(example, versions))))
+    print("\n".join(("", *_markdown_ledger(tape, example))))
 
 
 if __name__ == "__main__":
