@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 import duckdb
+
+from app.config.settings import settings
+from scripts.research.freeze_stock_condition_candidates import SHANGHAI, freeze
 
 _COVERAGE_SQL = """
 WITH exchange_sessions AS (
@@ -100,14 +103,86 @@ def audit(connection: duckdb.DuckDBPyConnection, start_date: date, end_date: dat
     return [dict(zip(fields, row, strict=True)) for row in result.fetchall()]
 
 
-def main() -> None:
+def reconstruct_candidates(
+    connection: duckdb.DuckDBPyConnection, coverage: list[dict], *, observed_at: datetime,
+) -> list[dict]:
+    """Apply historical input cutoffs to the current store, without asserting historical rank."""
+    if observed_at.utcoffset() is None:
+        raise ValueError("an aware observation timestamp is required")
+    reconstructed = []
+    for row in coverage:
+        if not row["lookback_ready_preopen"]:
+            continue
+        review, execution = row["trade_date"], row["earliest_next_open"]
+        auction = datetime.combine(execution, time(9, 15), SHANGHAI)
+        cutoff = min(auction - timedelta(microseconds=1), observed_at)
+        if cutoff <= datetime.combine(review, time(15, 30), SHANGHAI):
+            continue
+        result = freeze(connection, execution, cutoff)
+        chronological = result["complete_with_chronological_selected_raw"]
+        reconstructed.append({
+            "signal_date": review, "execution_date": execution, "input_cutoff": cutoff,
+            "exact_price_match_windows_preopen": row["lookback_ready_preopen"],
+            "selected_raw_windows": result["complete_price_sources"],
+            "selected_raw_chronological_windows": chronological,
+            "ranked_stocks": result["ranked_price_candidates"],
+            "market_valuation_candidates": sum(
+                bool(candidate["valuation_inputs"]) for candidate in result["candidates"]
+            ),
+            "candidates": result["candidates"],
+        })
+    return reconstructed
+
+
+def _markdown(coverage: list[dict], reconstructed: list[dict], *, observed_at: datetime) -> str:
+    lines = [
+        "| 区间 | 读取时间（北京时间） | 有可信日线的信号日 |"
+        " 信号日原始状态及价带匹配为正的天数 | 产出 |",
+        "| --- | --- | ---: | ---: | --- |",
+    ]
+    if coverage:
+        raw_days = sum(bool(row["also_has_matching_raw_state_and_price_band"]) for row in coverage)
+        observed = observed_at.astimezone(SHANGHAI).isoformat(sep=" ")
+        lines.append(
+            f"| {coverage[0]['trade_date']} 至 {coverage[-1]['trade_date']} | {observed} |"
+            f" {len(coverage)} | {raw_days} | 当前库按时点重建候选，未生成成交 |"
+        )
+    lines.extend([
+        "",
+        "| 信号日 | 重建截止（北京时间） | 次开前任意同价 raw 窗口 | 选定 raw 窗口 |"
+        " 其中血缘顺序成立 | 入选池股数 | 前四证券与技术限价（元） | 其中有匹配估值 |",
+        "| --- | --- | ---: | ---: | ---: | ---: | --- | ---: |",
+    ])
+    for row in reconstructed:
+        names = "、".join(
+            f"{c['symbol']} {c['technical_limit']:.2f}" for c in row["candidates"]
+        ) or "—"
+        cutoff = row["input_cutoff"].astimezone(SHANGHAI).isoformat(sep=" ")
+        lines.append(
+            f"| {row['signal_date']} | {cutoff} | {row['exact_price_match_windows_preopen']} |"
+            f" {row['selected_raw_windows']} | {row['selected_raw_chronological_windows']} |"
+            f" {row['ranked_stocks']} | {names} | {row['market_valuation_candidates']} |"
+        )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start-date", type=date.fromisoformat, required=True)
     parser.add_argument("--end-date", type=date.fromisoformat, required=True)
-    args = parser.parse_args()
-    with duckdb.connect("data/stock_master.duckdb", read_only=True) as connection:
+    parser.add_argument("--reconstruct-candidates", action="store_true",
+                        help="以 Markdown 表输出有价量窗口的信号日和候选重建结果")
+    args = parser.parse_args(argv)
+    with duckdb.connect(settings.metadata_db_path, read_only=True) as connection:
+        connection.execute("SET TimeZone='UTC'")
+        connection.execute("BEGIN TRANSACTION")
+        observed_at = datetime.now(SHANGHAI)
         result = audit(connection, args.start_date, args.end_date)
-    print(json.dumps(result, default=str, indent=2))
+        if args.reconstruct_candidates:
+            reconstructed = reconstruct_candidates(connection, result, observed_at=observed_at)
+            print(_markdown(result, reconstructed, observed_at=observed_at))
+        else:
+            print(json.dumps(result, default=str, indent=2))
 
 
 if __name__ == "__main__":

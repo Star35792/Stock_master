@@ -1,8 +1,10 @@
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 import duckdb
+import pytest
 
-from scripts.research.audit_stock_decision_coverage import audit
+from scripts.research import audit_stock_decision_coverage as research
+from scripts.research.audit_stock_decision_coverage import SHANGHAI, audit, reconstruct_candidates
 
 
 def test_next_open_allows_a_known_late_close_and_rejects_a_late_raw_revision() -> None:
@@ -60,3 +62,40 @@ def test_next_open_allows_a_known_late_close_and_rejects_a_late_raw_revision() -
         late = audit(db, review, review)[0]
         assert late["exact_raw_match_before_next_open"] == 1
         assert late["lookback_ready_preopen"] == 0
+
+
+def test_candidate_reconstruction_clips_inputs_to_observation_and_next_open(monkeypatch):
+    now = datetime(2026, 11, 28, 12, 0, tzinfo=SHANGHAI)
+    earlier_signal, new_signal, future_signal = (
+        date(2026, 9, 23), date(2026, 11, 27), date(2026, 11, 30),
+    )
+    earlier_open, new_open, future_open = date(2026, 9, 24), date(2026, 11, 30), date(2026, 12, 1)
+    audit_rows = [
+        {"trade_date": signal, "earliest_next_open": start, "lookback_ready_preopen": windows}
+        for signal, start, windows in (
+            (earlier_signal, earlier_open, 12), (new_signal, new_open, 8),
+            (future_signal, future_open, 4), (date(2026, 11, 26), new_signal, 0),
+        )
+    ]
+    calls = []
+
+    def mocked_freeze(connection, execution, as_of):
+        calls.append((execution, as_of))
+        return {
+            "complete_price_sources": 2, "complete_with_chronological_selected_raw": 0,
+            "selected_raw_first_seen_after_market_update": 3, "ranked_price_candidates": 2,
+            "candidates": [{"valuation_inputs": []}, {"valuation_inputs": [{"id": 8}]}],
+        }
+
+    monkeypatch.setattr(research, "freeze", mocked_freeze)
+    rows = reconstruct_candidates(None, audit_rows, observed_at=now)
+    assert calls == [
+        (earlier_open, datetime.combine(earlier_open, time(9, 14, 59, 999999), SHANGHAI)),
+        (new_open, now),
+    ]
+    assert [row["signal_date"] for row in rows] == [earlier_signal, new_signal]
+    assert rows[0]["exact_price_match_windows_preopen"] == 12
+    assert rows[0]["selected_raw_chronological_windows"] == 0
+    assert rows[0]["market_valuation_candidates"] == 1
+    with pytest.raises(ValueError, match="aware observation timestamp"):
+        reconstruct_candidates(None, [], observed_at=now.replace(tzinfo=None))
