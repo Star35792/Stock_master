@@ -10,6 +10,7 @@ from app.database.session import initialize_database
 from app.models.market import Security, TradingCalendar
 from app.models.raw import ImportBatch, RawDailyBar
 from app.repositories.market import DailyBarRepository
+from app.services.daily_bar_market_builder import DailyBarMarketBuildService
 from app.services.hithink_dump_collection import HithinkDumpCollectionService
 
 
@@ -90,6 +91,40 @@ def test_retry_recovers_existing_raw_and_chooses_latest_version(db):
     assert service.build_market_daily(db, batch_no="retry") == 1
     assert db.scalar(text("SELECT count(*) FROM market.daily_bar")) == 1
     assert db.scalar(text("SELECT quality_score FROM market.daily_bar")) == Decimal("100")
+
+
+@pytest.mark.parametrize("use_dump", [True, False], ids=["dump", "shared"])
+def test_revising_selected_raw_advances_market_timestamp_once(db, use_dump):
+    def build():
+        if use_dump:
+            HithinkDumpCollectionService().build_market_daily(db, batch_no="retry")
+        else:
+            DailyBarMarketBuildService().build_from_raw(db)
+
+    db.add(Security(symbol="600000.SH", name="浦发银行", security_type="stock", exchange="SH"))
+    db.commit()
+    original = add_raw(db, imported_at=datetime.fromisoformat("2026-09-21T16:00:00+08:00"))
+    build()
+    published = datetime.fromisoformat("2026-09-22T16:00:00+08:00")
+    db.execute(
+        text("UPDATE market.daily_bar SET created_at=:published, updated_at=:published"),
+        {"published": published},
+    )
+    db.commit()
+
+    revision_seen = datetime.fromisoformat("2026-09-23T16:00:00+08:00")
+    revised = add_raw(db, close="10.50", imported_at=revision_seen)
+    assert revised > original
+
+    build()
+    query = text("SELECT close, selected_raw_id, created_at, updated_at FROM market.daily_bar")
+    row = db.execute(query).one()
+    assert row[:3] == (Decimal("10.50"), revised, published)
+    assert row.updated_at >= revision_seen > row.created_at
+    db.commit()
+
+    build()
+    assert db.execute(query).one() == row
 
 
 def test_historical_dump_does_not_copy_current_security_treatment_status(db):

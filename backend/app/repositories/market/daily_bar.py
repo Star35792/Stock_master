@@ -372,7 +372,7 @@ class DailyBarRepository:
                 DailyBar.trade_date,
                 DailyBar.adjust_type,
             ],
-            set_=update_columns,
+            set_={**update_columns, "updated_at": func.now()},
             where=and_(
                 DailyBar.quality_status != "manual_fixed",
                 or_(

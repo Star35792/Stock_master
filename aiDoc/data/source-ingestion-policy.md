@@ -236,6 +236,7 @@ HiThink Parquet dump 的批量导入进一步约定：
 - 同一业务键任一内容发生变化时，必须新增 raw 版本，不能覆盖旧版本；同一 release 内同键冲突则整批失败，避免任意选择。
 - dump 批次的 `row_count` 表示输入行数，`accepted_count` 表示新写入或修订版本数，完全重复数写入 `request_params.skipped_count`；即使新增数为 0，批次仍保留本次检查记录。
 - market 回填不局限于本批新增 raw；缺失可信记录时可以复用既有同来源 raw 候选，但任何自动构建都不得覆盖 `manual_fixed`。
+- 同花顺 dump 快速构建和共享日线构建实际替换市场行时，在同一事务写入 `updated_at`。原 `created_at` 和相同版本的重复构建保留既有时间。时点研究仍核对 raw 入库顺序及实际可得性，历史倒置须凭据核验。 [日线修订时间核对](20261128-1303-stock-daily-revision-timestamps.md)
 
 ## 10. 来源优先级
 

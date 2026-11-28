@@ -28,13 +28,14 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（47 份）
+## 现行有效 `status: current`（48 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
 | [`data/20261125-1006-stock-decision-time-evidence.md`](data/20261125-1006-stock-decision-time-evidence.md) | evidence | 2026-11-25 | — | — |
 | [`data/20261125-1025-stock-price-limit-lineage.md`](data/20261125-1025-stock-price-limit-lineage.md) | evidence | 2026-11-25 | — | — |
 | [`data/20261128-1048-stock-daily-recovery-and-band-capture.md`](data/20261128-1048-stock-daily-recovery-and-band-capture.md) | evidence | 2026-11-28 | — | — |
+| [`data/20261128-1303-stock-daily-revision-timestamps.md`](data/20261128-1303-stock-daily-revision-timestamps.md) | evidence | 2026-11-28 | — | — |
 | [`plans/20261024-1522-training-window-selection-plan.md`](plans/20261024-1522-training-window-selection-plan.md) | plan | 2026-10-24 | — | — |
 | [`plans/20261119-1014-operations-recovery-and-index-consistency.md`](plans/20261119-1014-operations-recovery-and-index-consistency.md) | decision | 2026-11-19 | — | — |
 | [`plans/20261119-1448-agent-recovery-and-evidence.md`](plans/20261119-1448-agent-recovery-and-evidence.md) | decision | 2026-11-19 | — | 智能体第四阶段：有限只读重试、精确确认身份查询、原产物绑定及受控恢复。 已整合第二/第三阶段稳定源；默认写关闭，生产全流程仍留到第五阶段。 |
@@ -135,4 +136,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 87 份带时间戳文档。
+合计 88 份带时间戳文档。
