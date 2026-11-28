@@ -1,7 +1,11 @@
 ---
 doc_type: evidence
-status: current
+status: partially_superseded
 as_of: 2026-11-28
+superseded_by:
+  - research/20261128-1158-stock-price-tick-replay-audit.md
+note: >-
+  合成持仓、受理故障表与失败预算保留。整数档位的跌停价取整顺序已修正，受影响的回撤值以复核记录为准。
 ---
 
 # 一张委托下的有效受理、轮换和组合失败预算

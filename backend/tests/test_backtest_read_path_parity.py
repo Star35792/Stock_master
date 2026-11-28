@@ -7,8 +7,22 @@ from types import SimpleNamespace
 import duckdb
 
 from app.backtest import DailyEventBacktestEngine, TargetWeightSignal
+from app.backtest.tradability import AShareTradabilityPolicy
 from app.repositories.research_read import _BAR_COLUMNS, WarmResearchReadRepository
 from app.services.backtest import _OrmReadFacade
+
+
+def test_warm_derived_boundary_blocks_sell_at_the_rounded_lower_limit() -> None:
+    values = {
+        "symbol": "603898.SH", "trade_date": date(2026, 11, 30), "security_type": "stock",
+        "adjust_type": "none", "pre_close": Decimal("15.25"), "open": Decimal("13.73"),
+    }
+    record = tuple(values.get(column) for column in _BAR_COLUMNS)
+    derived = WarmResearchReadRepository._to_bar(record, enrich_price_limits=True)
+    reported_only = WarmResearchReadRepository._to_bar(record, enrich_price_limits=False)
+    assert derived.limit_down == Decimal("13.73")
+    assert not AShareTradabilityPolicy().check(derived).can_sell
+    assert reported_only.limit_up is None and reported_only.limit_down is None
 
 
 def test_daily_engine_matches_control_and_warm_read_paths() -> None:

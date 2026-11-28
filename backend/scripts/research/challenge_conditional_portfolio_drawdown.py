@@ -77,12 +77,15 @@ class RotationResult:
 
 
 def price_step(symbol: str, close: Decimal, *, rising: bool) -> Decimal:
+    if stock_board(symbol) not in (StockBoard.SH_MAIN, StockBoard.SZ_MAIN):
+        raise ValueError(f"expected a main-board stock: {symbol}")
+    if not close.is_finite() or close < CENT or close % CENT:
+        raise ValueError("expected a positive, unadjusted close in whole cents")
     upper, lower = derive_price_limits(close, symbol=symbol, security_type="stock",
                                        special_treatment_status="normal")
     if upper is None or lower is None:
         raise ValueError(f"missing ordinary price band for {symbol}")
-    # At low prices the rounded change may be smaller than one tick.
-    return max(upper, close + CENT) if rising else max(CENT, min(lower, close - CENT))
+    return upper if rising else lower
 
 
 def serial_exit_envelope(

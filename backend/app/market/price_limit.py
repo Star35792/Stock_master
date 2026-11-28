@@ -36,8 +36,9 @@ Derivation rules (explicit research assumptions)
 * Indexes, ETFs and any non-``stock`` security type have no applicable band and
   yield ``(None, None)``; the caller decides whether that means "tradable"
   (legacy behaviour) or "reject" (fail-closed).
-* Results are rounded **half-up to 0.01**, matching the A-share tick size, so
-  that engine-side tolerance comparisons behave deterministically.
+* For Shanghai and Shenzhen A-shares with a reference price in whole ticks,
+  round the resulting boundary **half-up to 0.01**. Enforce a minimum tick of
+  movement and a minimum limit price of one tick.
 * A missing or non-positive ``pre_close`` yields ``(None, None)`` instead of a
   guessed value.  Newly listed issues have no meaningful previous price and are
   therefore excluded from limit enforcement rather than silently allowed.
@@ -51,6 +52,8 @@ from __future__ import annotations
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from app.market.stock_board import StockBoard, stock_board
+
 __all__ = [
     "PRICE_LIMIT_RULES",
     "PriceLimitRule",
@@ -61,6 +64,9 @@ __all__ = [
 _CENT = Decimal("0.01")
 _ZERO = Decimal("0")
 _MAIN_BOARD_ST_TEN_PERCENT = date(2026, 7, 6)
+_SH_SZ_A_SHARE_BOARDS = frozenset({
+    StockBoard.SH_MAIN, StockBoard.SZ_MAIN, StockBoard.STAR, StockBoard.CHINEXT,
+})
 
 #: Ordered (prefix tuple, band, legacy ST band) rules. Order matters:
 #: longer / more specific prefixes must precede shorter ones.
@@ -180,5 +186,11 @@ def derive_price_limits(
     if band is None:
         return None, None
 
+    if stock_board(symbol) in _SH_SZ_A_SHARE_BOARDS and base % _CENT == 0:
+        upper = max(_round_to_cent(base * (1 + band)), base + _CENT)
+        lower = max(_CENT, min(_round_to_cent(base * (1 - band)), base - _CENT))
+        return upper, lower
+
+    # Preserve the existing estimate for other markets and fractional-tick bars.
     step = _round_to_cent(base * band)
     return _round_to_cent(base + step), _round_to_cent(base - step)

@@ -7,7 +7,7 @@ import json
 import re
 from base64 import b64decode
 from datetime import date, datetime, time
-from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from hashlib import sha256
 
 import duckdb
@@ -16,7 +16,7 @@ from app.config.settings import settings
 from app.market.stock_board import StockBoard, stock_board
 from scripts.ingest.collect_tencent_stock_bands import SHANGHAI, parse_bands
 from scripts.research.challenge_conditional_fill_paths import INITIAL_CASH, VALID_OPENS
-from scripts.research.challenge_conditional_portfolio_drawdown import CENT
+from scripts.research.challenge_conditional_portfolio_drawdown import CENT, price_step
 
 D = Decimal
 SIGNAL_DAY = date(2026, 11, 27)
@@ -127,13 +127,14 @@ def earliest_band_touch(
     """Lower price bound with the ordinary band and a fixed prior-close basis."""
     if stock_board(symbol) not in {StockBoard.SH_MAIN, StockBoard.SZ_MAIN}:
         raise ValueError("the ordinary ten-percent scenario requires a main-board stock")
-    if not 1 <= through <= 20 or min(prior_close, limit) < CENT:
-        raise ValueError("positive prices and a one-to-twenty-session horizon are required")
+    if not 1 <= through <= 20 or any(
+        not price.is_finite() or price < CENT or price % CENT for price in (prior_close, limit)
+    ):
+        raise ValueError("whole-cent prices and a one-to-twenty-session horizon are required")
     floor = prior_close
     floors, first = [], None
     for day in range(1, through + 1):
-        rounded = (floor * D("0.90")).quantize(CENT, ROUND_HALF_UP)
-        floor = max(CENT, min(rounded, floor - CENT))
+        floor = price_step(symbol, floor, rising=False)
         floors.append(floor)
         if first is None and floor <= limit:
             first = day
