@@ -4,8 +4,9 @@ from decimal import Decimal as D
 import duckdb
 import pytest
 
+from scripts.research.audit_stock_signal_lookback import _price_history, _window
 from scripts.research.compare_stock_condition_eligibility import compare
-from scripts.research.freeze_stock_condition_candidates import SHANGHAI, freeze
+from scripts.research.freeze_stock_condition_candidates import SHANGHAI, _sessions, freeze
 
 EXECUTION = date(2026, 11, 30)
 REVIEW = date(2026, 11, 27)
@@ -120,6 +121,31 @@ def test_freeze_refuses_at_the_auction_cutoff(market) -> None:
         freeze(market, EXECUTION, datetime.combine(EXECUTION, time(9, 15), SHANGHAI))
     with pytest.raises(ValueError, match="aware"):
         freeze(market, EXECUTION, datetime.combine(REVIEW + timedelta(days=1), time(10)))
+
+
+def test_short_window_distinguishes_freeze_and_each_prior_auction(market) -> None:
+    market.execute("""
+        UPDATE raw.daily_bar SET source_name = 'different'
+        WHERE symbol='600001.SH' AND trade_date='2026-11-07';
+        UPDATE market.daily_bar SET updated_at = TIMESTAMPTZ '2026-11-22 09:15:00+08'
+        WHERE symbol='600002.SH' AND trade_date='2026-11-21';
+        UPDATE raw.daily_bar SET imported_at = TIMESTAMPTZ '2026-11-28 10:00:00+08'
+        WHERE symbol='600003.SH' AND trade_date='2026-11-27';
+        UPDATE market.daily_bar SET created_at = updated_at + interval 1 minute
+        WHERE symbol='600004.SH' AND trade_date='2026-11-21';
+    """)
+    sessions = _sessions(market, EXECUTION, AS_OF)
+    prices = _price_history(market, sessions, AS_OF)
+    full, _ = _window(market, prices, sessions, AS_OF, EXECUTION)
+    short, signals = _window(market, prices, sessions[-11:], AS_OF, EXECUTION)
+
+    assert full["complete"] == short["complete"] == 3
+    assert full["ordered_ranked"] == 1
+    assert short["ordered_ranked"] == 2
+    assert short["complete_at_every_next_open"] == 1
+    assert short["late_ordered_rows_by_session"] == {"2026-11-21": 1}
+    assert signals["600001.SH"].amount_mean_20 == D(60_000_000)
+    assert short["valuation_scenario_passed"] == 0
 
 
 def test_valuation_first_can_surface_eligible_stocks_outside_the_technical_four(market) -> None:
