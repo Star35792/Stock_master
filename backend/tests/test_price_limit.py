@@ -57,6 +57,23 @@ def test_main_board_limits_round_half_up_to_one_cent() -> None:
     assert limit_down == Decimal("19.70")
 
 
+@pytest.mark.parametrize(
+    ("symbol", "base", "up", "down"),
+    [
+        ("603898.SH", "15.25", "16.78", "13.73"),
+        ("000883.SZ", "15.25", "16.78", "13.73"),
+        ("600015.SH", "0.04", "0.05", "0.03"),
+        ("002032.SZ", "0.01", "0.02", "0.01"),
+        ("900901.SH", "15.25", "16.78", "13.72"),
+        ("600015.SH", "15.245", "16.77", "13.73"),
+    ],
+)
+def test_whole_tick_a_share_bands_and_legacy_estimates(symbol, base, up, down):
+    assert derive_price_limits(Decimal(base), symbol=symbol, security_type="stock") == (
+        Decimal(up), Decimal(down),
+    )
+
+
 def test_limits_are_symmetric_around_prev_close() -> None:
     limit_up, limit_down = derive_price_limits(
         Decimal("100.00"), symbol="688111.SH", security_type="stock"
@@ -74,6 +91,18 @@ def test_st_limit_uses_five_percent() -> None:
     )
     assert limit_up == Decimal("10.50")
     assert limit_down == Decimal("9.50")
+
+
+@pytest.mark.parametrize("symbol", ["600519.SH", "000858.SZ"])
+def test_main_board_st_limit_uses_exchange_effective_date(symbol: str) -> None:
+    price = Decimal("10")
+    options = {"symbol": symbol, "security_type": "stock", "special_treatment_status": "*ST"}
+    assert derive_price_limits(price, trade_date=date(2026, 7, 3), **options) == (
+        Decimal("10.50"), Decimal("9.50"),
+    )
+    assert derive_price_limits(price, trade_date=date(2026, 7, 6), **options) == (
+        Decimal("11.00"), Decimal("9.00"),
+    )
 
 
 @pytest.mark.parametrize("pre_close", [None, Decimal("0"), Decimal("-1")])

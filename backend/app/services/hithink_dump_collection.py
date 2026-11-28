@@ -438,7 +438,8 @@ ON CONFLICT (symbol, trade_date, adjust_type) DO UPDATE SET
     quality_status = EXCLUDED.quality_status,
     is_suspect = EXCLUDED.is_suspect,
     special_treatment_status = EXCLUDED.special_treatment_status,
-    selected_raw_id = EXCLUDED.selected_raw_id
+    selected_raw_id = EXCLUDED.selected_raw_id,
+    updated_at = now()
 WHERE market.daily_bar.quality_status <> 'manual_fixed'
   AND market.daily_bar.selected_raw_id IS DISTINCT FROM EXCLUDED.selected_raw_id
   AND (market.daily_bar.selected_raw_id IS NULL

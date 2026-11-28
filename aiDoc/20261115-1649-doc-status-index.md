@@ -28,10 +28,14 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（33 份）
+## 现行有效 `status: current`（61 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
+| [`data/20261125-1006-stock-decision-time-evidence.md`](data/20261125-1006-stock-decision-time-evidence.md) | evidence | 2026-11-25 | — | — |
+| [`data/20261125-1025-stock-price-limit-lineage.md`](data/20261125-1025-stock-price-limit-lineage.md) | evidence | 2026-11-25 | — | — |
+| [`data/20261128-1048-stock-daily-recovery-and-band-capture.md`](data/20261128-1048-stock-daily-recovery-and-band-capture.md) | evidence | 2026-11-28 | — | — |
+| [`data/20261128-1303-stock-daily-revision-timestamps.md`](data/20261128-1303-stock-daily-revision-timestamps.md) | evidence | 2026-11-28 | — | — |
 | [`plans/20261024-1522-training-window-selection-plan.md`](plans/20261024-1522-training-window-selection-plan.md) | plan | 2026-10-24 | — | — |
 | [`plans/20261119-1014-operations-recovery-and-index-consistency.md`](plans/20261119-1014-operations-recovery-and-index-consistency.md) | decision | 2026-11-19 | — | — |
 | [`plans/20261119-1448-agent-recovery-and-evidence.md`](plans/20261119-1448-agent-recovery-and-evidence.md) | decision | 2026-11-19 | — | 智能体第四阶段：有限只读重试、精确确认身份查询、原产物绑定及受控恢复。 已整合第二/第三阶段稳定源；默认写关闭，生产全流程仍留到第五阶段。 |
@@ -64,6 +68,30 @@ note: >-
 | [`research/20261117-0933-portfolio-risk-budget-workflow.md`](research/20261117-0933-portfolio-risk-budget-workflow.md) | decision | 2026-11-17 | — | — |
 | [`research/20261118-2017-dividend-scenario-and-sensitivity.md`](research/20261118-2017-dividend-scenario-and-sensitivity.md) | decision | 2026-11-18 | — | 三项目吸收方案 A2 的合成现金分红账本及 B 的既有运行敏感性比较首片。 不接入真实公司行为，不改写旧运行，不授予 PIT、收益或执行资格。 |
 | [`research/20261118-2036-training-ic-statistical-diagnostics.md`](research/20261118-2036-training-ic-statistical-diagnostics.md) | decision | 2026-11-18 | — | 三项目吸收方案 C 的统计可信度首片：只为新 training_ic_v1 训练产物 当场记录逐日 RankIC 证据并计算固定 lag=1 HAC 与声明候选族 BH； 不回填旧产物，不改变选择、资格或执行。 |
+| [`research/20261125-0936-single-slot-portfolio-exit-stress.md`](research/20261125-0936-single-slot-portfolio-exit-stress.md) | evidence | 2026-11-25 | — | — |
+| [`research/20261128-1059-stock-condition-candidate-freeze.md`](research/20261128-1059-stock-condition-candidate-freeze.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1139-stock-condition-valuation-audit.md`](research/20261128-1139-stock-condition-valuation-audit.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1158-stock-price-tick-replay-audit.md`](research/20261128-1158-stock-price-tick-replay-audit.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1204-stock-band-source-and-single-lot-stress.md`](research/20261128-1204-stock-band-source-and-single-lot-stress.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1217-stock-candidate-cutoff-reconstruction.md`](research/20261128-1217-stock-candidate-cutoff-reconstruction.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1231-stock-continuous-price-touch-control.md`](research/20261128-1231-stock-continuous-price-touch-control.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1238-stock-conditional-window-challenge.md`](research/20261128-1238-stock-conditional-window-challenge.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1246-stock-technical-factor-increment.md`](research/20261128-1246-stock-technical-factor-increment.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1255-stock-valuation-first-comparison.md`](research/20261128-1255-stock-valuation-first-comparison.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1313-stock-vendor-valuation-coverage.md`](research/20261128-1313-stock-vendor-valuation-coverage.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1320-stock-second-buy-serial-risk.md`](research/20261128-1320-stock-second-buy-serial-risk.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1335-stock-common-equity-price-limits.md`](research/20261128-1335-stock-common-equity-price-limits.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1405-stock-path-coupled-drawdown.md`](research/20261128-1405-stock-path-coupled-drawdown.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1415-stock-second-entry-window.md`](research/20261128-1415-stock-second-entry-window.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1432-stock-causal-second-buy-replay.md`](research/20261128-1432-stock-causal-second-buy-replay.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1444-stock-historical-minutes-challenge.md`](research/20261128-1444-stock-historical-minutes-challenge.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1500-stock-historical-issuer-limit-audit.md`](research/20261128-1500-stock-historical-issuer-limit-audit.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1507-stock-replay-prior-version-gate.md`](research/20261128-1507-stock-replay-prior-version-gate.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1523-stock-september-remaining-issuer-audit.md`](research/20261128-1523-stock-september-remaining-issuer-audit.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1528-stock-replay-initial-selection-gate.md`](research/20261128-1528-stock-replay-initial-selection-gate.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1542-stock-replay-unclosed-exit-risk.md`](research/20261128-1542-stock-replay-unclosed-exit-risk.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1549-stock-historical-band-rounding-audit.md`](research/20261128-1549-stock-historical-band-rounding-audit.md) | evidence | 2026-11-28 | — | — |
+| [`research/20261128-1558-stock-forward-quote-read-witness.md`](research/20261128-1558-stock-forward-quote-read-witness.md) | evidence | 2026-11-28 | — | — |
 | [`strategy/20260922-1314-price-value-margin-strategy.md`](strategy/20260922-1314-price-value-margin-strategy.md) | decision | 2026-11-16 | — | 活合同文档，正文按最新版本维护（@v1/@v2 已 retired，@v3 生效），as_of 取最近一次口径核实日。 |
 
 ## 一次性快照 `status: snapshot`（9 份）
@@ -80,7 +108,7 @@ note: >-
 | [`research/20261116-2207-backtest-comparison-acceptance.md`](research/20261116-2207-backtest-comparison-acceptance.md) | evidence | 2026-11-16 | — | — |
 | [`research/20261117-0310-portfolio-plan-discovery-acceptance.md`](research/20261117-0310-portfolio-plan-discovery-acceptance.md) | evidence | 2026-11-17 | — | — |
 
-## 部分被取代 `status: partially_superseded`（28 份）
+## 部分被取代 `status: partially_superseded`（31 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -88,7 +116,7 @@ note: >-
 | [`data/20261023-0247-warm-factor-ic-evidence.md`](data/20261023-0247-warm-factor-ic-evidence.md) | evidence | 2026-10-23 | [`research/20261027-2122-strategy-readiness-audit.md`](research/20261027-2122-strategy-readiness-audit.md) | IC 数字是 v2-qfq-2y 旧口径下的日级快照，因子池资格以 2026-10-27 审计为准。 |
 | [`data/20261026-valuation-history-backfill.md`](data/20261026-valuation-history-backfill.md) | evidence | 2026-10-26 | [`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | §7「行业时点不可得」只否证东财 BOARD_NAME 这一条路径，已被 2026-11-11 申万区间交付取代；估值字段级 PIT 判定与偏差登记继续有效。 |
 | [`data/20261027-0118-daily-data-factor-closure.md`](data/20261027-0118-daily-data-factor-closure.md) | evidence | 2026-10-27 | [`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | 数据→因子闭环链路继续有效；其中行业族按当前标签口径的部分已被时点区间交付取代。 |
-| [`plans/20261021-1708-research-output-maximization-plan.md`](plans/20261021-1708-research-output-maximization-plan.md) | plan | 2026-10-21 | [`plans/20261025-2340-data-backfill-review-brief.md`](plans/20261025-2340-data-backfill-review-brief.md) | 优先级与工作量估算为计划快照，执行事实以补齐复核简报与其后的 ADR 为准。 |
+| [`plans/20261021-1708-research-output-maximization-plan.md`](plans/20261021-1708-research-output-maximization-plan.md) | plan | 2026-10-21 | [`plans/20261025-2340-data-backfill-review-brief.md`](plans/20261025-2340-data-backfill-review-brief.md)、[`data/20261125-1025-stock-price-limit-lineage.md`](data/20261125-1025-stock-price-limit-lineage.md) | 优先级与工作量估算为计划快照。P2-1 的历史回填推导口径已改为原始双边价带恢复，旧覆盖率仅描述旧规则运行。 |
 | [`plans/20261025-2340-data-backfill-review-brief.md`](plans/20261025-2340-data-backfill-review-brief.md) | plan | 2026-10-25 | [`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | 方案 C 的行业时点部分已于 2026-11-11 落地；ST 历史与指数成分历史序列仍为待决选项。 |
 | [`plans/20261118-1711-external-project-absorption-plan.md`](plans/20261118-1711-external-project-absorption-plan.md) | plan | 2026-11-18 | — | Hikyuu、New Tea Quant、TickFlow 两轮本地源码扫描的吸收方案与证据快照。A1、A2、B 首片及 C 训练窗统计诊断首片已交付；当前状态见取代文档及其引用。其余候选、准入条件和来源证据继续有效，不改变事实源或策略资格。真实公司行为仍 reject，候选内部顺序不替代 roadmap 的正式近期优先级。 |
 | [`plans/20261119-1049-agent-overall-plan-and-sqlite.md`](plans/20261119-1049-agent-overall-plan-and-sqlite.md) | plan | 2026-11-19 | — | 整体需求、存储决定和阶段4—5继续适用；阶段2—3“未交付”的状态由后续决定取代。 正文保留第一阶段落定时的事实与验证记录，当前阶段见living docs和取代文档。 |
@@ -112,6 +140,9 @@ note: >-
 | [`research/20261116-1734-backtest-comparison-curves.md`](research/20261116-1734-backtest-comparison-curves.md) | decision | 2026-11-16 | — | — |
 | [`research/20261117-0129-portfolio-plan-discovery.md`](research/20261117-0129-portfolio-plan-discovery.md) | decision | 2026-11-17 | — | — |
 | [`research/20261118-1746-signal-behavior-audit.md`](research/20261118-1746-signal-behavior-audit.md) | decision | 2026-11-18 | — | 三项目吸收方案 A1 的首个前后端实现：有界内存行为审计器及因子选股运行适配器。 只核验 factor_frame 到 signal 的抽样稳定性，不认证历史 PIT、收益或公司行为会计。 A1 已交付事实与范围继续有效。A2 仅有合同、B–H 全部待实施的状态被后续文档部分取代： 已新增 A2 合成工具和 B 比较首片，真实事件引擎与其余能力仍待准入。 |
+| [`research/20261125-0947-conditional-order-fill-paths.md`](research/20261125-0947-conditional-order-fill-paths.md) | evidence | 2026-11-25 | [`data/20261125-1025-stock-price-limit-lineage.md`](data/20261125-1025-stock-price-limit-lineage.md) | 结果保留为成交情景对照。后续严格回放按原始价带与状态血缘阻断两个历史窗口。 |
+| [`research/20261128-1110-stock-exit-auction-acceptance.md`](research/20261128-1110-stock-exit-auction-acceptance.md) | evidence | 2026-11-28 | [`research/20261128-1158-stock-price-tick-replay-audit.md`](research/20261128-1158-stock-price-tick-replay-audit.md) | 合成持仓、受理故障表与失败预算保留。整数档位的跌停价取整顺序已修正，受影响的回撤值以复核记录为准。 |
+| [`research/20261128-1226-stock-auction-continuous-cutoff-observation.md`](research/20261128-1226-stock-auction-continuous-cutoff-observation.md) | decision | 2026-11-28 | [`research/20261128-1558-stock-forward-quote-read-witness.md`](research/20261128-1558-stock-forward-quote-read-witness.md) | 冻结参数和两个截止仍在用。实读现在可经独立凭证回看，取代只标注当次读取时间的显示方式。 |
 
 ## 已撤销 `status: withdrawn`（1 份）
 
@@ -119,4 +150,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 71 份带时间戳文档。
+合计 102 份带时间戳文档。

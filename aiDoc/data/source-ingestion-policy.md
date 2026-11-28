@@ -236,6 +236,7 @@ HiThink Parquet dump 的批量导入进一步约定：
 - 同一业务键任一内容发生变化时，必须新增 raw 版本，不能覆盖旧版本；同一 release 内同键冲突则整批失败，避免任意选择。
 - dump 批次的 `row_count` 表示输入行数，`accepted_count` 表示新写入或修订版本数，完全重复数写入 `request_params.skipped_count`；即使新增数为 0，批次仍保留本次检查记录。
 - market 回填不局限于本批新增 raw；缺失可信记录时可以复用既有同来源 raw 候选，但任何自动构建都不得覆盖 `manual_fixed`。
+- 同花顺 dump 快速构建和共享日线构建实际替换市场行时，在同一事务写入 `updated_at`。原 `created_at` 和相同版本的重复构建保留既有时间。时点研究仍核对 raw 入库顺序及实际可得性，历史倒置须凭据核验。 [日线修订时间核对](20261128-1303-stock-daily-revision-timestamps.md)
 
 ## 10. 来源优先级
 
@@ -310,6 +311,18 @@ manual < vendor < qmt < csv < api < akshare
 
 当前研究的财务诊断读取数据库 JSON 时须保留数值文本，交由 `parse_float=Decimal` 解析；不得先经 ORM JSON 解码为 Python float 再转换。此约束保留原有浮点拒绝规则，避免精确金额被误判为缺证据，也避免用已损失精度的金额参与计算。
 
+### 主板价带的原始观察
+
+`scripts.ingest.collect_tencent_stock_bands` 按指定交易日采集最多八只沪深主板证券。保留完整原始响应字节、SHA-256、实际接收的 UTC 时间及批次，重复响应复用原始快照。分别核对请求身份、供应商报价日期和有序的双边价带。`--require-before-auction` 还要求当天的报价时间与实收时间均早于北京时间 09:15。迟到、错日和截断响应留失败记录。
+
+这条入口只写原始观察。价带、日期与成交量分别留痕，停牌证券也可能有同日价带。正常开市股票在开盘前也可能尚无成交量。停复牌与风险警示仍需核对交易所状态或公告生效时间，报价字段和简称无权直接发布市场状态或改写历史价带。
+
+[前向实读审计](../research/20261128-1558-stock-forward-quote-read-witness.md)仅在显式记录选项下向 raw 新增本机读取凭证。凭证引用原快照及采集批次的身份、摘要和时钟，冻结日期和截止最多保留六条。无合格实读时跳过写入。
+
+[东方财富第二路原始观察](../research/20261128-1204-stock-band-source-and-single-lot-stress.md)留存六只股票的盘后 JSON，逐只和腾讯原件核对昨收及双边价带。两个公告确认停牌的样本同样带价带，且 `f292` 与普通交易样本相同。报告时点均为前一交易日，目标日盘前证据仍待实测。
+
+[四只主板候选的财报估值诊断](../research/20261128-1139-stock-condition-valuation-audit.md)以独立 raw 收据记录公告 URL、长度、原件 SHA-256、转录值和实际接收时间。诊断要求实收与导入完结均早于审计截点，并核对同日可信收盘与报价。收据晚于原冻结，不用于回填早期选股或发布市场估值。
+
 ## 14. 公司行为登记日与派息日补证据
 
 现有同花顺 A 股 `adjustment-factors` 接口和全市场调整包已经提供除权除息日 `ex_date_ms`、每股现金分红 `dividend_per_share`、送股比例 `per_share_bonus`，并已进入 `raw.corporate_action` / `market.corporate_action`。2026-10-28 对 `600519.SH` 的 REST 实测返回 30 条事件，字段并集仅有 `ticker/ex_date_ms/dividend_per_share/per_share_bonus`；本地调整包列也没有登记日或派息日。因此这里补的是**同一 A 股事件**的股权登记日与实际派息日，不重复计算已有的除权除息日期和分红金额。同花顺的基金分红接口虽另有登记/派息日，但基金事件不能代替 A 股公司行为。
@@ -329,3 +342,8 @@ manual < vendor < qmt < csv < api < akshare
 
 - `python -m scripts.ingest.collect_delist_evidence --source auto --exchange SZ` 或 `SH` 优先尝试 Tushare `stock_basic(list_status=D)`；失败或该交易所缺有效退市日期时，改采 AKShare 包装的交易所名单。深交所 `stock_info_sz_delist(symbol="终止上市公司")` 的 `终止上市日期` 可以作为退市日期候选。上交所 `stock_info_sh_delist(symbol="全部")` 的 `暂停上市日期` 仅是暂停上市日期，不能用来填 `delist_date`；此时返回 `partial`，不宣称退市信息补齐。
 - `DELIST_EVIDENCE_SYNC_ENABLED` 开启后，每 24 小时最多运行一次；Tushare 全市场名单只请求一次，再按 SH/SZ 判断是否需要交易所兜底。每个请求均保存独立 `raw.import_batch`、原始快照、抓取时刻、哈希、失败原因及字段语义。`market.security` 尚未建立字段级来源/历史有效期校验，故不自动发布，亦不解除退市样本偏差闸门。
+
+## 17. 历史交易状态及分钟行情样本
+
+- BaoStock 官方 SDK 的独立样本入口只写 `raw.import_batch` 与 `raw.vendor_snapshot`，保留 UTC 采集时刻、请求范围、原始回包和内容哈希。相同内容复用既有收据，空响应或错误码单独留痕。采集范围和依赖见[主板决策时点审计](20261125-1006-stock-decision-time-evidence.md)。
+- 暂不发布供应商历史字段。历史股票列表简称的当时可得性已经被反例否定；逐股日线 isST 样本与公告吻合仍需扩展审计。日线与分钟聚合低点冲突保持待核，不能直接当作条件单触发或成交证据。
