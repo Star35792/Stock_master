@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, replace
 from datetime import date
 from decimal import Decimal
@@ -78,6 +78,44 @@ class Attempt:
 
 
 @dataclass(frozen=True)
+class SecondBuySnapshot:
+    held: Position
+    held_age: int
+    candidate: Position
+    limit: Decimal
+    cash: Decimal
+    peak_ceiling: Decimal
+    drawdown_ceiling: Decimal
+    decision_date: date
+    maximum_valid_opens: int = VALID_OPENS
+
+
+@dataclass(frozen=True)
+class SecondBuyDecision:
+    reason: str
+    ceiling: Decimal | None = None
+    reserve: Decimal | None = None
+    valid_opens: int = 0
+
+
+@dataclass(frozen=True)
+class SecondBuyReview:
+    day: date
+    previous_day: date
+    symbol: str
+    held_age: int
+    limit: Decimal
+    reference_close: Decimal | None
+    cash: Decimal
+    peak_ceiling: Decimal
+    historical_drawdown: Decimal
+    decision: SecondBuyDecision
+
+
+SecondBuyEvaluator = Callable[[SecondBuySnapshot], SecondBuyDecision]
+
+
+@dataclass(frozen=True)
 class Account:
     cash: Decimal = INITIAL_CASH
     holdings: tuple[Holding, ...] = ()
@@ -90,6 +128,7 @@ class Account:
     peak_ceiling: Decimal = INITIAL_CASH
     drawdown_ceiling: Decimal = D(0)
     maximum_positions: int = 0
+    second_buy_reviews: tuple[SecondBuyReview, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -150,6 +189,69 @@ def _inside_risk_budget(
     ).drawdown_ceiling < MAX_DRAWDOWN
 
 
+def _select_with_second_buy(
+    tape: Tape, plans: tuple[Plan, ...], state: Account, index: int, refusals: int | None,
+    evaluator: SecondBuyEvaluator,
+) -> tuple[Order | None, int, tuple[SecondBuyReview, ...]]:
+    if not state.holdings:
+        if state.pending is None and state.drawdown_ceiling >= MAX_DRAWDOWN:
+            return None, state.next_candidate, ()
+        order, next_candidate = _select_order(tape, plans, state, index, refusals)
+        return order, next_candidate, ()
+
+    protected_order, _ = _select_order(tape, (), state, index, refusals)
+    if protected_order is not None or len(state.holdings) != 1:
+        return protected_order, state.next_candidate, ()
+    held = state.holdings[0]
+    held_age = index - 1 - held.acquired
+    previous_day = tape.days[index - 1] if index else tape.review
+    today = tape.days[index]
+    held_close = _known_close(tape, held.symbol, previous_day)
+    reviews = []
+    for j in range(state.next_candidate, len(plans)):
+        plan = plans[j]
+        close = _known_close(tape, plan.symbol, previous_day)
+        if held_close is None or close is None:
+            decision = SecondBuyDecision("prior_close_unverified")
+        elif plan.symbol == held.symbol:
+            decision = SecondBuyDecision("already_held")
+        else:
+            decision = evaluator(SecondBuySnapshot(
+                Position(held.symbol, held.quantity, held_close), held_age,
+                Position(plan.symbol, LOT, close), plan.limit, state.cash,
+                state.peak_ceiling, state.drawdown_ceiling, today, plan.valid_opens,
+            ))
+        reviews.append(SecondBuyReview(today, previous_day, plan.symbol, held_age,
+                                       plan.limit, close, state.cash, state.peak_ceiling,
+                                       state.drawdown_ceiling, decision))
+        valid = decision.valid_opens
+        if valid:
+            if type(valid) is not int or not 1 <= valid <= plan.valid_opens:
+                raise ValueError("invalid second-buy validity")
+            bound = decision.ceiling
+            if bound is None or not bound.is_finite() or not 0 <= bound < MAX_DRAWDOWN:
+                raise ValueError("invalid second-buy risk bound")
+            order = Order("buy", plan.symbol, LOT, plan.limit, index + valid - 1)
+            required = LOT * plan.limit + _fee(order, today, plan.limit, LOT)
+            if decision.reserve != required or required > min(state.cash, BUY_BUDGET):
+                raise ValueError("invalid second-buy cash reserve")
+            return order, j + 1, tuple(reviews)
+    # A skipped quote or a young holding can become eligible on a later opening.
+    return None, state.next_candidate, tuple(reviews)
+
+
+def _known_close(tape: Tape, symbol: str, day: date) -> Decimal | None:
+    bar = tape.bars.get((symbol, day))
+    if (bar is None or getattr(bar, "is_suspended", None) is not False
+            or (getattr(bar, "special_treatment_status", None) or "").strip().lower()
+            not in {"normal", "none"}):
+        return None
+    close = bar.close
+    if not isinstance(close, Decimal) or not close.is_finite() or close < CENT or close % CENT:
+        return None
+    return close
+
+
 def _fill_price(order: Order, bar: SimpleNamespace | None) -> tuple[Decimal | None, str]:
     if (
         bar is None
@@ -204,9 +306,17 @@ def _mark(tape: Tape, index: int, state: Account, *, before: Account | None = No
 
 def _advance(
     tape: Tape, plans: tuple[Plan, ...], state: Account, index: int, refusals: int | None,
+    *, second_buy: SecondBuyEvaluator | None = None,
 ) -> Iterator[Account]:
-    order, next_candidate = _select_order(tape, plans, state, index, refusals)
-    state = replace(state, next_candidate=next_candidate)
+    if second_buy is None:
+        order, next_candidate = _select_order(tape, plans, state, index, refusals)
+        state = replace(state, next_candidate=next_candidate)
+    else:
+        order, next_candidate, reviews = _select_with_second_buy(
+            tape, plans, state, index, refusals, second_buy,
+        )
+        state = replace(state, next_candidate=next_candidate,
+                        second_buy_reviews=(*state.second_buy_reviews, *reviews))
     if order is None:
         yield _mark(tape, index, state)
         return
@@ -255,6 +365,7 @@ def _advance(
 
 def replay(
     tape: Tape, plans: tuple[Plan, ...], *, refusals: int | None = None,
+    second_buy: SecondBuyEvaluator | None = None,
 ) -> Iterator[Account]:
     if not 1 <= len(plans) <= 4 or len({p.symbol for p in plans}) != len(plans):
         raise ValueError("use one to four distinct frozen buy plans")
@@ -266,12 +377,16 @@ def replay(
         day <= tape.review for day in tape.days
     ):
         raise ValueError("expected at most twelve distinct dates after the review, in order")
+    if second_buy is not None:
+        if refusals is None:
+            raise ValueError("an opt-in second-buy evaluator requires a first-buy stress check")
+        plans = tuple(replace(plan, maximum_shares=LOT) for plan in plans)
 
     def walk(index: int, state: Account) -> Iterator[Account]:
         if index == len(tape.days):
             yield state
             return
-        for child in _advance(tape, plans, state, index, refusals):
+        for child in _advance(tape, plans, state, index, refusals, second_buy=second_buy):
             yield from walk(index + 1, child)
 
     yield from walk(0, Account())
@@ -295,11 +410,14 @@ def summarize(tape: Tape, plans: tuple[Plan, ...], *, refusals: int | None = Non
             adverse = state
         if intraday is None or state.drawdown_ceiling > intraday.drawdown_ceiling:
             intraday = state
+    legacy_paths = {"worst_equity_path": asdict(worst), "best_equity_path": asdict(best),
+                    "worst_drawdown_path": asdict(adverse),
+                    "worst_intraday_ceiling_path": asdict(intraday)}
+    for path in legacy_paths.values():
+        path.pop("second_buy_reviews")
     return {"paths": total, "loss_paths": losing, "flat_paths": flat,
             "unfinished_positions": open_positions, "paths_with_partial_fills": partial_fills,
-            "maximum_positions": maximum_positions,
-            "worst_equity_path": asdict(worst), "best_equity_path": asdict(best),
-            "worst_drawdown_path": asdict(adverse), "worst_intraday_ceiling_path": asdict(intraday)}
+            "maximum_positions": maximum_positions, **legacy_paths}
 
 
 # Frozen limit inputs from the previous two-factor and valuation diagnostic.

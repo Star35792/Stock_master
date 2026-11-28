@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from fractions import Fraction
 from itertools import product
@@ -136,13 +136,15 @@ def replay_deadlines(
     return first_end, second_start + refusals
 
 
-def _pair_bounds(row: dict, legs: tuple[ExitPosition, ...]) -> tuple[DrawdownBound, DrawdownBound]:
-    sell_fees = []
-    for leg in legs:
-        highest = _price_interval(leg)[-1][1]
-        order = Order("sell", leg.position.symbol, LOT, highest, None)
-        sell_fees.append(_fee(order, EXECUTION_DAY, highest, LOT))
+def sale_fee_cap(leg: ExitPosition, fee_date: date) -> Decimal:
+    highest = _price_interval(leg)[-1][1]
+    shares = leg.position.quantity
+    order = Order("sell", leg.position.symbol, shares, highest, None)
+    return _fee(order, fee_date, highest, shares)
 
+
+def _pair_bounds(row: dict, legs: tuple[ExitPosition, ...]) -> tuple[DrawdownBound, DrawdownBound]:
+    sell_fees = [sale_fee_cap(leg, EXECUTION_DAY) for leg in legs]
     cash = row["available_cash"]
     prior_peak = max(INITIAL_CASH, cash + legs[0].position.close * LOT)
     bounds = []
