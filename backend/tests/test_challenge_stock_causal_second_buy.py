@@ -1,8 +1,9 @@
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal as D
 from types import SimpleNamespace
 
+import duckdb
 import pytest
 
 from scripts.research.challenge_conditional_fill_paths import (
@@ -17,9 +18,61 @@ from scripts.research.challenge_conditional_fill_paths import (
     summarize,
 )
 from scripts.research.challenge_conditional_portfolio_drawdown import Position, price_step
-from scripts.research.challenge_stock_causal_second_buy import evaluate_second_buy
+from scripts.research.challenge_stock_causal_second_buy import (
+    _ready_to_replay,
+    evaluate_second_buy,
+    prior_versions,
+)
 
 FIRST, SECOND = "000027.SZ", "601333.SH"
+
+
+def test_prior_version_gate_requires_next_session_clock_and_selected_raw_match() -> None:
+    decision = date(2026, 9, 28)
+    tape = Tape(date(2026, 9, 24), (decision,), {})
+    cutoff = datetime.fromisoformat("2026-09-28T09:15:00+08:00")
+    earlier = cutoff - timedelta(microseconds=1)
+    with duckdb.connect(":memory:") as db:
+        db.execute("""
+            CREATE SCHEMA market;
+            CREATE SCHEMA raw;
+            CREATE TABLE market.daily_bar(
+                symbol TEXT, trade_date DATE, adjust_type TEXT, security_type TEXT,
+                quality_status TEXT, is_suspect BOOLEAN, selected_raw_id BIGINT,
+                open DECIMAL, high DECIMAL, low DECIMAL, close DECIMAL,
+                volume DECIMAL, amount DECIMAL, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ
+            );
+            CREATE TABLE raw.daily_bar(
+                id BIGINT, symbol TEXT, trade_date DATE, adjust_type TEXT, security_type TEXT,
+                open DECIMAL, high DECIMAL, low DECIMAL, close DECIMAL,
+                volume DECIMAL, amount DECIMAL, imported_at TIMESTAMPTZ
+            );
+        """)
+        db.execute("""INSERT INTO market.daily_bar
+            VALUES (?, ?, 'none', 'stock', 'trusted', false, 42, 3, 4, 2, 3, 100, 300, ?, ?)
+        """, [FIRST, tape.review, earlier, earlier])
+        db.execute("""INSERT INTO raw.daily_bar
+            VALUES (42, ?, ?, 'none', 'stock', 3, 4, 2, 3, 100, 300, ?)
+        """, [FIRST, tape.review, earlier])
+
+        def check(change, expected):
+            if change is not None:
+                db.execute(*change)
+            result = prior_versions(db, tape, [FIRST])
+            row = result[FIRST, tape.review]
+            assert row.cutoff == cutoff
+            assert row.reason == expected
+            assert _ready_to_replay(1, result) == (expected == "通过")
+            assert not _ready_to_replay(0, result)
+
+        check(None, "通过")
+        check(("UPDATE market.daily_bar SET updated_at=?", [cutoff]), "市场版本不在截点前")
+        db.execute("UPDATE market.daily_bar SET updated_at=?", [earlier])
+        check(("UPDATE raw.daily_bar SET imported_at=?", [cutoff]), "选定原始行晚于市场版本")
+        db.execute("UPDATE raw.daily_bar SET imported_at=?", [earlier])
+        check(("UPDATE raw.daily_bar SET close=3.1",), "原始行缺失或价量不一致")
+        check(("UPDATE raw.daily_bar SET close=3, volume=101",), "原始行缺失或价量不一致")
+        check(("DELETE FROM market.daily_bar",), "缺市场行或版本时刻")
 
 
 def _tape(*, second_close: str = "3.20") -> Tape:

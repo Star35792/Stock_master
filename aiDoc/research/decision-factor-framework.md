@@ -50,6 +50,8 @@
 
 [九月候选财报限价复算](20261128-1500-stock-historical-issuer-limit-audit.md)核对会计归属、发行股数与本地收据时钟。单委托复核还区分当日价格达到候选价和该标的实际占用条件单名额。
 
+[当时可见版本审计](20261128-1507-stock-replay-prior-version-gate.md)将输入交易日与记录入库时间一并检查。严格入口按下一交易日竞价前截点核对价量，诊断表保留晚到的市场版本和原始行时间。
+
 运维可按原运行 ID 定向恢复因子值，完整还原输出窗口、证券及复权，要求当前计算器支持同一版本；旧 `input_start_date` 含预热，不能再当输出起点。新 run 记录当前代码、实际价格摘要、active trusted QFQ 发布和原运行引用；空输入、日期缺口或超限阻断，覆盖不足保持 partial。旧失败保留，公式、方向、PIT 和池资格不变；画像仅诊断已有值。见[运维恢复决策](../plans/20261119-1014-operations-recovery-and-index-consistency.md)。
 
 因子核心池的证据长度现按 horizon 单独校验：除总画像天数外，1/5/20 日 Rank IC 与 1 日端点的非空观测数均须达到 `min_trade_dates`。正均值不能替代足够样本；缺失计数按 0 fail-closed。该门禁不改变因子公式或存储结构，也不补齐 release、输入快照、日期身份和样本外资格，详见[因子多周期有效观测数资格闸门](20261102-2152-factor-horizon-observation-gate.md)。

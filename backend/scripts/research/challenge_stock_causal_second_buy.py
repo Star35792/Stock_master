@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, datetime, time
 
 import duckdb
 
 from app.config.settings import settings
+from app.repositories.market.price_limit_evidence import TRUSTED_STOCK_BAR
 from app.repositories.research_read import WarmResearchReadRepository
 from scripts.research.challenge_conditional_fill_paths import (
     BUY_BUDGET,
@@ -19,6 +21,7 @@ from scripts.research.challenge_conditional_fill_paths import (
     Order,
     SecondBuyDecision,
     SecondBuySnapshot,
+    Tape,
     _fee,
     _markdown_ledger,
     _plans,
@@ -32,10 +35,11 @@ from scripts.research.challenge_stock_drawdown_path import (
     replay_deadlines,
     sale_fee_cap,
 )
-from scripts.research.freeze_stock_condition_candidates import REFUSALS
+from scripts.research.freeze_stock_condition_candidates import REFUSALS, SHANGHAI
 
 BUY_VALID_OPENS = 2
 MISSED_HANDOVERS = 2
+AUCTION = time(9, 15)
 
 REASONS = {
     "already_held": "已持相同标的",
@@ -50,6 +54,55 @@ REASONS = {
     "path_risk": "同路径盘中回撤上界达到门槛",
     "research_buy": "研究路径允许提交两开盘条件单",
 }
+
+
+@dataclass(frozen=True)
+class PriorVersion:
+    cutoff: datetime
+    created: datetime | None
+    updated: datetime | None
+    raw_imported: datetime | None
+    selected_raw_id: int | None
+    raw_matches: bool | None
+
+    @property
+    def reason(self) -> str:
+        if self.created is None or self.updated is None:
+            return "缺市场行或版本时刻"
+        if not self.created <= self.updated < self.cutoff:
+            return "市场版本不在截点前"
+        if not self.raw_matches or self.raw_imported is None:
+            return "原始行缺失或价量不一致"
+        if self.raw_imported > self.updated:
+            return "选定原始行晚于市场版本"
+        return "通过"
+
+
+def prior_versions(
+    db: duckdb.DuckDBPyConnection, tape: Tape, symbols: list[str],
+) -> dict[tuple[str, date], PriorVersion]:
+    """Audit each current daily version at the next session's pre-auction cutoff."""
+    if not symbols or not tape.days:
+        return {}
+    previous = (tape.review, *tape.days[:-1])
+    rows = db.execute(f"""
+        SELECT b.symbol, b.trade_date, b.created_at, b.updated_at, r.imported_at, b.selected_raw_id,
+          r.symbol=b.symbol AND r.trade_date=b.trade_date AND r.adjust_type=b.adjust_type
+          AND r.security_type=b.security_type AND r.open=b.open AND r.high=b.high AND r.low=b.low
+          AND r.close=b.close AND r.volume IS NOT DISTINCT FROM b.volume
+          AND r.amount IS NOT DISTINCT FROM b.amount
+        FROM market.daily_bar b LEFT JOIN raw.daily_bar r ON r.id=b.selected_raw_id
+        WHERE {TRUSTED_STOCK_BAR} AND b.symbol IN (SELECT unnest(?))
+          AND b.trade_date IN (SELECT unnest(?))
+    """, [symbols, list(previous)]).fetchall()
+    by_key = {(symbol, day): clocks for symbol, day, *clocks in rows}
+    if len(by_key) != len(rows):
+        raise ValueError("ambiguous currently retained daily versions")
+    return {
+        (symbol, day): PriorVersion(datetime.combine(next_day, AUCTION, SHANGHAI),
+                                    *by_key.get((symbol, day), (None,) * 5))
+        for day, next_day in zip(previous, tape.days, strict=True) for symbol in symbols
+    }
 
 
 def evaluate_second_buy(snapshot: SecondBuySnapshot) -> SecondBuyDecision:
@@ -91,23 +144,52 @@ def evaluate_second_buy(snapshot: SecondBuySnapshot) -> SecondBuyDecision:
     return SecondBuyDecision("research_buy", ceiling, reserve, BUY_VALID_OPENS)
 
 
-def _decision_table(state: Account) -> list[str]:
+def _local_stamp(mark: datetime | None) -> str:
+    return mark.astimezone(SHANGHAI).strftime("%m-%d %H:%M") if mark is not None else "—"
+
+
+def _decision_table(state: Account, versions: dict[tuple[str, date], PriorVersion]) -> list[str]:
     table = [
         "| 决策日 | 上一收盘日 | 次单标的 | 首仓年龄 | 上一收盘价 | 次单限价 |"
-        " 决策时现金 | 历史盘中峰值上界 | 历史盘中回撤上界 | 预留 | 本次盘中上界 | 决策 |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+        " 决策时现金 | 历史盘中峰值上界 | 历史盘中回撤上界 | 预留 | 本次盘中上界 |"
+        " 决策 | 首仓和候选当前行情版本 |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |",
     ]
+    input_keys = set()
     for review in state.second_buy_reviews:
         decision = review.decision
         close = f"{review.reference_close:.2f}" if review.reference_close is not None else "—"
         ceiling = f"{decision.ceiling:.4%}" if decision.ceiling is not None else "—"
         reserve = f"{decision.reserve:.2f}" if decision.reserve is not None else "—"
+        prior_holdings = next((a.shares_after for a in reversed(state.attempts)
+                               if a.day < review.day), ())
+        symbols = (*[symbol for symbol, _ in prior_holdings], review.symbol)
+        input_keys.update((symbol, review.previous_day) for symbol in symbols)
+        clocks = "、".join(
+            f"{symbol} {versions[symbol, review.previous_day].reason}"
+            for symbol in sorted(set(symbols))
+        )
         table.append(f"| {review.day} | {review.previous_day} | {review.symbol} |"
                      f" {review.held_age} | {close} | {review.limit:.2f} |"
                      f" {review.cash:.2f} | {review.peak_ceiling:.2f} |"
                      f" {review.historical_drawdown:.4%} | {reserve} |"
-                     f" {ceiling} | {REASONS[decision.reason]} |")
+                     f" {ceiling} | {REASONS[decision.reason]} | {clocks} |")
+    table.extend(("", "| 次单输入证券 | 输入日 | 截止（北京时间） | 市场建档 | 市场更新 |"
+                  " 选定 raw ID | raw 实收入库 | 结论 |",
+                  "| --- | --- | --- | --- | --- | ---: | --- | --- |"))
+    for symbol, day in sorted(input_keys, key=lambda key: (key[1], key[0])):
+        row = versions[symbol, day]
+        table.append(f"| {symbol} | {day} | {_local_stamp(row.cutoff)} |"
+                     f" {_local_stamp(row.created)} | {_local_stamp(row.updated)} |"
+                     f" {row.selected_raw_id or '—'} | {_local_stamp(row.raw_imported)} |"
+                     f" {row.reason} |")
     return table
+
+
+def _ready_to_replay(reported: int, versions: dict[tuple[str, date], PriorVersion]) -> bool:
+    return bool(versions) and reported == len(versions) and all(
+        version.reason == "通过" for version in versions.values()
+    )
 
 
 def main() -> None:
@@ -115,7 +197,7 @@ def main() -> None:
     parser.add_argument("--signal-date", type=date.fromisoformat, choices=tuple(CASES),
                         required=True)
     parser.add_argument("--diagnostic-tape", action="store_true",
-                        help="允许缺原始执行证据的历史情景，明确为诊断")
+                        help="允许缺执行或版本时点证据的历史情景")
     args = parser.parse_args()
     symbols = [row[0] for row in CASES[args.signal_date]]
     plans = _plans(CASES[args.signal_date], 3)
@@ -127,11 +209,18 @@ def main() -> None:
                                                  symbols=symbols)
         expected = {(symbol, day) for symbol in symbols for day in tape.days}
         matched = len(expected & reported)
+        versions = prior_versions(db, tape, symbols)
     matched_label = f"{matched}/{len(expected)}"
-    blocked = matched < len(expected) and not args.diagnostic_tape
-    print("| 信号日 | 执行价带与状态证据 | 运行口径 |\n| --- | ---: | --- |")
-    label = "执行证据不足，未回放" if blocked else "历史模拟情景"
-    print(f"| {args.signal_date} | {matched_label} | {label} |")
+    reasons = Counter(version.reason for version in versions.values())
+    qualified = _ready_to_replay(matched, versions)
+    blocked = not qualified and not args.diagnostic_tape
+    print("| 信号日 | 执行价带与状态证据 | 开盘前行情版本 | 运行口径 |"
+          "\n| --- | ---: | ---: | --- |")
+    label = "证据不足，未回放" if blocked else "历史模拟情景" if qualified else "事后诊断情景"
+    print(f"| {args.signal_date} | {matched_label} | {reasons['通过']}/{len(versions)} | {label} |")
+    print("\n| 开盘前行情版本核对 | 证券日 |\n| --- | ---: |")
+    for reason, count in reasons.most_common():
+        print(f"| {reason} | {count} |")
     if blocked:
         return
 
@@ -150,7 +239,7 @@ def main() -> None:
     print("\n| 展示路径 | 期末现金 | 期末净值 |\n| --- | ---: | ---: |")
     print(f"| 按持仓数、决策记录数取首个最深情景 | {exemplar.cash:.2f} | {exemplar.equity:.2f} |")
     if exemplar.second_buy_reviews:
-        print("\n".join(("", *_decision_table(exemplar))))
+        print("\n".join(("", *_decision_table(exemplar, versions))))
     print("\n".join(("", *_markdown_ledger(tape, exemplar))))
 
 
