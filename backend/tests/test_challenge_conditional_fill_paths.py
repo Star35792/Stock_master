@@ -81,6 +81,13 @@ def test_partial_sell_carries_residual_and_fresh_fees_to_next_session() -> None:
     assert not state.holdings and state.pending is None
     assert state.cash == buy.cash + D(2000) - partial.fee - final.fee
     assert state.drawdown <= state.drawdown_ceiling
+    ledger = challenge._markdown_ledger(tape, state)
+    assert "部分买入，余量取消" in ledger[3]
+    assert "无活动委托" in ledger[4]
+    assert f"{FIRST} 200 × 10.00" in ledger[4]
+    assert "部分卖出，余量留待下一开盘" in ledger[-2]
+    assert f"{FIRST} 100 × 10.00" in ledger[-2]
+    assert f"空仓 | {state.equity:.2f}" in ledger[-1]
 
 
 def test_truncating_future_bars_preserves_all_possible_prefixes() -> None:
@@ -129,3 +136,13 @@ def test_strict_replay_emits_only_evidence_when_a_session_is_missing(monkeypatch
             },
         },
     }
+    challenge.main(["--require-reported-evidence", "--ledger", str(REVIEW), "technical", "1"])
+    blocked = capsys.readouterr().out
+    assert f"证据不足，未运行 | 1/2 | {FIRST} {tape.days[1]}" in blocked
+    assert "收盘现金" not in blocked
+
+    challenge.main(["--ledger", str(REVIEW), "technical", "1"])
+    scenario = capsys.readouterr().out
+    assert f"| 1 | {FIRST} | 9.90 |" in scenario
+    assert "历史模拟情景" in scenario
+    assert "触价但本路径零成交 | 100000.00 | 空仓 | 100000.00" in scenario

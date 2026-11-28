@@ -315,15 +315,83 @@ def read_tape(repo: WarmResearchReadRepository, review: date, symbols: list[str]
     return Tape(review, dates.pop(), {(r.symbol, r.trade_date): r for r in rows})
 
 
+VARIANTS = {
+    "technical": (1, None), "close": (2, None), "valuation": (3, None),
+    "technical_risk_30": (1, 30), "valuation_risk_30": (3, 30),
+}
+ATTEMPT_LABELS = {
+    "filled": "足额成交", "not_reached": "未触价",
+    "status_or_band_unverified": "状态或价带缺证据", "outside_price_band": "超出价带",
+    "buy_locked_limit_up": "涨停封板", "sell_open_blocked": "开盘卖出受阻",
+    "quantity_unknown": "触价但本路径零成交",
+    "insufficient_or_unknown_session_volume": "全日成交量不足一手或缺失",
+    "partial_buy_cancelled_remainder": "部分买入，余量取消",
+    "partial_sell_remaining": "部分卖出，余量留待下一开盘",
+}
+
+
+def _plans(rows: tuple, column: int) -> tuple[Plan, ...]:
+    return tuple(Plan(row[0], D(row[column])) for row in rows if row[column])
+
+
+def _markdown_ledger(tape: Tape, state: Account) -> list[str]:
+    table = [
+        "| 日期 | 证券 | 方向 | 限价 | 申报股数 | 成交股数 | 成交价 | 费用 | 结果 |"
+        " 收盘现金 | 收盘持仓（股数 × 收盘价） | 收盘净值 | 当日回撤 |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |"
+        " ---: | --- | ---: | ---: |",
+        f"| {tape.review} | — | — | — | — | 0 | — | 0 | 信号冻结 |"
+        f" {INITIAL_CASH:.2f} | 空仓 | {INITIAL_CASH:.2f} | 0.00% |",
+    ]
+    attempts = {attempt.day: attempt for attempt in state.attempts}
+    cash = peak = INITIAL_CASH
+    positions: tuple[tuple[str, int], ...] = ()
+    for day in tape.days:
+        attempt = attempts.get(day)
+        if attempt is None:
+            execution = ("—", "—", "—", "—", "0", "—", "0", "无活动委托")
+        else:
+            order = attempt.order
+            reason = ATTEMPT_LABELS[attempt.status.removesuffix("_expired")]
+            if attempt.status.endswith("_expired"):
+                reason += "，到期取消"
+            execution = (
+                order.symbol, {"buy": "买入", "sell": "卖出"}[order.side], f"{order.limit:.2f}",
+                str(order.shares), str(attempt.fill_quantity),
+                f"{attempt.price:.2f}" if attempt.price is not None else "—",
+                format(attempt.fee, "f"), reason,
+            )
+            cash, positions = attempt.cash, attempt.shares_after
+        priced = [(symbol, shares, tape.bars[symbol, day].close) for symbol, shares in positions]
+        holdings = "、".join(f"{symbol} {shares} × {price:.2f}" for symbol, shares, price in priced)
+        equity = cash + sum(shares * price for _, shares, price in priced)
+        peak = max(peak, equity)
+        account = (f"{cash:.2f}", holdings or "空仓", f"{equity:.2f}", f"{1 - equity / peak:.2%}")
+        table.append("| " + " | ".join((str(day), *execution, *account)) + " |")
+    return table
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--require-reported-evidence", action="store_true",
                         help="拒绝缺逐证券逐日原始价带与状态血缘的窗口")
+    parser.add_argument("--ledger", nargs=3, metavar=("信号日", "方案", "路径编号"),
+                        help="以 Markdown 表格输出指定历史情景的完整逐日账本")
     args = parser.parse_args(argv)
+    cases = CASES
+    if args.ledger:
+        try:
+            review = date.fromisoformat(args.ledger[0])
+            variant, path_index = args.ledger[1], int(args.ledger[2])
+        except ValueError:
+            parser.error("账本信号日应为 YYYY-MM-DD，路径编号应为正整数")
+        if review not in CASES or variant not in VARIANTS or path_index < 1:
+            parser.error(f"需要已冻结信号日、方案 {', '.join(VARIANTS)} 和从 1 起的路径编号")
+        cases = {review: CASES[review]}
     output = {}
     with duckdb.connect(settings.metadata_db_path, read_only=True) as db:
         repo = WarmResearchReadRepository(db)
-        for day, rows in CASES.items():
+        for day, rows in cases.items():
             symbols = [row[0] for row in rows]
             tape = read_tape(repo, day, symbols)
             reported = repo.reported_execution_keys(start_date=day, end_date=THROUGH,
@@ -333,17 +401,49 @@ def main(argv: list[str] | None = None) -> None:
             evidence = {"status": "incomplete" if missing else "reported_fields_match",
                         "expected": len(required), "matched": len(required & reported),
                         "first_missing": missing[0] if missing else None}
-            if args.require_reported_evidence and missing:
+            blocked = bool(args.require_reported_evidence and missing)
+            serial = [] if blocked else [vars(tape.bars[key]) for key in sorted(tape.bars)]
+            stamp = sha256(json.dumps(serial, sort_keys=True, default=str).encode()).hexdigest()
+            if args.ledger:
+                status = "证据不足，未运行" if blocked else "历史模拟情景"
+                gap = f"{missing[0][0]} {missing[0][1]}" if missing else "—"
+                column, refusals = VARIANTS[variant]
+                table = [
+                    "| 信号日 | 方案 | 路径 | 状态 | 原始执行证据 | 首个缺口 |",
+                    "| --- | --- | ---: | --- | --- | --- |",
+                    f"| {day} | {variant} | {path_index} | {status} |"
+                    f" {evidence['matched']}/{evidence['expected']} | {gap} |",
+                ]
+                if not blocked:
+                    plans = _plans(rows, column)
+                    paths = replay(tape, plans, refusals=refusals)
+                    path = next((state for number, state in enumerate(paths, 1)
+                                 if number == path_index), None)
+                    if path is None:
+                        parser.error("该方案没有此路径编号")
+                    table.extend([
+                        "",
+                        "| 该路径期末净值 | 收盘最大回撤 | 盘中回撤包络 | 行情摘要 SHA-256 |",
+                        "| ---: | ---: | ---: | --- |",
+                        f"| {path.equity:.2f} | {path.drawdown:.2%} |"
+                        f" {path.drawdown_ceiling:.2%} | `{stamp}` |",
+                        "",
+                        "| 冻结次序 | 证券 | 方案买入限价 |",
+                        "| ---: | --- | ---: |",
+                        *(f"| {rank} | {symbol} | {rest[column - 1] or '未纳入'} |"
+                          for rank, (symbol, *rest) in enumerate(rows, 1)),
+                        "", *_markdown_ledger(tape, path),
+                    ])
+                print("\n".join(table))
+                return
+            if blocked:
                 output[day.isoformat()] = {"status": "blocked_reported_evidence",
                                            "execution_evidence": evidence}
                 continue
-            serial = [vars(tape.bars[key]) for key in sorted(tape.bars)]
-            stamp = sha256(json.dumps(serial, sort_keys=True, default=str).encode()).hexdigest()
-            results = {name: summarize(tape, tuple(Plan(r[0], D(r[i])) for r in rows if r[i]))
-                       for i, name in enumerate(("technical", "close", "valuation"), start=1)}
-            for name, column in (("technical", 1), ("valuation", 3)):
-                limits = tuple(Plan(r[0], D(r[column])) for r in rows if r[column])
-                results[f"{name}_risk_30"] = summarize(tape, limits, refusals=30)
+            results = {
+                name: summarize(tape, _plans(rows, column), refusals=refusals)
+                for name, (column, refusals) in VARIANTS.items()
+            }
             output[day.isoformat()] = {"status": "historical_scenarios_only",
                                        "execution_evidence": evidence,
                                        "tape_sha256": stamp, "results": results}
