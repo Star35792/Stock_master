@@ -292,7 +292,9 @@ def audit(db: duckdb.DuckDBPyConnection, as_of: datetime) -> dict:
                 if len(slot.reference) == REFERENCE_DAYS:
                     row["status"] = "awaiting_reference_close"
                     if as_of > datetime.combine(slot.reference[-1], time(15, 30), SHANGHAI):
-                        row.update(evaluate_frozen_groups(db, keys, slot.reference, as_of))
+                        row.update(evaluate_frozen_groups(
+                            db, keys, slot.reference, as_of, require_postclose_lineage=True,
+                        ))
                         row["status"] = "reference_labels_checked"
             elif as_of < _cutoff(slot.execution):
                 row["status"] = "awaiting_preopen_read"

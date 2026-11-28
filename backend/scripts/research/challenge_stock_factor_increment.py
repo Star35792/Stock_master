@@ -24,6 +24,35 @@ from scripts.research.freeze_stock_condition_candidates import (
 EXECUTION_DAYS = (date(2026, 9, 24), date(2026, 9, 28))
 HORIZONS = (1, 5)
 
+_LABEL_ROWS = """
+    SELECT m.symbol, m.trade_date, m.open, m.low, m.close, {postclose_verified}
+    FROM market.daily_bar m
+    {lineage_joins}
+    WHERE m.symbol IN (SELECT unnest($symbols)) AND m.trade_date IN (SELECT unnest($days))
+      AND m.security_type='stock' AND m.adjust_type='none' AND m.quality_status='trusted'
+      AND m.is_suspect IS FALSE AND m.is_suspended IS FALSE
+      AND m.volume>0 AND m.open>0 AND m.close>0 AND m.low>0 AND m.low<=least(m.open,m.close)
+      AND m.high>=greatest(m.open,m.close)
+      AND m.created_at<$observed AND m.updated_at<$observed
+"""
+
+_LABEL_LINEAGE_JOINS = """
+    LEFT JOIN raw.daily_bar r ON r.id=m.selected_raw_id
+    LEFT JOIN raw.import_batch b ON b.id=r.batch_id
+"""
+
+_POSTCLOSE_VERIFIED = """
+    r.symbol=m.symbol AND r.trade_date=m.trade_date
+    AND r.security_type=m.security_type AND r.adjust_type=m.adjust_type
+    AND r.source_name=m.source_name AND b.source_name=r.source_name
+    AND r.open=m.open AND r.high=m.high AND r.low=m.low AND r.close=m.close
+    AND r.volume=m.volume AND r.amount=m.amount
+    AND r.imported_at >= timezone('Asia/Shanghai', m.trade_date::TIMESTAMP + interval '15:30')
+    AND r.imported_at<=m.updated_at AND m.created_at<=m.updated_at
+    AND b.status IN ('success','partial')
+    AND b.started_at<=r.imported_at AND r.imported_at<=b.finished_at AND b.finished_at<$observed
+"""
+
 
 def ranked_groups(signals: list[Signals]) -> dict[str, tuple[str, ...]]:
     ordered, momentum, volatility = _rank_signals(signals)
@@ -51,24 +80,29 @@ def _future_sessions(db: duckdb.DuckDBPyConnection, execution: date) -> tuple[da
     return sh
 
 
-def _label_prices(
+def _label_inputs(
     db: duckdb.DuckDBPyConnection, symbols: tuple[str, ...], forward: tuple[date, ...],
-    observed_at: datetime,
-) -> tuple[dict[str, dict[date, tuple]], dict[str, set[date]]]:
+    observed_at: datetime, *, require_postclose_lineage: bool,
+) -> tuple[dict[str, dict[date, tuple]], dict[str, set[date]], dict[str, set[date]]]:
+    query = _LABEL_ROWS.format(
+        postclose_verified=_POSTCLOSE_VERIFIED if require_postclose_lineage else "TRUE",
+        lineage_joins=_LABEL_LINEAGE_JOINS if require_postclose_lineage else "",
+    )
     prices = defaultdict(dict)
-    for symbol, day, open_price, low, close in db.execute("""
-        SELECT symbol, trade_date, open, low, close FROM market.daily_bar
-        WHERE symbol IN (SELECT unnest(?)) AND trade_date IN (SELECT unnest(?))
-          AND security_type='stock' AND adjust_type='none' AND quality_status='trusted'
-          AND is_suspect IS FALSE AND is_suspended IS FALSE
-          AND volume>0 AND open>0 AND close>0 AND low>0 AND low<=least(open,close)
-          AND high>=greatest(open,close)
-          AND created_at<? AND updated_at<?
-    """, [list(symbols), list(forward), observed_at, observed_at]).fetchall():
-        if day in prices[symbol]:
+    unverified = defaultdict(set)
+    seen = set()
+    rows = db.execute(query, {"symbols": list(symbols), "days": list(forward),
+                              "observed": observed_at}).fetchall()
+    for symbol, day, open_price, low, close, verified in rows:
+        if observed_at <= datetime.combine(day, time(15), SHANGHAI):
+            continue
+        if (symbol, day) in seen:
             raise ValueError("ambiguous trusted forward price")
-        if datetime.combine(day, time(15), SHANGHAI) < observed_at:
+        seen.add((symbol, day))
+        if verified is True:
             prices[symbol][day] = (open_price, low, close)
+        else:
+            unverified[symbol].add(day)
     actions = defaultdict(set)
     for symbol, day in db.execute("""
         SELECT symbol, ex_date FROM market.corporate_action
@@ -76,6 +110,16 @@ def _label_prices(
           AND created_at<? AND updated_at<?
     """, [list(symbols), list(forward), observed_at, observed_at]).fetchall():
         actions[symbol].add(day)
+    return prices, actions, unverified
+
+
+def _label_prices(
+    db: duckdb.DuckDBPyConnection, symbols: tuple[str, ...], forward: tuple[date, ...],
+    observed_at: datetime,
+) -> tuple[dict[str, dict[date, tuple]], dict[str, set[date]]]:
+    prices, actions, _ = _label_inputs(
+        db, symbols, forward, observed_at, require_postclose_lineage=False,
+    )
     return prices, actions
 
 

@@ -28,6 +28,7 @@ from scripts.research.challenge_stock_factor_increment import (
     EXECUTION_DAYS,
     HORIZONS,
     _future_sessions,
+    _label_inputs,
     _label_prices,
     _measure,
 )
@@ -146,6 +147,7 @@ def freeze_pair(
 
 def _labels(
     forward: tuple[date, ...], prices: dict, actions: set[date], limit: Decimal,
+    unverified: set[date] | None = None,
 ) -> dict[int, dict]:
     results = {}
     for horizon in sorted(set(HORIZONS) | set(TOUCH_HORIZONS)):
@@ -153,7 +155,12 @@ def _labels(
         value = _measure(days, prices, actions, limit)
         reason = None
         if value is None:
-            reason = "corporate_action" if actions.intersection(days) else "missing_price"
+            if actions.intersection(days):
+                reason = "corporate_action"
+            elif unverified and unverified.intersection(days):
+                reason = "unverified_postclose_price"
+            else:
+                reason = "missing_price"
         label = {"missing_reason": reason}
         if horizon in HORIZONS:
             label["open_to_close"] = value[0] if value is not None else None
@@ -208,13 +215,24 @@ def _touch_delta(
 
 def evaluate_frozen_groups(
     db: duckdb.DuckDBPyConnection, keys: dict[int, tuple[tuple[str, Decimal], ...]],
-    forward: tuple[date, ...], observed_at: datetime,
+    forward: tuple[date, ...], observed_at: datetime, *, require_postclose_lineage: bool = False,
 ) -> dict:
     union = set(keys[BASELINE]) | set(keys[CHALLENGER])
     # Freeze both top fours before querying any outcome. A missing label never changes a seat.
-    prices, actions = _label_prices(db, tuple(sorted({s for s, _ in union})), forward, observed_at)
-    labels = {(s, limit): _labels(forward, prices.get(s, {}), actions.get(s, set()), limit)
-              for s, limit in union}
+    symbols = tuple(sorted({s for s, _ in union}))
+    if require_postclose_lineage:
+        prices, actions, unverified = _label_inputs(
+            db, symbols, forward, observed_at, require_postclose_lineage=True,
+        )
+    else:
+        prices, actions = _label_prices(db, symbols, forward, observed_at)
+        unverified = {}
+    labels = {
+        (s, limit): _labels(
+            forward, prices.get(s, {}), actions.get(s, set()), limit, unverified.get(s),
+        )
+        for s, limit in union
+    }
     groups = {n: _group_report(group_keys, labels) for n, group_keys in keys.items()}
     price_delta = {}
     for horizon in HORIZONS:
@@ -223,7 +241,7 @@ def evaluate_frozen_groups(
         price_delta[horizon] = (
             challenger - baseline if baseline is not None and challenger is not None else None
         )
-    return {
+    result = {
         "groups": groups,
         "challenger_minus_baseline": {
             "price": price_delta,
@@ -231,6 +249,14 @@ def evaluate_frozen_groups(
                       for h in TOUCH_HORIZONS},
         },
     }
+    if require_postclose_lineage:
+        result["label_evidence"] = {
+            "policy": "selected_postclose_raw_v1",
+            "checked_stock_days": len(symbols) * len(forward),
+            "verified_stock_days": sum(len(days) for days in prices.values()),
+            "unverified_stock_days": sum(len(days) for days in unverified.values()),
+        }
+    return result
 
 
 def compare_window(

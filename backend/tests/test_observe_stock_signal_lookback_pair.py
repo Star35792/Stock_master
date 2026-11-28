@@ -139,6 +139,7 @@ def test_real_storage_can_extend_reference_calendar_without_changing_frozen_seat
         report = forward.audit(db, datetime.now(UTC))
     row = report["slots"][0]
     assert row["status"] == "reference_labels_checked"
+    assert row["label_evidence"]["policy"] == "selected_postclose_raw_v1"
     assert report["complete_price_pairs"] == {1: 0, 5: 0}
     assert [[s["symbol"], str(s["technical_limit"])] for s in row["groups"][20]["candidates"]] == (
         payload["candidates"]["20"]
