@@ -4,6 +4,7 @@ from decimal import Decimal as D
 import duckdb
 import pytest
 
+from scripts.research.compare_stock_condition_eligibility import compare
 from scripts.research.freeze_stock_condition_candidates import SHANGHAI, freeze
 
 EXECUTION = date(2026, 11, 30)
@@ -119,3 +120,71 @@ def test_freeze_refuses_at_the_auction_cutoff(market) -> None:
         freeze(market, EXECUTION, datetime.combine(EXECUTION, time(9, 15), SHANGHAI))
     with pytest.raises(ValueError, match="aware"):
         freeze(market, EXECUTION, datetime.combine(REVIEW + timedelta(days=1), time(10)))
+
+
+def test_valuation_first_can_surface_eligible_stocks_outside_the_technical_four(market) -> None:
+    market.execute("""
+        INSERT INTO raw.daily_bar
+        SELECT * REPLACE (id + 500 AS id, '600005.SH' AS symbol)
+        FROM raw.daily_bar WHERE symbol='600004.SH';
+        INSERT INTO market.daily_bar
+        SELECT * REPLACE (id + 500 AS id, selected_raw_id + 500 AS selected_raw_id,
+                          '600005.SH' AS symbol)
+        FROM market.daily_bar WHERE symbol='600004.SH';
+        INSERT INTO market.valuation_snapshot VALUES
+        (1,'600005.SH','2026-11-27','source_a',7.80,10,1,'CNY',
+          '2026-11-27 17:00:00+08','2026-11-27 17:00:00+08',NULL),
+        (2,'600005.SH','2026-11-27','source_b',7.80,10,1.75,'CNY',
+          '2026-11-27 17:00:00+08','2026-11-27 17:00:00+08',NULL),
+        (3,'600001.SH','2026-11-27','source_a',8.40,20,3,'CNY',
+          '2026-11-27 17:00:00+08','2026-11-27 17:00:00+08',NULL),
+        (4,'600002.SH','2026-11-27','source_a',8.20,10,1,'CNY',
+          '2026-11-27 17:00:00+08','2026-11-27 17:00:00+08','{"_research_batch_id":99}'),
+        (5,'600003.SH','2026-11-27','source_a',8.03,10,1,'CNY',
+          '2026-11-27 17:00:00+08','2026-11-27 17:00:00+08',NULL),
+        (6,'600004.SH','2026-11-27','source_a',7.80,-1,1,'CNY',
+          '2026-11-27 17:00:00+08','2026-11-27 17:00:00+08',NULL),
+        (7,'600004.SH','2026-11-27','source_b',7.80,10,1,'CNY',
+          '2026-11-27 17:00:00+08','2026-11-27 17:00:00+08',NULL);
+    """)
+    result = compare(market, EXECUTION, AS_OF)
+    assert result["chronological_pool"] == 5
+    assert len(result["rank_then_screen"]) == 4
+    assert result["excluded_by_reason"] == {
+        "三日普通价带下不可达": 1, "仅有隔离估值": 1,
+        "收盘或币种不匹配": 1, "同价估值存在非正值": 1,
+    }
+    assert result["screened_pool"] == 1
+    [screened] = result["screen_then_rank"]
+    assert screened["symbol"] not in result["original_technical_four"]
+    assert screened["symbol"] == "600005.SH"
+    assert screened["valuation_ids"] == [1, 2]
+    assert screened["scenario_limit"] == D("6.68")
+    assert screened["earliest_touch"] == 2
+    assert screened["stress_shares"] > 0
+    assert screened["approved_shares"] == 0
+    assert result["cash"] == D("100000")
+    assert result["orders"] == result["fills"] == result["holdings"] == []
+    assert not result["eligible_for_execution"]
+
+
+def test_valuation_comparison_excludes_late_values_and_inverted_price_lineage(market) -> None:
+    market.execute("""
+        INSERT INTO market.valuation_snapshot VALUES
+        (1,'600001.SH','2026-11-26','prior',8.38,10,1,'CNY',
+          '2026-11-26 17:00:00+08','2026-11-26 17:00:00+08',NULL),
+        (2,'600001.SH','2026-11-27','late_update',8.40,10,1,'CNY',
+          '2026-11-27 17:00:00+08','2026-11-28 10:00:00+08',NULL),
+        (3,'600002.SH','2026-11-27','unproven_bar',8.20,10,1,'CNY',
+          '2026-11-27 17:00:00+08','2026-11-27 17:00:00+08',NULL);
+        UPDATE raw.daily_bar SET imported_at = imported_at + interval 15 minutes
+        WHERE symbol='600002.SH' AND trade_date='2026-11-27';
+    """)
+    result = compare(market, EXECUTION, AS_OF)
+    assert result["technical_pool"] == 4
+    assert result["chronological_pool"] == 3
+    assert result["excluded_by_reason"] == {"截点无同日估值": 3}
+    assert result["screen_then_rank"] == []
+
+    later = compare(market, EXECUTION, AS_OF + timedelta(seconds=1))
+    assert [row["symbol"] for row in later["screen_then_rank"]] == ["600001.SH"]
