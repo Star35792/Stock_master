@@ -26,6 +26,8 @@
 
 [集合与连续竞价的收据观察](20261128-1226-stock-auction-continuous-cutoff-observation.md)检验等待目标日价带后，前一日冻结的条件单限价是否仍具备研究资格。连续竞价组的触价证据限于约定时段，并保留未触价、未获得受理和零成交的解释空间。
 
+[历史分钟触价对照](20261128-1231-stock-continuous-price-touch-control.md)核对华夏银行 11 月 27 日盘中 48 根五分钟线的四价和总量，查出 6.75 元的首次等价与严格下穿在不同分钟桶。日内最低价不足以认证触及时间或条件单成交。
+
 运维可按原运行 ID 定向恢复因子值，完整还原输出窗口、证券及复权，要求当前计算器支持同一版本；旧 `input_start_date` 含预热，不能再当输出起点。新 run 记录当前代码、实际价格摘要、active trusted QFQ 发布和原运行引用；空输入、日期缺口或超限阻断，覆盖不足保持 partial。旧失败保留，公式、方向、PIT 和池资格不变；画像仅诊断已有值。见[运维恢复决策](../plans/20261119-1014-operations-recovery-and-index-consistency.md)。
 
 因子核心池的证据长度现按 horizon 单独校验：除总画像天数外，1/5/20 日 Rank IC 与 1 日端点的非空观测数均须达到 `min_trade_dates`。正均值不能替代足够样本；缺失计数按 0 fail-closed。该门禁不改变因子公式或存储结构，也不补齐 release、输入快照、日期身份和样本外资格，详见[因子多周期有效观测数资格闸门](20261102-2152-factor-horizon-observation-gate.md)。
