@@ -38,6 +38,15 @@ THROUGH = date(2026, 10, 19)
 class Plan:
     symbol: str
     limit: Decimal
+    valid_opens: int = VALID_OPENS
+    maximum_shares: int | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.valid_opens) is not int or not 1 <= self.valid_opens <= VALID_OPENS:
+            raise ValueError("buy plan must have one to three valid openings")
+        shares = self.maximum_shares
+        if shares is not None and (type(shares) is not int or shares < LOT or shares % LOT):
+            raise ValueError("buy limit size must be a positive whole lot")
 
 
 @dataclass(frozen=True)
@@ -111,11 +120,13 @@ def _select_order(
         plan = plans[j]
         budget = min(state.cash, BUY_BUDGET)
         shares = int(budget // plan.limit) // LOT * LOT
+        if plan.maximum_shares is not None:
+            shares = min(shares, plan.maximum_shares)
         while shares:
-            order = Order("buy", plan.symbol, shares, plan.limit, index + VALID_OPENS - 1)
+            order = Order("buy", plan.symbol, shares, plan.limit, index + plan.valid_opens - 1)
             reserved = shares * plan.limit + _fee(order, tape.days[index], plan.limit, shares)
             if reserved <= budget and (refusals is None or _inside_risk_budget(
-                tape, prior, state, order, reserved, refusals,
+                tape, prior, state, order, reserved, refusals, buy_valid_opens=plan.valid_opens,
             )):
                 return order, j + 1
             shares -= LOT
@@ -124,6 +135,7 @@ def _select_order(
 
 def _inside_risk_budget(
     tape: Tape, prior: date, state: Account, order: Order, reserved: Decimal, refusals: int,
+    *, buy_valid_opens: int = VALID_OPENS,
 ) -> bool:
     holdings = tuple(Position(p.symbol, p.quantity, tape.bars[p.symbol, prior].close)
                      for p in state.holdings)
@@ -133,7 +145,7 @@ def _inside_risk_budget(
     sale_lots = (order.shares + sum(p.quantity for p in state.holdings)) // LOT
     return pending_buy_envelope(
         holdings, pending, cash=state.cash, peak=state.peak_ceiling, reserved_cash=reserved,
-        wait=VALID_OPENS + HOLD_SESSIONS - 1, refusals=refusals,
+        wait=buy_valid_opens + HOLD_SESSIONS - 1, refusals=refusals,
         exit_cash_debit_cap=D("5.01") * sale_lots,
     ).drawdown_ceiling < MAX_DRAWDOWN
 

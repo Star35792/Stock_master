@@ -80,3 +80,56 @@ def test_replay_deadlines_match_a_last_day_buy_and_thirty_refusals_per_stock(
     assert fills == [(second, 3), (first, 35), (second, 66)]
     assert sales == {first: list(range(5, 36)), second: list(range(36, 67))}
     assert not state.holdings and state.pending is None
+
+
+def test_handover_delay_begins_when_second_position_is_eligible_for_exit() -> None:
+    assert replay_deadlines(0, first_age=3, buy_valid_opens=1, missed_handover_opens=2) == (2, 8)
+    with pytest.raises(ValueError, match="already due"):
+        replay_deadlines(30, first_age=4, buy_valid_opens=2)
+
+
+@pytest.mark.parametrize(("valid_opens", "second_bought"), [(1, False), (2, True)])
+def test_two_open_window_waits_when_buy_price_is_outside_first_session_band(
+    valid_opens: int, second_bought: bool,
+) -> None:
+    first, second = "000027.SZ", "601333.SH"
+    start = date(2026, 11, 30)
+    days = tuple(start + timedelta(days=i) for i in range(64))
+    review = start - timedelta(days=1)
+
+    def bar(symbol: str, prior: D, price: D) -> SimpleNamespace:
+        return SimpleNamespace(open=price, high=price, low=price, close=price, volume=100,
+                               limit_down=price_step(symbol, prior, rising=False),
+                               limit_up=price_step(symbol, prior, rising=True),
+                               special_treatment_status="normal", is_suspended=False)
+
+    prices = {(first, day): bar(first, D("6.38"), D("6.38")) for day in (review, *days)}
+    prior = D("3.20")
+    prices[second, review] = bar(second, prior, prior)
+    for i, day in enumerate(days):
+        close = D("2.88") if not i else D("2.82")
+        prices[second, day] = bar(second, prior, close)
+        prior = close
+    tape = Tape(review, days, prices)
+    starting_cash = D("99469.969182")
+    state = Account(cash=starting_cash, holdings=(Holding(first, 100, -3),))
+    plans = (Plan(second, D("2.82"), valid_opens=valid_opens, maximum_shares=100),)
+    for index in range(len(days)):
+        branches = list(_advance(tape, plans, state, index, None))
+        state = branches[-1] if index + 1 in (2, 33, 64) else branches[0]
+        if index == 0:
+            assert state.cash == starting_cash
+            assert state.attempts[-1].order.shares == 100
+            assert state.attempts[-1].status.startswith("outside_price_band")
+            assert (state.pending is not None) == second_bought
+
+    trades = [(item.order.symbol, (item.day - start).days + 1)
+              for item in state.attempts if item.fill_quantity]
+    if second_bought:
+        assert trades == [(second, 2), (first, 33), (second, 64)]
+        assert replay_deadlines(30, first_age=2, buy_valid_opens=2) == (33, 64)
+        assert state.cash == D("100092.438625")
+    else:
+        assert trades == [(first, 33)]
+        assert state.cash == D("100102.612731")
+    assert not state.holdings and state.pending is None

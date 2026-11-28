@@ -119,11 +119,20 @@ def drawdown_bound(
     return DrawdownBound(ceiling, peak_day)
 
 
-def replay_deadlines(refusals: int, *, missed_handover_opens: int = 0) -> tuple[int, int]:
+def replay_deadlines(
+    refusals: int, *, missed_handover_opens: int = 0, first_age: int = 0,
+    buy_valid_opens: int = VALID_OPENS,
+) -> tuple[int, int]:
     """Count from a second buy decision with the first lot already held at the prior close."""
+    counts = (refusals, missed_handover_opens, first_age, buy_valid_opens)
+    if (any(type(v) is not int for v in counts)
+            or not 0 <= first_age < HOLD_SESSIONS - 1
+            or not 1 <= buy_valid_opens <= VALID_OPENS
+            or min(refusals, missed_handover_opens) < 0):
+        raise ValueError("invalid buy window or first lot is already due at the next open")
     # The second buy clears by its last valid opening, with or without a fill.
-    first_end = max(HOLD_SESSIONS, 1 + VALID_OPENS) + refusals
-    second_start = max(VALID_OPENS + HOLD_SESSIONS, first_end + 1 + missed_handover_opens)
+    first_end = max(HOLD_SESSIONS - first_age, 1 + buy_valid_opens) + refusals
+    second_start = max(buy_valid_opens + HOLD_SESSIONS, first_end + 1) + missed_handover_opens
     return first_end, second_start + refusals
 
 
