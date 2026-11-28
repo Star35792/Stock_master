@@ -36,6 +36,7 @@ from typing import Any
 import duckdb
 
 from app.market.price_limit import derive_price_limits
+from app.repositories.market.price_limit_evidence import REPORTED_LIMITS_JOIN, TRUSTED_STOCK_BAR
 from app.utils.symbol import symbol_exchange
 
 _BAR_COLUMNS: tuple[str, ...] = (
@@ -120,12 +121,13 @@ class WarmResearchReadRepository:
     @staticmethod
     def _to_bar(record: tuple[Any, ...], *, enrich_price_limits: bool) -> SimpleNamespace:
         values = dict(zip(_BAR_COLUMNS, record, strict=True))
-        if enrich_price_limits and values.get("limit_up") is None:
+        if enrich_price_limits and values["limit_up"] is None:
             limit_up, limit_down = derive_price_limits(
                 values.get("pre_close"),
                 symbol=values["symbol"],
                 security_type=values.get("security_type"),
                 special_treatment_status=values.get("special_treatment_status"),
+                trade_date=values["trade_date"],
             )
             if limit_up is not None and limit_down is not None:
                 values["limit_up"] = limit_up
@@ -133,6 +135,31 @@ class WarmResearchReadRepository:
         if values.get("is_suspended") is None:
             values["is_suspended"] = False
         return SimpleNamespace(**values)
+
+    def reported_execution_keys(
+        self, *, start_date: date, end_date: date, symbols: Sequence[str],
+    ) -> set[tuple[str, date]]:
+        """Check stored quote and status lineage against selected raw inputs.
+
+        The connection needs the raw tables. This checks reported field
+        lineage, while time of publication and actual fills require separate evidence.
+        Positive volume corroborates the non-suspension flag, which may be a schema default.
+        """
+        if not symbols:
+            return set()
+        placeholders = ", ".join("?" for _ in symbols)
+        result = self._con.execute(f"""
+            SELECT b.symbol, b.trade_date FROM market.daily_bar b
+            {REPORTED_LIMITS_JOIN}
+            WHERE {TRUSTED_STOCK_BAR} AND r.id IS NOT NULL
+              AND b.trade_date BETWEEN ? AND ? AND b.symbol IN ({placeholders})
+              AND b.limit_up=r.limit_up AND b.limit_down=r.limit_down
+              AND b.special_treatment_status=r.special_treatment_status
+              AND upper(trim(r.special_treatment_status))
+                  IN ('NORMAL', 'NONE', 'ST', '*ST', 'SST', 'S*ST')
+              AND b.volume > 0 AND b.is_suspended IS FALSE AND r.is_suspended IS FALSE
+        """, [start_date, end_date, *symbols])
+        return set(result.fetchall())
 
     # ------------------------------------------------------ corporate actions
 

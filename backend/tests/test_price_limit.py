@@ -76,6 +76,18 @@ def test_st_limit_uses_five_percent() -> None:
     assert limit_down == Decimal("9.50")
 
 
+@pytest.mark.parametrize("symbol", ["600519.SH", "000858.SZ"])
+def test_main_board_st_limit_uses_exchange_effective_date(symbol: str) -> None:
+    price = Decimal("10")
+    options = {"symbol": symbol, "security_type": "stock", "special_treatment_status": "*ST"}
+    assert derive_price_limits(price, trade_date=date(2026, 7, 3), **options) == (
+        Decimal("10.50"), Decimal("9.50"),
+    )
+    assert derive_price_limits(price, trade_date=date(2026, 7, 6), **options) == (
+        Decimal("11.00"), Decimal("9.00"),
+    )
+
+
 @pytest.mark.parametrize("pre_close", [None, Decimal("0"), Decimal("-1")])
 def test_missing_or_non_positive_prev_close_yields_none(pre_close: Decimal | None) -> None:
     assert derive_price_limits(pre_close, symbol="600519.SH", security_type="stock") == (

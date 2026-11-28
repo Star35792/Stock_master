@@ -29,7 +29,7 @@ Derivation rules (explicit research assumptions)
   43/83/87/88/920                            Beijing (BSE)    +/- 30%
   =============  ==========================================  ==========
 
-* ``special_treatment_status`` downgrades **main-board** ST / *ST to +/- 5%.
+* Main-board A-share ST / *ST uses +/- 5% before 2026-07-06 and +/- 10% from then.
   Registration-based boards (STAR, ChiNext) keep their +/- 20% band even under
   ST; that asymmetry is an explicit modelling assumption, not an exchange
   quote.
@@ -42,13 +42,13 @@ Derivation rules (explicit research assumptions)
   guessed value.  Newly listed issues have no meaningful previous price and are
   therefore excluded from limit enforcement rather than silently allowed.
 
-This module is a pure function layer: it performs no I/O so it can be unit
-tested and reused by both the warm-layer read path and the control-plane
-backfill script, guaranteeing a single derivation rule across sources.
+This module performs no I/O. Inferred bands are scenario inputs and have
+different provenance from exchange or vendor reports.
 """
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 __all__ = [
@@ -60,8 +60,9 @@ __all__ = [
 
 _CENT = Decimal("0.01")
 _ZERO = Decimal("0")
+_MAIN_BOARD_ST_TEN_PERCENT = date(2026, 7, 6)
 
-#: Ordered (prefix tuple, band, ten-percent ST band) rules.  Order matters:
+#: Ordered (prefix tuple, band, legacy ST band) rules. Order matters:
 #: longer / more specific prefixes must precede shorter ones.
 PRICE_LIMIT_RULES: tuple[PriceLimitRule, ...] | None = None  # set below
 
@@ -115,6 +116,7 @@ def limit_band_for_symbol(
     *,
     special_treatment_status: str | None = None,
     security_type: str | None = None,
+    trade_date: date | None = None,
 ) -> Decimal | None:
     """Return the absolute price band (e.g. ``0.10``) or ``None`` if not applicable.
 
@@ -130,11 +132,14 @@ def limit_band_for_symbol(
         return None
     if symbol.upper().endswith(".SH") and code.startswith("000"):
         return None
-    is_st = (special_treatment_status or "").strip() in ST_STATUSES
+    is_st = (special_treatment_status or "").strip().upper() in ST_STATUSES
     for rule in PRICE_LIMIT_RULES:
         if not rule.matches(symbol):
             continue
         if is_st and rule.st_band is not None:
+            if (rule.board == "main" and symbol.upper().endswith((".SH", ".SZ"))
+                and trade_date is not None and trade_date >= _MAIN_BOARD_ST_TEN_PERCENT):
+                return rule.band
             return rule.st_band
         return rule.band
     return None
@@ -150,6 +155,7 @@ def derive_price_limits(
     symbol: str,
     security_type: str | None = None,
     special_treatment_status: str | None = None,
+    trade_date: date | None = None,
 ) -> tuple[Decimal | None, Decimal | None]:
     """Return ``(limit_up, limit_down)`` for a single bar.
 
@@ -169,6 +175,7 @@ def derive_price_limits(
         symbol,
         special_treatment_status=special_treatment_status,
         security_type=security_type,
+        trade_date=trade_date,
     )
     if band is None:
         return None, None

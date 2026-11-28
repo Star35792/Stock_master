@@ -4,8 +4,9 @@ status: partially_superseded
 as_of: 2026-10-21
 superseded_by:
   - plans/20261025-2340-data-backfill-review-brief.md
+  - data/20261125-1025-stock-price-limit-lineage.md
 note: >-
-  优先级与工作量估算为计划快照，执行事实以补齐复核简报与其后的 ADR 为准。
+  优先级与工作量估算为计划快照。P2-1 的历史回填推导口径已改为原始双边价带恢复，旧覆盖率仅描述旧规则运行。
 ---
 # 研究产出最大化行动计划
 

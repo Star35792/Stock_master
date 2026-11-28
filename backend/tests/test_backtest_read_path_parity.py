@@ -51,6 +51,9 @@ def test_daily_engine_matches_control_and_warm_read_paths() -> None:
             start_date=days[0], end_date=days[-1], adjust_type="none",
             symbols=["600000.SH"], quality_status="trusted",
         )
+        assert {(row.limit_up, row.limit_down) for row in warm_rows} == {
+            (Decimal("11"), Decimal("9"))
+        }
         control_rows = [
             SimpleNamespace(**(row | {"limit_up": Decimal("11"), "limit_down": Decimal("9")}))
             for row in bar_rows
