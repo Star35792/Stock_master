@@ -4,7 +4,8 @@ from decimal import Decimal as D
 import duckdb
 import pytest
 
-from scripts.research.audit_stock_signal_lookback import _price_history, _window
+from scripts.research.audit_stock_signal_input_timing import audit as audit_input_timing
+from scripts.research.audit_stock_signal_lookback import ORIGINAL_FREEZE, _price_history, _window
 from scripts.research.compare_stock_condition_eligibility import compare
 from scripts.research.freeze_stock_condition_candidates import SHANGHAI, _sessions, freeze
 
@@ -146,6 +147,50 @@ def test_short_window_distinguishes_freeze_and_each_prior_auction(market) -> Non
     assert short["late_ordered_rows_by_session"] == {"2026-11-21": 1}
     assert signals["600001.SH"].amount_mean_20 == D(60_000_000)
     assert short["valuation_scenario_passed"] == 0
+
+
+def test_input_timing_separates_raw_batch_and_selected_market_cutoffs(market) -> None:
+    market.execute("""
+        ALTER TABLE raw.daily_bar ADD batch_id BIGINT;
+        ALTER TABLE raw.daily_bar ADD is_suspended BOOLEAN DEFAULT false;
+        UPDATE raw.daily_bar SET batch_id=id;
+        UPDATE raw.daily_bar SET imported_at=TIMESTAMPTZ '2026-11-27 09:15:00+08'
+        WHERE symbol='600003.SH' AND trade_date='2026-11-26';
+        CREATE TABLE raw.import_batch AS
+        SELECT id, source_name, 'success' AS status, imported_at AS started_at,
+               imported_at AS finished_at FROM raw.daily_bar;
+        UPDATE raw.import_batch SET finished_at=TIMESTAMPTZ '2026-11-27 09:15:00+08'
+        WHERE id=(SELECT id FROM raw.daily_bar
+                  WHERE symbol='600002.SH' AND trade_date='2026-11-26');
+        UPDATE raw.import_batch SET source_name='unrelated'
+        WHERE id=(SELECT id FROM raw.daily_bar
+                  WHERE symbol='600004.SH' AND trade_date='2026-11-26');
+        INSERT INTO raw.daily_bar
+        SELECT * REPLACE (id+1000 AS id, batch_id+1000 AS batch_id, 'second' AS source_name)
+        FROM raw.daily_bar WHERE symbol='600001.SH' AND trade_date='2026-11-26';
+        INSERT INTO raw.import_batch
+        SELECT id, source_name, 'partial', imported_at, imported_at
+        FROM raw.daily_bar WHERE source_name='second';
+        UPDATE market.daily_bar SET updated_at=TIMESTAMPTZ '2026-11-27 09:15:00+08'
+        WHERE symbol='600001.SH' AND trade_date='2026-11-26';
+        UPDATE market.daily_bar SET amount=amount+1
+        WHERE symbol='600004.SH' AND trade_date='2026-11-26';
+    """)
+
+    reports = audit_input_timing(market)
+    assert len(reports) == 11
+    before_auction, before_freeze = reports[-2:]
+    assert before_auction["input_cutoff"] == datetime(2026, 11, 27, 9, 15, tzinfo=SHANGHAI)
+    assert before_auction["raw_recorded"] == 3
+    assert before_auction["raw_batch_completed"] == 1
+    assert before_auction["batch_completed_by_source"] == {"fixture": 1, "second": 1}
+    assert before_auction["market_selected_price_matched"] == 1
+    assert before_auction["market_selected_lineage_ordered"] == 1
+    assert before_auction["market_selected_ordered_and_batch_completed"] == 0
+    assert before_auction["raw_batch_completed_without_matching_ordered_market"] == 1
+    assert before_auction["raw_batch_completed_with_late_selected_market"] == 1
+    assert before_freeze["input_cutoff"] == ORIGINAL_FREEZE
+    assert before_freeze["market_selected_ordered_and_batch_completed"] == 4
 
 
 def test_valuation_first_can_surface_eligible_stocks_outside_the_technical_four(market) -> None:
