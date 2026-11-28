@@ -5,16 +5,19 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 
 import duckdb
 
 from app.config.settings import settings
 from app.repositories.market.price_limit_evidence import TRUSTED_STOCK_BAR
 from app.repositories.research_read import WarmResearchReadRepository
+from scripts.research.audit_stock_historical_valuation import _filings, issuer_reprice
 from scripts.research.challenge_conditional_fill_paths import (
     BUY_BUDGET,
     CASES,
+    INITIAL_CASH,
     LOT,
     THROUGH,
     Account,
@@ -35,7 +38,14 @@ from scripts.research.challenge_stock_drawdown_path import (
     replay_deadlines,
     sale_fee_cap,
 )
-from scripts.research.freeze_stock_condition_candidates import REFUSALS, SHANGHAI
+from scripts.research.freeze_stock_condition_candidates import (
+    PICKS,
+    REFUSALS,
+    SHANGHAI,
+    _rank_signals,
+    _sessions,
+    _signal_pool,
+)
 
 BUY_VALID_OPENS = 2
 MISSED_HANDOVERS = 2
@@ -76,6 +86,51 @@ class PriorVersion:
         if self.raw_imported > self.updated:
             return "选定原始行晚于市场版本"
         return "通过"
+
+
+@dataclass(frozen=True)
+class InitialSelection:
+    cutoff: datetime
+    ranked: int
+    ranking_reason: str
+    quotes: dict[str, str]
+
+    @property
+    def verified(self) -> bool:
+        return self.ranking_reason == "通过" and len(self.quotes) == PICKS and all(
+            reason == "通过" for reason in self.quotes.values()
+        )
+
+
+def initial_selection(db: duckdb.DuckDBPyConnection, tape: Tape) -> InitialSelection:
+    """Check the historical candidate order and quoted limits before replay."""
+    execution = tape.days[0]
+    cutoff = datetime.combine(execution, AUCTION, SHANGHAI)
+    sessions = _sessions(db, execution, cutoff - timedelta(microseconds=1))
+    if sessions[-1] != tape.review:
+        raise ValueError("the first replay opening must directly follow the signal session")
+    rows = CASES[tape.review]
+    signals, complete, _, _ = _signal_pool(db, sessions, cutoff)
+    ordered, _, _ = _rank_signals(signals)
+    rebuilt = [(entry.symbol, entry.technical_limit, entry.close) for entry in ordered[:PICKS]]
+    frozen = [(symbol, Decimal(technical), Decimal(close)) for symbol, technical, close, _ in rows]
+    if rebuilt != frozen:
+        ranking_reason = "重建顺序、收盘或技术价不符"
+    elif any(max(row[6], row[11]) > row[5] for history in complete.values() for row in history):
+        ranking_reason = "重建池有原始行或市场建档晚于市场更新"
+    else:
+        ranking_reason = "通过"
+
+    quotes = {}
+    for symbol, technical, close, old in rows:
+        filings, ready = _filings(db, symbol, tape.review, cutoff)
+        if ready is None or ready >= cutoff:
+            quotes[symbol] = "截点前缺完整发行人收据"
+            continue
+        price = issuer_reprice(symbol, Decimal(close), Decimal(technical), filings)
+        matches = price["limit"] == Decimal(old) if old else price["ttm_common_profit"] <= 0
+        quotes[symbol] = "通过" if matches else "财报复算与旧限价不符"
+    return InitialSelection(cutoff, len(signals), ranking_reason, quotes)
 
 
 def prior_versions(
@@ -186,8 +241,10 @@ def _decision_table(state: Account, versions: dict[tuple[str, date], PriorVersio
     return table
 
 
-def _ready_to_replay(reported: int, versions: dict[tuple[str, date], PriorVersion]) -> bool:
-    return bool(versions) and reported == len(versions) and all(
+def _ready_to_replay(
+    reported: int, versions: dict[tuple[str, date], PriorVersion], selection: InitialSelection,
+) -> bool:
+    return selection.verified and bool(versions) and reported == len(versions) and all(
         version.reason == "通过" for version in versions.values()
     )
 
@@ -197,7 +254,7 @@ def main() -> None:
     parser.add_argument("--signal-date", type=date.fromisoformat, choices=tuple(CASES),
                         required=True)
     parser.add_argument("--diagnostic-tape", action="store_true",
-                        help="允许缺执行或版本时点证据的历史情景")
+                        help="显式运行使用原冻结诊断价的事后情景")
     args = parser.parse_args()
     symbols = [row[0] for row in CASES[args.signal_date]]
     plans = _plans(CASES[args.signal_date], 3)
@@ -205,6 +262,7 @@ def main() -> None:
         db.execute("BEGIN TRANSACTION")
         repo = WarmResearchReadRepository(db)
         tape = read_tape(repo, args.signal_date, symbols)
+        selection = initial_selection(db, tape)
         reported = repo.reported_execution_keys(start_date=args.signal_date, end_date=THROUGH,
                                                  symbols=symbols)
         expected = {(symbol, day) for symbol in symbols for day in tape.days}
@@ -212,16 +270,28 @@ def main() -> None:
         versions = prior_versions(db, tape, symbols)
     matched_label = f"{matched}/{len(expected)}"
     reasons = Counter(version.reason for version in versions.values())
-    qualified = _ready_to_replay(matched, versions)
+    qualified = _ready_to_replay(matched, versions, selection)
     blocked = not qualified and not args.diagnostic_tape
     print("| 信号日 | 执行价带与状态证据 | 开盘前行情版本 | 运行口径 |"
           "\n| --- | ---: | ---: | --- |")
-    label = "证据不足，未回放" if blocked else "历史模拟情景" if qualified else "事后诊断情景"
+    label = "事后诊断情景" if args.diagnostic_tape else (
+        "证据不足，未回放" if blocked else "历史模拟情景"
+    )
     print(f"| {args.signal_date} | {matched_label} | {reasons['通过']}/{len(versions)} | {label} |")
+    print("\n| 选股及报价截止（北京时间） | 重建池股票数 | 冻结排名、收盘与技术价 |"
+          " 财报价通过数 |\n| --- | ---: | --- | ---: |")
+    passed = sum(reason == "通过" for reason in selection.quotes.values())
+    print(f"| {selection.cutoff.isoformat()} | {selection.ranked} | {selection.ranking_reason} |"
+          f" {passed}/{len(selection.quotes)} |")
+    print("\n| 冻结席位 | 冻结限价 | 截点前发行人财报核对 |\n| --- | ---: | --- |")
+    for symbol, _, _, old in CASES[args.signal_date]:
+        print(f"| {symbol} | {old or '无诊断价'} | {selection.quotes[symbol]} |")
     print("\n| 开盘前行情版本核对 | 证券日 |\n| --- | ---: |")
     for reason, count in reasons.most_common():
         print(f"| {reason} | {count} |")
     if blocked:
+        print("\n| 研究委托 | 成交 | 持仓 | 初始现金 |\n| ---: | ---: | --- | ---: |")
+        print(f"| 0 | 0 | 空仓 | {INITIAL_CASH:,.2f} |")
         return
 
     paths = list(replay(tape, plans, refusals=REFUSALS, second_buy=evaluate_second_buy))

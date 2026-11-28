@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import duckdb
 import pytest
 
+from scripts.research import challenge_stock_causal_second_buy as causal
 from scripts.research.challenge_conditional_fill_paths import (
     Account,
     Holding,
@@ -19,6 +20,8 @@ from scripts.research.challenge_conditional_fill_paths import (
 )
 from scripts.research.challenge_conditional_portfolio_drawdown import Position, price_step
 from scripts.research.challenge_stock_causal_second_buy import (
+    InitialSelection,
+    PriorVersion,
     _ready_to_replay,
     evaluate_second_buy,
     prior_versions,
@@ -32,6 +35,7 @@ def test_prior_version_gate_requires_next_session_clock_and_selected_raw_match()
     tape = Tape(date(2026, 9, 24), (decision,), {})
     cutoff = datetime.fromisoformat("2026-09-28T09:15:00+08:00")
     earlier = cutoff - timedelta(microseconds=1)
+    selection = InitialSelection(cutoff, 4, "通过", dict.fromkeys("ABCD", "通过"))
     with duckdb.connect(":memory:") as db:
         db.execute("""
             CREATE SCHEMA market;
@@ -62,8 +66,8 @@ def test_prior_version_gate_requires_next_session_clock_and_selected_raw_match()
             row = result[FIRST, tape.review]
             assert row.cutoff == cutoff
             assert row.reason == expected
-            assert _ready_to_replay(1, result) == (expected == "通过")
-            assert not _ready_to_replay(0, result)
+            assert _ready_to_replay(1, result, selection) == (expected == "通过")
+            assert not _ready_to_replay(0, result, selection)
 
         check(None, "通过")
         check(("UPDATE market.daily_bar SET updated_at=?", [cutoff]), "市场版本不在截点前")
@@ -73,6 +77,72 @@ def test_prior_version_gate_requires_next_session_clock_and_selected_raw_match()
         check(("UPDATE raw.daily_bar SET close=3.1",), "原始行缺失或价量不一致")
         check(("UPDATE raw.daily_bar SET close=3, volume=101",), "原始行缺失或价量不一致")
         check(("DELETE FROM market.daily_bar",), "缺市场行或版本时刻")
+
+
+def test_strict_gate_rechecks_rank_and_filing_cutoff_even_with_complete_execution(monkeypatch):
+    signal, execution = date(2026, 9, 23), date(2026, 9, 24)
+    cutoff = datetime.fromisoformat("2026-09-24T09:15:00+08:00")
+    earlier = cutoff - timedelta(microseconds=1)
+    tape = Tape(signal, (execution,), {})
+    rows = causal.CASES[signal]
+    ranked = [
+        SimpleNamespace(symbol=symbol, technical_limit=D(technical), close=D(close))
+        for symbol, technical, close, _ in rows
+    ]
+    price_row = (None,) * 5 + (earlier, earlier) + (None,) * 4 + (earlier,)
+    complete = {"other": [price_row]}
+    blocked_at = {}
+    values = {symbol: (D(old), D("1")) if old else (None, D("-1"))
+              for symbol, _, _, old in rows}
+
+    def sessions(_, day, stamp):
+        assert (day, stamp) == (execution, earlier)
+        return (signal,)
+
+    def pool(_, days, stamp):
+        assert (days, stamp) == ((signal,), cutoff)
+        return ranked, complete, 0, 0
+
+    def filings(_, symbol, day, stamp):
+        assert (day, stamp) == (signal, cutoff)
+        return [symbol], blocked_at.get(symbol, earlier)
+
+    def reprice(symbol, close, technical, docs):
+        assert docs == [symbol]
+        limit, ttm = values[symbol]
+        return {"limit": limit, "ttm_common_profit": ttm}
+
+    monkeypatch.setattr(causal, "_sessions", sessions)
+    monkeypatch.setattr(causal, "_signal_pool", pool)
+    monkeypatch.setattr(causal, "_rank_signals", lambda signals: (signals, {}, {}))
+    monkeypatch.setattr(causal, "_filings", filings)
+    monkeypatch.setattr(causal, "issuer_reprice", reprice)
+    version = PriorVersion(cutoff, earlier, earlier, earlier, 1, True)
+    versions = {(symbol, signal): version for symbol, _, _, _ in rows}
+
+    def ready():
+        return _ready_to_replay(4, versions, causal.initial_selection(None, tape))
+
+    assert ready()
+    ranked.reverse()
+    assert not ready()
+    ranked.reverse()
+    complete["other"][0] = (*price_row[:6], cutoff, *price_row[7:])
+    assert not ready()
+    complete["other"][0] = price_row
+    first, last = rows[0][0], rows[-1][0]
+    blocked_at[first] = cutoff
+    assert not ready()
+    blocked_at.clear()
+    values[first] = (D("9.58"), D("1"))
+    assert not ready()
+    values[first] = (D(rows[0][3]), D("1"))
+    assert ready()
+    blocked_at[last] = None
+    assert not ready()
+    blocked_at.clear()
+    values[last] = (None, D("1"))
+    assert not ready()
 
 
 def _tape(*, second_close: str = "3.20") -> Tape:
