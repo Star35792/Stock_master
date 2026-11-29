@@ -24,7 +24,13 @@ from scripts.research.audit_stock_signal_lookback import (
     _price_history,
     _signal,
 )
-from scripts.research.challenge_conditional_fill_paths import INITIAL_CASH, VALID_OPENS
+from scripts.research.challenge_conditional_fill_paths import (
+    BUY_BUDGET,
+    INITIAL_CASH,
+    LOT,
+    VALID_OPENS,
+    one_lot_buy_reserve,
+)
 from scripts.research.challenge_stock_factor_increment import (
     EXECUTION_DAYS,
     HORIZONS,
@@ -235,13 +241,6 @@ def _group_report(keys: tuple[tuple[str, Decimal], ...], labels: dict) -> dict:
             "known": len(known),
             "mean_open_to_close": mean(known) if len(known) == PICKS else None,
         }
-    touch = {}
-    for horizon in TOUCH_HORIZONS:
-        values = [labels[key][horizon]["price_touched"] for key in keys]
-        touch[horizon] = {
-            "known": sum(value is not None for value in values),
-            "hit": sum(value is True for value in values),
-        }
     return {
         "selected": PICKS,
         "candidates": [
@@ -249,8 +248,19 @@ def _group_report(keys: tuple[tuple[str, Decimal], ...], labels: dict) -> dict:
             for symbol, limit in keys
         ],
         "price": price,
-        "touch": touch,
+        "touch": _touch_counts(keys, labels),
     }
+
+
+def _touch_counts(keys: tuple[tuple[str, Decimal], ...], labels: dict) -> dict:
+    touch = {}
+    for horizon in TOUCH_HORIZONS:
+        values = [labels[key][horizon]["price_touched"] for key in keys]
+        touch[horizon] = {
+            "known": sum(value is not None for value in values),
+            "hit": sum(value is True for value in values),
+        }
+    return touch
 
 
 def _touch_delta(
@@ -267,6 +277,39 @@ def _touch_delta(
         "lower": Decimal(hit_delta - long_only.count(None)) / PICKS,
         "upper": Decimal(hit_delta + short_only.count(None)) / PICKS,
     }
+
+
+def one_lot_budget_report(
+    keys: dict[int, tuple[tuple[str, Decimal], ...]], target: date, *, labels: dict | None = None,
+) -> dict:
+    long_keys, short_keys = set(keys[BASELINE]), set(keys[CHALLENGER])
+    reserves = {key: one_lot_buy_reserve(key[0], target, key[1]) for key in long_keys | short_keys}
+    affordable = {key for key, reserve in reserves.items() if reserve <= BUY_BUDGET}
+    seats = {
+        key: {"symbol": key[0], "technical_limit": key[1], "reserve": reserve,
+              "within_budget": key in affordable}
+        for key, reserve in reserves.items()
+    }
+    groups = {}
+    for n, group in keys.items():
+        groups[n] = {
+            "selected": len(group),
+            "within_budget": sum(key in affordable for key in group),
+            "candidates": [seats[key] for key in group],
+        }
+    result = {"budget": BUY_BUDGET, "lot": LOT, "fee_date": target, "groups": groups}
+    if labels is not None:
+        joint = {
+            key: {h: {"price_touched": key in affordable and labels[key][h]["price_touched"]}
+                  for h in TOUCH_HORIZONS}
+            for key in seats
+        }
+        for n, group in keys.items():
+            groups[n]["touch"] = _touch_counts(group, joint)
+        result["challenger_minus_baseline"] = {
+            h: _touch_delta(short_keys, long_keys, joint, h) for h in TOUCH_HORIZONS
+        }
+    return result
 
 
 def evaluate_frozen_groups(
@@ -306,6 +349,7 @@ def evaluate_frozen_groups(
         },
     }
     if require_postclose_lineage:
+        result["one_lot_budget"] = one_lot_budget_report(keys, forward[0], labels=labels)
         _add_touch_paths(groups, {
             (s, limit): _touch_path(
                 forward, prices.get(s, {}), actions.get(s, set()), limit, unverified.get(s, set()),

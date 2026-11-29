@@ -20,8 +20,7 @@ from scripts.research.challenge_conditional_fill_paths import (
     BUY_BUDGET,
     INITIAL_CASH,
     LOT,
-    Order,
-    _fee,
+    one_lot_buy_reserve,
 )
 
 SAMPLE_DATE = date(2026, 11, 27)
@@ -259,8 +258,7 @@ def short_window_report(db: duckdb.DuckDBPyConnection, *, as_of: datetime) -> st
                           f" {check} | {over} |")
 
         for target, limit in scenarios:
-            order = Order("buy", symbol, LOT, limit, 0)
-            reserve = LOT * limit + _fee(order, target, limit, LOT)
+            reserve = one_lot_buy_reserve(symbol, target, limit)
             for start in (time(9, 30), time(9, 35)):
                 for allow_equal in (False, True):
                     result = detect(

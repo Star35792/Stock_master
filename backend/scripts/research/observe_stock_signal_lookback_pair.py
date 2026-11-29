@@ -29,6 +29,7 @@ from scripts.research.challenge_stock_signal_lookback_pair import (
     _completed_batches,
     evaluate_frozen_groups,
     freeze_pair,
+    one_lot_budget_report,
 )
 from scripts.research.freeze_stock_condition_candidates import (
     BOARD,
@@ -296,6 +297,8 @@ def audit(db: duckdb.DuckDBPyConnection, as_of: datetime) -> dict:
                             db, keys, slot.reference, as_of, require_postclose_lineage=True,
                         ))
                         row["status"] = "reference_labels_checked"
+                if row["status"] != "reference_labels_checked":
+                    row["one_lot_budget"] = one_lot_budget_report(keys, slot.execution)
             elif as_of < _cutoff(slot.execution):
                 row["status"] = "awaiting_preopen_read"
             else:

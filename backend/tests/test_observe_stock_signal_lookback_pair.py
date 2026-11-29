@@ -124,6 +124,9 @@ def test_real_storage_can_extend_reference_calendar_without_changing_frozen_seat
         assert report["witnessed_slots"] == 1
         assert report["slots"][0]["status"] == "awaiting_reference_calendar"
         assert report["slots"][0]["witness"] == payload
+        preopen_budget = report["slots"][0]["one_lot_budget"]
+        assert preopen_budget["fee_date"] == execution
+        assert "touch" not in preopen_budget["groups"][20]
         assert db.execute("SELECT count(*) FROM raw.vendor_snapshot").fetchone() == (1,)
 
     with duckdb.connect(path) as db:
@@ -140,6 +143,9 @@ def test_real_storage_can_extend_reference_calendar_without_changing_frozen_seat
     row = report["slots"][0]
     assert row["status"] == "reference_labels_checked"
     assert row["label_evidence"]["policy"] == "selected_postclose_raw_v1"
+    assert (row["one_lot_budget"]["groups"][20]["candidates"]
+            == preopen_budget["groups"][20]["candidates"])
+    assert row["one_lot_budget"]["groups"][20]["touch"][1] == {"known": 0, "hit": 0}
     assert report["complete_price_pairs"] == {1: 0, 5: 0}
     assert [[s["symbol"], str(s["technical_limit"])] for s in row["groups"][20]["candidates"]] == (
         payload["candidates"]["20"]

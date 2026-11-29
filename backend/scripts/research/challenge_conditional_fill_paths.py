@@ -143,6 +143,11 @@ def _fee(order: Order, day: date, price: Decimal, shares: int) -> Decimal:
                       symbol=order.symbol, trade_date=day, security_type="stock").total_fee
 
 
+def one_lot_buy_reserve(symbol: str, target: date, limit: Decimal) -> Decimal:
+    order = Order("buy", symbol, LOT, limit, None)
+    return LOT * limit + _fee(order, target, limit, LOT)
+
+
 def _select_order(
     tape: Tape, plans: tuple[Plan, ...], state: Account, index: int, refusals: int | None,
 ) -> tuple[Order | None, int]:

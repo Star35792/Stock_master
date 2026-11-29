@@ -183,3 +183,44 @@ def test_first_touch_does_not_skip_unknown_days_or_erase_a_verified_touch():
     assert missing_next["first_touch"] == hit
     assert missing_next["next_open"]["missing_reason"] == "missing_price"
     assert missing_next["fifth_close"]["missing_reason"] == "missing_price"
+
+
+def test_one_lot_budget_preserves_seats_and_resolves_only_over_budget_unknowns():
+    shared_unknown = ("600001.SH", D("9.50"))
+    same_symbol = "000002.SZ"
+    expensive = (same_symbol, D("49.95"))
+    affordable = (same_symbol, D("49.94"))
+    exclusive_unknown = ("600003.SH", D("20.00"))
+    no_hit = ("600004.SH", D("20.00"))
+    unknown_expensive = ("600005.SH", D("50.00"))
+    known_hit = ("600006.SH", D("20.00"))
+    keys = {
+        20: (shared_unknown, expensive, no_hit, unknown_expensive),
+        10: (shared_unknown, affordable, exclusive_unknown, known_hit),
+    }
+    states = dict.fromkeys((shared_unknown, exclusive_unknown, unknown_expensive))
+    states.update({expensive: True, affordable: True, known_hit: True, no_hit: False})
+    labels = {
+        key: {h: {"price_touched": touched} for h in pair.TOUCH_HORIZONS}
+        for key, touched in states.items()
+    }
+
+    preopen = pair.one_lot_budget_report(keys, EXECUTION)
+    evaluated = pair.one_lot_budget_report(keys, EXECUTION, labels=labels)
+
+    assert preopen["groups"][20]["candidates"][1] == {
+        "symbol": same_symbol, "technical_limit": D("49.95"), "reserve": D("5000.293207"),
+        "within_budget": False,
+    }
+    assert preopen["groups"][10]["candidates"][1]["reserve"] == D("4999.293148")
+    assert preopen["groups"][20]["within_budget"] == 2
+    assert preopen["groups"][10]["within_budget"] == 4
+    for n in keys:
+        assert evaluated["groups"][n]["candidates"] == preopen["groups"][n]["candidates"]
+        assert "touch" not in preopen["groups"][n]
+    for horizon in pair.TOUCH_HORIZONS:
+        assert evaluated["groups"][20]["touch"][horizon] == {"known": 3, "hit": 0}
+        assert evaluated["groups"][10]["touch"][horizon] == {"known": 2, "hit": 2}
+        assert evaluated["challenger_minus_baseline"][horizon] == {
+            "lower": D("0.5"), "upper": D("0.75"),
+        }
