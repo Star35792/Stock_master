@@ -1,11 +1,15 @@
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal as D
 
 import duckdb
 import pytest
 from sqlalchemy import create_engine, text
 
 from app.models.raw import ImportBatch, RawVendorSnapshot
-from scripts.research import observe_stock_signal_lookback_pair as forward
+from scripts.research import (
+    challenge_stock_single_slot_entry as slot_entry,
+    observe_stock_signal_lookback_pair as forward,
+)
 
 
 @pytest.fixture
@@ -189,3 +193,69 @@ def test_schedule_preserves_first_date_and_rejects_conflicting_calendar(seeded):
     with forward._open_read(path) as db:
         with pytest.raises(ValueError, match="calendar conflicts"):
             forward.audit(db, as_of)
+
+
+def test_tenure_reads_only_verified_frozen_budget_seats_after_third_close(monkeypatch):
+    sessions = tuple(date(2026, 12, day) for day in (29, 30, 31))
+    first, second, third = sessions
+    slots = (forward.Slot(1, (), sessions), *(forward.Slot(n, (), ()) for n in (2, 3, 4)))
+    keys = {
+        20: tuple((f"60000{n}.SH", D("50.00") if n == 1 else D(9)) for n in range(1, 5)),
+        10: tuple((f"00000{n}.SZ", D(9)) for n in range(1, 5)),
+    }
+    budget_symbols = {s for group in keys.values() for s, limit in group if limit == D(9)}
+    receipt = {"candidates": {str(n): [[s, str(limit)] for s, limit in group]
+                              for n, group in keys.items()}}
+    witness = {1: (11, "fixture", receipt, keys)}
+    reads = []
+
+    def label_inputs(db, symbols, days, observed_at, *, require_postclose_lineage):
+        assert set(symbols) == budget_symbols and days == sessions and require_postclose_lineage
+        reads.append(observed_at)
+        prices = {s: dict.fromkeys(days, (D(10), D("9.5"), D(10))) for s in symbols}
+        prices["600002.SH"][second] = (D(10), D("8.5"), D(10))
+        prices["000002.SZ"][second] = (D(10), D(9), D(10))
+        del prices["000002.SZ"][third]
+        prices["000003.SZ"][third] = (D(10), D("8.5"), D(10))
+        return prices, {}, {"000002.SZ": {third}}
+
+    monkeypatch.setattr(forward, "_slots", lambda db: slots)
+    monkeypatch.setattr(forward, "_witnesses", lambda db, slots, observed_at: witness)
+    monkeypatch.setattr(slot_entry, "_label_inputs", label_inputs)
+    cutoff = datetime.combine(third, time(15, 30), forward.SHANGHAI)
+    early = forward.audit(None, cutoff)
+    assert early["slots"][0]["single_slot_tenure"]["status"] == "awaiting_reference_close"
+    assert not reads
+
+    later = cutoff + timedelta(microseconds=1)
+    result = forward.audit(None, later)
+    assert reads == [later]
+    row = result["slots"][0]
+    assert row["witness"] == receipt and row["status"] == "awaiting_reference_calendar"
+    assert result["complete_price_pairs"] == {1: 0, 5: 0}
+    comparison = row["single_slot_tenure"]
+    assert comparison["reference_sessions"] == (first, second, third)
+    assert comparison["status"] == "reference_labels_checked"
+    long_group = comparison["groups"][20][slot_entry.BUDGET_WITHIN_TOP_FOUR]
+    assert long_group["candidates"][0]["original_rank"] == 2
+    short_paths = comparison["groups"][10][slot_entry.BUDGET_WITHIN_TOP_FOUR]["active_sessions"]
+    assert short_paths[1]["inclusive"]["path"][-1]["trade_date"] == second
+    assert short_paths[1]["strict"]["path"][-1]["trade_date"] == third
+    assert short_paths[2]["strict"]["path"][-1]["missing_reason"] == "unverified_postclose_price"
+    summary = result["single_slot_tenure"]
+    assert summary["checked_slots"] == 1 and summary["planned_slots"] == 4
+    assert summary["strict_paired_results"][20][1] == {
+        "additional_touch": 0, "lost_touch": 1, "same_touch_status": 0, "unresolved": 3,
+    }
+    assert summary["strict_paired_results"][10][1] == {
+        "additional_touch": 1, "lost_touch": 0, "same_touch_status": 0, "unresolved": 3,
+    }
+    assert summary["strict_paired_results"][10][2]["unresolved"] == 4
+    assert result["orders"] == result["fills"] == result["holdings"] == []
+
+    witness.clear()
+    unwitnessed = forward.audit(None, later)
+    assert reads == [later]
+    assert unwitnessed["slots"][0]["status"] == "missing_preopen_read"
+    assert unwitnessed["single_slot_tenure"]["checked_slots"] == 0
+    assert unwitnessed["single_slot_tenure"]["strict_paired_results"][20][1]["unresolved"] == 4

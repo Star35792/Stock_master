@@ -1,7 +1,11 @@
 ---
 doc_type: plan
-status: current
+status: partially_superseded
 as_of: 2026-11-28
+superseded_by:
+  - research/20261129-1136-stock-forward-single-slot-tenure.md
+note: >-
+  盘前冻结、四个目标和第五日主价格指标继续沿用。第三日单委托补充标签使用新计划。
 ---
 
 # 10 日和 20 日同池策略前瞻验证

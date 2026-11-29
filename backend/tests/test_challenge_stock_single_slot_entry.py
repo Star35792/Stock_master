@@ -4,17 +4,13 @@ from decimal import Decimal as D
 import pytest
 
 from scripts.research.challenge_stock_single_slot_entry import trace_slot
-from scripts.research.freeze_stock_condition_candidates import Signals
 
 START = date(2026, 9, 28)
 SESSIONS = tuple(START + timedelta(days=i) for i in range(3))
 
 
 def _seats(*symbols):
-    return tuple(
-        (rank, Signals(symbol, D(10), D(0), D(0), D(60_000_000), D(10), D(9)))
-        for rank, symbol in enumerate(symbols, 3)
-    )
+    return tuple((rank, symbol, D(9)) for rank, symbol in enumerate(symbols, 3))
 
 
 def _bar(low: str) -> tuple[D, D, D]:

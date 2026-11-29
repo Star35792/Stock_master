@@ -5,12 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import duckdb
 
 from app.config.settings import settings
-from scripts.research.challenge_conditional_fill_paths import INITIAL_CASH, VALID_OPENS
+from scripts.research.challenge_conditional_fill_paths import INITIAL_CASH
 from scripts.research.challenge_stock_factor_increment import (
     EXECUTION_DAYS,
     _future_sessions,
@@ -21,9 +22,11 @@ from scripts.research.challenge_stock_signal_lookback_pair import (
     _missing_price_reason,
     freeze_pair,
 )
-from scripts.research.freeze_stock_condition_candidates import SHANGHAI, Signals
+from scripts.research.freeze_stock_condition_candidates import SHANGHAI
 
-type RankedSeats = tuple[tuple[int, Signals], ...]
+SLOT_TENURES = (1, 2, 3)
+BUDGET_WITHIN_TOP_FOUR = "budget_within_top_four"
+type RankedSeats = tuple[tuple[int, str, Decimal], ...]
 
 
 def trace_slot(
@@ -45,8 +48,7 @@ def trace_slot(
         if seat_index >= len(seats):
             continue
 
-        rank, signal = seats[seat_index]
-        symbol, limit = signal.symbol, signal.technical_limit
+        rank, symbol, limit = seats[seat_index]
         step.update(seat=seat_index + 1, original_rank=rank, symbol=symbol, technical_limit=limit)
         daily = prices.get(symbol, {})
         if actions.get(symbol, set()).intersection(sessions[:index + 1]):
@@ -65,43 +67,32 @@ def trace_slot(
     return {"status": "no_touch", "path": path}
 
 
-def compare_window(db: duckdb.DuckDBPyConnection, target: date, observed_at: datetime) -> dict:
-    cutoff = datetime.combine(target, time(9, 15), SHANGHAI) - timedelta(microseconds=1)
-    sessions = _future_sessions(db, target)[:VALID_OPENS]
-    if observed_at.utcoffset() is None or observed_at <= datetime.combine(
-        sessions[-1], time(15, 30), SHANGHAI,
-    ):
-        raise ValueError("comparison requires an aware observation after the reference sessions")
+def slot_labels_ready(sessions: tuple[date, ...], observed_at: datetime) -> bool:
+    return (len(sessions) == SLOT_TENURES[-1] and observed_at.utcoffset() is not None
+            and observed_at > datetime.combine(sessions[-1], time(15, 30), SHANGHAI))
 
-    frozen = freeze_pair(db, target, cutoff, include_affordable_seats=True)
-    report = {
-        "target": target, "input_cutoff": cutoff, "reference_sessions": sessions,
-        "shared_pool": frozen.shared_pool, "shared_price_sha256": frozen.shared_price_sha256,
-        "status": "insufficient_shared_pool", "groups": {},
-    }
-    if not frozen.affordable_candidates:
-        return report
 
-    groups = {
-        lookback: {
-            "budget_within_top_four": _affordable_seats(list(candidates), target),
-            "first_four_affordable": frozen.affordable_candidates[lookback],
-        }
-        for lookback, candidates in frozen.candidates.items()
-    }
-    symbols = tuple(sorted({s.symbol for group in groups.values() for seats in group.values()
-                            for _, s in seats}))
+def evaluate_slot_paths(
+    db: duckdb.DuckDBPyConnection,
+    groups: dict[int, dict[str, RankedSeats]],
+    sessions: tuple[date, ...],
+    observed_at: datetime,
+) -> dict:
+    if not slot_labels_ready(sessions, observed_at):
+        raise ValueError("comparison requires an aware observation after three reference sessions")
+    symbols = tuple(sorted({symbol for group in groups.values() for seats in group.values()
+                            for _, symbol, _ in seats}))
     prices, actions, unverified = _label_inputs(
         db, symbols, sessions, observed_at, require_postclose_lineage=True,
     )
+    group_reports = {}
     for lookback, group in groups.items():
-        report["groups"][lookback] = {}
+        group_reports[lookback] = {}
         for policy, seats in group.items():
-            report["groups"][lookback][policy] = {
+            group_reports[lookback][policy] = {
                 "candidates": [
-                    {"original_rank": rank, "symbol": signal.symbol,
-                     "technical_limit": signal.technical_limit}
-                    for rank, signal in seats
+                    {"original_rank": rank, "symbol": symbol, "technical_limit": limit}
+                    for rank, symbol, limit in seats
                 ],
                 "active_sessions": {
                     tenure: {
@@ -109,15 +100,47 @@ def compare_window(db: duckdb.DuckDBPyConnection, target: date, observed_at: dat
                                          active_sessions=tenure, allow_equal=allow_equal)
                         for mode, allow_equal in (("strict", False), ("inclusive", True))
                     }
-                    for tenure in range(1, VALID_OPENS + 1)
+                    for tenure in SLOT_TENURES
                 },
             }
-    report.update(status="historical_diagnostic", label_evidence={
-        "policy": "selected_postclose_raw_v1",
-        "checked_stock_days": len(symbols) * len(sessions),
-        "verified_stock_days": sum(len(days) for days in prices.values()),
-        "unverified_stock_days": sum(len(days) for days in unverified.values()),
-    })
+    return {
+        "groups": group_reports,
+        "label_evidence": {
+            "policy": "selected_postclose_raw_v1",
+            "checked_stock_days": len(symbols) * len(sessions),
+            "verified_stock_days": sum(len(days) for days in prices.values()),
+            "unverified_stock_days": sum(len(days) for days in unverified.values()),
+        },
+    }
+
+
+def compare_window(db: duckdb.DuckDBPyConnection, target: date, observed_at: datetime) -> dict:
+    cutoff = datetime.combine(target, time(9, 15), SHANGHAI) - timedelta(microseconds=1)
+    sessions = _future_sessions(db, target)[:SLOT_TENURES[-1]]
+    if not slot_labels_ready(sessions, observed_at):
+        raise ValueError("comparison requires an aware observation after the reference sessions")
+    frozen = freeze_pair(db, target, cutoff, include_affordable_seats=True)
+    report = {
+        "target": target, "input_cutoff": cutoff, "reference_sessions": sessions,
+        "shared_pool": frozen.shared_pool, "shared_price_sha256": frozen.shared_price_sha256,
+        "status": "insufficient_shared_pool", "groups": {},
+    }
+    if frozen.affordable_candidates:
+        groups = {
+            lookback: {
+                policy: tuple(
+                    (rank, signal.symbol, signal.technical_limit) for rank, signal in seats
+                )
+                for policy, seats in (
+                    (BUDGET_WITHIN_TOP_FOUR, _affordable_seats(list(candidates), target)),
+                    ("first_four_affordable", frozen.affordable_candidates[lookback]),
+                )
+            }
+            for lookback, candidates in frozen.candidates.items()
+        }
+        report.update(status="historical_diagnostic", **evaluate_slot_paths(
+            db, groups, sessions, observed_at,
+        ))
     return report
 
 

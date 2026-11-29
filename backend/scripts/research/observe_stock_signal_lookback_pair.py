@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
@@ -30,6 +31,12 @@ from scripts.research.challenge_stock_signal_lookback_pair import (
     evaluate_frozen_groups,
     freeze_pair,
     one_lot_budget_report,
+)
+from scripts.research.challenge_stock_single_slot_entry import (
+    BUDGET_WITHIN_TOP_FOUR,
+    SLOT_TENURES,
+    evaluate_slot_paths,
+    slot_labels_ready,
 )
 from scripts.research.freeze_stock_condition_candidates import (
     BOARD,
@@ -276,6 +283,55 @@ def _store(path: Path, payload: dict) -> None:
             engine.dispose()
 
 
+def _slot_tenure_report(
+    db: duckdb.DuckDBPyConnection, slot: Slot, as_of: datetime, budget: dict,
+) -> dict:
+    sessions = slot.reference[:SLOT_TENURES[-1]]
+    report = {"reference_sessions": sessions, "status": "awaiting_reference_calendar"}
+    if len(sessions) < SLOT_TENURES[-1]:
+        return report
+    if not slot_labels_ready(sessions, as_of):
+        report["status"] = "awaiting_reference_close"
+        return report
+
+    groups = {
+        n: {BUDGET_WITHIN_TOP_FOUR: tuple(
+            (rank, seat["symbol"], seat["technical_limit"])
+            for rank, seat in enumerate(group["candidates"], start=1) if seat["within_budget"]
+        )}
+        for n, group in budget["groups"].items()
+    }
+    report.update(status="reference_labels_checked", **evaluate_slot_paths(
+        db, groups, sessions, as_of,
+    ))
+    return report
+
+
+def _slot_tenure_summary(reports: list[dict]) -> dict:
+    ready = [row["single_slot_tenure"]["groups"] for row in reports
+             if row.get("single_slot_tenure", {}).get("status") == "reference_labels_checked"]
+    baseline = SLOT_TENURES[-1]
+    paired = {}
+    for lookback in (BASELINE, CHALLENGER):
+        paths = [groups[lookback][BUDGET_WITHIN_TOP_FOUR]["active_sessions"] for groups in ready]
+        paired[lookback] = {}
+        for tenure in SLOT_TENURES[:-1]:
+            counts = Counter()
+            for group in paths:
+                challenger = group[tenure]["strict"]["status"]
+                control = group[baseline]["strict"]["status"]
+                if "unknown" not in (challenger, control):
+                    counts[int(challenger == "price_touch") - int(control == "price_touch")] += 1
+            paired[lookback][tenure] = {
+                "additional_touch": counts[1], "lost_touch": counts[-1],
+                "same_touch_status": counts[0], "unresolved": SLOT_COUNT - counts.total(),
+            }
+    return {
+        "planned_slots": SLOT_COUNT, "checked_slots": len(ready),
+        "baseline_sessions": baseline, "strict_paired_results": paired,
+    }
+
+
 def audit(db: duckdb.DuckDBPyConnection, as_of: datetime) -> dict:
     if as_of.utcoffset() is None:
         raise ValueError("an aware observation time is required")
@@ -299,6 +355,9 @@ def audit(db: duckdb.DuckDBPyConnection, as_of: datetime) -> dict:
                         row["status"] = "reference_labels_checked"
                 if row["status"] != "reference_labels_checked":
                     row["one_lot_budget"] = one_lot_budget_report(keys, slot.execution)
+                row["single_slot_tenure"] = _slot_tenure_report(
+                    db, slot, as_of, row["one_lot_budget"],
+                )
             elif as_of < _cutoff(slot.execution):
                 row["status"] = "awaiting_preopen_read"
             else:
@@ -311,6 +370,7 @@ def audit(db: duckdb.DuckDBPyConnection, as_of: datetime) -> dict:
                    for row in reports)
             for h in HORIZONS
         },
+        "single_slot_tenure": _slot_tenure_summary(reports),
         "execution_eligible": False, "cash": INITIAL_CASH, "approved_shares": 0,
         "orders": [], "fills": [], "holdings": [], "slots": reports,
     }
