@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from hashlib import sha256
+from itertools import islice
 from pathlib import Path
 from statistics import mean
 
@@ -40,6 +41,7 @@ from scripts.research.challenge_stock_factor_increment import (
     _measure,
 )
 from scripts.research.freeze_stock_condition_candidates import (
+    CENT,
     LOOKBACK,
     PICKS,
     SHANGHAI,
@@ -68,6 +70,7 @@ class WindowPair:
     shared_price_sha256: str
     candidates: dict[int, tuple[Signals, ...]]
     batch_evidence: BatchEvidence | None = None
+    affordable_candidates: dict[int, tuple[tuple[int, Signals], ...]] | None = None
 
 
 def _completed_batches(
@@ -100,9 +103,19 @@ def _candidate_raw_digest(rows: list[tuple]) -> str:
     return sha256(encoded).hexdigest()
 
 
+def _affordable_seats(ranked: list[Signals], execution: date) -> tuple[tuple[int, Signals], ...]:
+    eligible = (
+        (rank, signal)
+        for rank, signal in enumerate(ranked, start=1)
+        if signal.technical_limit >= CENT
+        and one_lot_buy_reserve(signal.symbol, execution, signal.technical_limit) <= BUY_BUDGET
+    )
+    return tuple(islice(eligible, PICKS))
+
+
 def freeze_pair(
     db: duckdb.DuckDBPyConnection, execution: date, cutoff: datetime,
-    *, require_completed_batches: bool = False,
+    *, require_completed_batches: bool = False, include_affordable_seats: bool = False,
 ) -> WindowPair:
     sessions = _sessions(db, execution, cutoff)
     complete = _complete_histories(_price_history(db, sessions, cutoff), sessions)
@@ -123,10 +136,13 @@ def freeze_pair(
         short_signals.append(challenger)
 
     candidates = {}
+    affordable = {} if include_affordable_seats else None
     if len(shared_histories) >= PICKS:
         for lookback, signals in ((BASELINE, long_signals), (CHALLENGER, short_signals)):
             ranked, _, _ = _rank_signals(signals)
             candidates[lookback] = tuple(ranked[:PICKS])
+            if affordable is not None:
+                affordable[lookback] = _affordable_seats(ranked, execution)
     evidence = None
     if batches is not None:
         used = sorted({batches[row[4]] for rows in shared_histories.values() for row in rows})
@@ -149,6 +165,7 @@ def freeze_pair(
         )
     return WindowPair(
         sessions, len(shared_histories), _history_digest(shared_histories), candidates, evidence,
+        affordable,
     )
 
 
@@ -367,13 +384,13 @@ def evaluate_frozen_groups(
 
 def compare_window(
     db: duckdb.DuckDBPyConnection, execution: date, observed_at: datetime,
-    *, require_postclose_lineage: bool = False,
+    *, require_postclose_lineage: bool = False, include_affordable_seats: bool = False,
 ) -> dict:
     deadline = datetime.combine(execution, time(9, 15), SHANGHAI)
     if observed_at.utcoffset() is None or observed_at < deadline:
         raise ValueError("historical comparison requires an aware observation after the cutoff")
     cutoff = deadline - timedelta(microseconds=1)
-    frozen = freeze_pair(db, execution, cutoff)
+    frozen = freeze_pair(db, execution, cutoff, include_affordable_seats=include_affordable_seats)
     forward = _future_sessions(db, execution)
     report = {
         "signal_date": frozen.sessions[-1], "execution_date": execution,
@@ -385,18 +402,42 @@ def compare_window(
         keys = {n: tuple((s.symbol, s.technical_limit) for s in candidates)
                 for n, candidates in frozen.candidates.items()}
         report.update(evaluate_frozen_groups(
-            db, keys, forward, observed_at, require_postclose_lineage=require_postclose_lineage,
+            db, keys, forward, observed_at,
+            require_postclose_lineage=require_postclose_lineage or include_affordable_seats,
         ))
         report["status"] = "historical_diagnostic"
+    if frozen.affordable_candidates:
+        ranked = frozen.affordable_candidates
+        comparison = {
+            "status": "insufficient_affordable_seats",
+            "planned_seats_per_group": PICKS,
+            "ranked_seats": {
+                lookback: [
+                    {"original_rank": rank, "symbol": signal.symbol,
+                     "technical_limit": signal.technical_limit}
+                    for rank, signal in seats
+                ]
+                for lookback, seats in ranked.items()
+            },
+        }
+        if all(len(seats) == PICKS for seats in ranked.values()):
+            keys = {n: tuple((s.symbol, s.technical_limit) for _, s in seats)
+                    for n, seats in ranked.items()}
+            comparison.update(evaluate_frozen_groups(
+                db, keys, forward, observed_at, require_postclose_lineage=True,
+            ))
+            comparison["status"] = "historical_diagnostic"
+        report["affordable_selection"] = comparison
     return report
 
 
 def audit(
     db: duckdb.DuckDBPyConnection, observed_at: datetime,
-    *, require_postclose_lineage: bool = False,
+    *, require_postclose_lineage: bool = False, include_affordable_seats: bool = False,
 ) -> dict:
     reports = [
-        compare_window(db, day, observed_at, require_postclose_lineage=require_postclose_lineage)
+        compare_window(db, day, observed_at, require_postclose_lineage=require_postclose_lineage,
+                       include_affordable_seats=include_affordable_seats)
         for day in EXECUTION_DAYS
     ]
     left, right = (set(report["reference_sessions"]) for report in reports)
@@ -421,12 +462,15 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--database", type=Path, default=settings.metadata_db_path)
     parser.add_argument("--touch-paths", action="store_true",
                         help="add first-touch diagnostics with selected post-close raw evidence")
+    parser.add_argument("--affordable-seats", action="store_true",
+                        help="compare the first four affordable ranks with the original top four")
     args = parser.parse_args(argv)
     options = {"threads": 2, "memory_limit": "1200MB", "temp_directory": ""}
     with duckdb.connect(args.database, read_only=True, config=options) as db:
         db.execute("SET TimeZone='UTC'")
         db.execute("BEGIN TRANSACTION")
-        report = audit(db, datetime.now(SHANGHAI), require_postclose_lineage=args.touch_paths)
+        report = audit(db, datetime.now(SHANGHAI), require_postclose_lineage=args.touch_paths,
+                       include_affordable_seats=args.affordable_seats)
     print(json.dumps(report, indent=2, default=str, ensure_ascii=False))
 
 

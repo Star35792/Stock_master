@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal as D
 
@@ -21,7 +22,7 @@ def test_pair_preserves_seats_and_bounds_unknown_exclusive_touch(monkeypatch) ->
         (EXECUTION - timedelta(days=1),), 8, "fixture",
         {20: _signals("S", "A", "B", "C"), 10: _signals("S", "D", "E", "F")},
     )
-    monkeypatch.setattr(pair, "freeze_pair", lambda *args: frozen)
+    monkeypatch.setattr(pair, "freeze_pair", lambda *args, **kwargs: frozen)
     monkeypatch.setattr(pair, "_future_sessions", lambda *args: FORWARD)
 
     def label_prices(db, symbols, forward, observed_at):
@@ -51,7 +52,7 @@ def test_pair_preserves_seats_and_bounds_unknown_exclusive_touch(monkeypatch) ->
 
 def test_incomplete_pool_keeps_target_without_reading_any_outcomes(monkeypatch) -> None:
     frozen = pair.WindowPair((EXECUTION - timedelta(days=1),), 3, "fixture", {})
-    monkeypatch.setattr(pair, "freeze_pair", lambda *args: frozen)
+    monkeypatch.setattr(pair, "freeze_pair", lambda *args, **kwargs: frozen)
     monkeypatch.setattr(pair, "_future_sessions", lambda *args: FORWARD)
 
     def unexpected_outcomes(*args):
@@ -70,7 +71,7 @@ def test_complete_pair_reports_zero_price_difference_as_defined(monkeypatch) -> 
         (EXECUTION - timedelta(days=1),), 4, "fixture",
         {20: candidates, 10: tuple(reversed(candidates))},
     )
-    monkeypatch.setattr(pair, "freeze_pair", lambda *args: frozen)
+    monkeypatch.setattr(pair, "freeze_pair", lambda *args, **kwargs: frozen)
     monkeypatch.setattr(pair, "_future_sessions", lambda *args: FORWARD)
     prices = {s: {day: (D(10), D(9), D(11)) for day in FORWARD} for s in ("A", "B", "C", "D")}
     monkeypatch.setattr(pair, "_label_prices", lambda *args: (prices, {}))
@@ -224,3 +225,57 @@ def test_one_lot_budget_preserves_seats_and_resolves_only_over_budget_unknowns()
         assert evaluated["challenger_minus_baseline"][horizon] == {
             "lower": D("0.5"), "upper": D("0.75"),
         }
+
+
+def test_affordable_selection_keeps_full_pool_ranks_and_exact_fee_boundary():
+    prices = ("0.00", "49.95", "49.94", "8.50", "50.00", "9.00", "9.25", "9.50")
+    ranked = [replace(signal, technical_limit=D(price))
+              for signal, price in zip(_signals(*"ABCDEFGH"), prices, strict=True)]
+    result = pair._affordable_seats(ranked, EXECUTION)
+    assert [(rank, s.symbol, s.technical_limit) for rank, s in result] == [
+        (3, "C", D("49.94")), (4, "D", D("8.50")), (6, "F", D("9.00")), (7, "G", D("9.25")),
+    ]
+
+
+@pytest.mark.parametrize("enough_seats", (True, False))
+def test_historical_affordable_comparison_retains_seats(monkeypatch, enough_seats):
+    long = _signals("A", "B", "C", "D")
+    short = _signals("B", "E", "F", "G")
+    replacement = _signals("B", "F", "G", "H") if enough_seats else _signals("B", "F", "G")
+    replacement_ranks = (1, 3, 4, 5)[:len(replacement)]
+    frozen = pair.WindowPair(
+        (EXECUTION - timedelta(days=1),), 8, "fixture", {20: long, 10: short},
+        affordable_candidates={20: tuple(enumerate(long, 1)),
+                               10: tuple(zip(replacement_ranks, replacement, strict=True))},
+    )
+
+    def freeze(db, execution, cutoff, *, include_affordable_seats):
+        assert include_affordable_seats
+        assert execution == EXECUTION and cutoff < OBSERVED
+        return frozen
+
+    read_symbols = []
+
+    def label_inputs(db, symbols, forward, observed_at, *, require_postclose_lineage):
+        assert require_postclose_lineage
+        read_symbols.append(set(symbols))
+        return {s: dict.fromkeys(forward, (D(10), D(9), D(11))) for s in symbols}, {}, {}
+
+    monkeypatch.setattr(pair, "freeze_pair", freeze)
+    monkeypatch.setattr(pair, "_future_sessions", lambda *args: FORWARD)
+    monkeypatch.setattr(pair, "_label_inputs", label_inputs)
+    report = pair.compare_window(None, EXECUTION, OBSERVED, include_affordable_seats=True)
+
+    assert [s["symbol"] for s in report["groups"][10]["candidates"]] == list("BEFG")
+    alt = report["affordable_selection"]
+    assert alt["planned_seats_per_group"] == 4
+    assert read_symbols[0] == set("ABCDEFG")
+    if enough_seats:
+        assert alt["status"] == "historical_diagnostic"
+        assert [s["original_rank"] for s in alt["ranked_seats"][10]] == [1, 3, 4, 5]
+        assert alt["groups"][10]["touch"][3] == {"known": 4, "hit": 4}
+        assert read_symbols[1:] == [set("ABCDFGH")]
+    else:
+        assert alt["status"] == "insufficient_affordable_seats"
+        assert len(alt["ranked_seats"][10]) == 3
+        assert "groups" not in alt and len(read_symbols) == 1
