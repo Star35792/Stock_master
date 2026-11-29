@@ -402,6 +402,8 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 
 [技术价的首触与随后价格](../research/20261128-2342-stock-signal-first-touch-paths.md)显示 9 月 28 日短窗多出的两次触及都发生在开盘高于限价的交易日，随后开盘分别低于技术限价 3.69% 和 0.77%。前瞻评价同时保留首触路径、随后的价格与缺证席位。
 
+[短窗分钟及一手预算](../research/20261128-2349-stock-short-window-minute-budget.md)复核两只新增触及证券。五分钟线均有活动窗内下穿但与日线聚合低点有差异，按原技术价和 5,000 元单笔预算仅一席能预留一手。
+
 [主板股票决策时点及独立交易证据](../data/20261125-1006-stock-decision-time-evidence.md)按次开竞价前检查 21 日量价血缘，找到 4 个新增广覆盖价量信号日。交易所公告证实历史风险警示标签错位，BaoStock 逐股历史字段和分钟样本已留 raw，并发现日线与分钟低点冲突。尚未发布或形成新样本外收益证据。
 
 状态：单次回测研究合同闭环已完成；批量运行、跨运行比较、基准比较、样本外验证区间合同和交易日滚动窗口规划与执行 API 已交付。样本外运行只执行测试区间；滚动窗口通过 `POST /api/v1/strategy-research/rolling-backtests` 可执行，每个窗口生成独立 `backtest_run` 并绑定到 `strategy.training_artifact` 的不可变训练产物（含训练期因子快照与 SHA-256）。滚动执行仍由调用方指定公共策略参数；平台内训练选参首切片已交付（2026-10-24）：`selection_policy=training_ic_v1` 可选启用，逐训练窗按预注册 RankIC 门槛（|mean RankIC1|≥0.02、|IR|≥0.30、方向正率≥0.55、观测≥10）从候选池自动选因子与方向（相对先验只维持或拒绝，<60 开市日的窗不允许翻转），选择证据写入 artifact 快照 v2，window_id 追加 `|sel-<policy>-<config_hash8>` 后缀隔离不同配置，测试窗纯样本外执行；默认不启用时行为与历史逐字节一致。政策定义与四角色评审裁决见 `aiDoc/plans/20261024-1522-training-window-selection-plan.md`。

@@ -150,6 +150,23 @@ def test_historical_diagnostic_displays_minute_conflict_and_activation_boundary(
         assert "09:35 至 14:57 | 45，首个标签 09:45 | 09:35、09:40、15:00" in data_rows[1]
 
 
+def test_short_window_keeps_source_conflicts_and_the_original_budget(monkeypatch):
+    monkeypatch.setattr(audit, "SHORT_WINDOW_SAMPLES", (
+        (SYMBOL, SAMPLE_DATE, SAMPLE_ID, ((SAMPLE_DATE, D("6.75")), (SAMPLE_DATE, D(51)))),
+    ))
+    with duckdb.connect(":memory:") as db:
+        _seed(db)
+        db.execute("ALTER TABLE market.daily_bar ADD amount DECIMAL(24,4) DEFAULT 64800")
+        db.execute("UPDATE market.daily_bar SET high=6.86, low=6.71, amount=64801")
+        table = audit.short_window_report(db, as_of=_at(16, 2))
+    assert "高 6.860/6.85；低 6.710/6.72；成交额 64801.0000/64800" in table
+    assert "6.75 | 09:30 至 14:57 | < | 46 | 09:40（6.72） | 09:35、15:00" in table
+    assert "6.75 | 09:35 至 14:57 | ≤ | 45 | 09:45（6.72）" in table
+    expensive = [line for line in table.splitlines() if "| 51.00 |" in line]
+    assert len(expensive) == 4 and all(line.endswith("| 否 |") for line in expensive)
+    assert "空仓、零委托、零成交" in table
+
+
 def test_historical_band_uses_corroborated_prior_close_and_rejects_conflicts():
     values = {"open": "9.09", "high": "9.22", "low": "9.05", "close": "9.09",
               "volume": "200", "amount": "1818"}

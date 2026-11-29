@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from hashlib import sha256
+from pathlib import Path
 from typing import Literal
 
 import duckdb
@@ -15,7 +16,13 @@ import duckdb
 from app.config.settings import settings
 from scripts.ingest.collect_baostock_execution_evidence import DATASET, SOURCE, Request
 from scripts.research.audit_stock_quote_cutoffs import LIMIT, SHANGHAI, SYMBOL
-from scripts.research.challenge_conditional_fill_paths import INITIAL_CASH
+from scripts.research.challenge_conditional_fill_paths import (
+    BUY_BUDGET,
+    INITIAL_CASH,
+    LOT,
+    Order,
+    _fee,
+)
 
 SAMPLE_DATE = date(2026, 11, 27)
 SAMPLE_ID = 11675
@@ -35,6 +42,11 @@ HISTORICAL_ORDERS = (
     (date(2026, 10, 16), 11695, "sell", Decimal("8.24")),
     (date(2026, 10, 19), 11696, "sell", Decimal("8.18")),
 )
+SHORT_WINDOW_SAMPLES = (
+    ("002990.SZ", date(2026, 9, 28), 11720,
+     ((date(2026, 9, 24), Decimal("52.13")), (date(2026, 9, 28), Decimal("53.12")))),
+    ("002705.SZ", date(2026, 9, 29), 11721, ((date(2026, 9, 28), Decimal("11.65")),)),
+)
 
 
 @dataclass(frozen=True)
@@ -45,6 +57,7 @@ class MinuteBar:
     low: Decimal
     close: Decimal
     volume: Decimal
+    amount: Decimal | None = None
 
 
 def _expected_endpoints(day: date) -> tuple[datetime, ...]:
@@ -90,6 +103,7 @@ def _read_receipt(
 
 def _read_minutes(
     db: duckdb.DuckDBPyConnection, *, symbol: str, day: date, snapshot_id: int, as_of: datetime,
+    include_amount: bool = False,
 ) -> tuple[int, list[MinuteBar]]:
     batch_id, _, rows = _read_receipt(db, Request(symbol, day, day, "5"), snapshot_id, as_of)
     bars = []
@@ -98,7 +112,10 @@ def _read_minutes(
         numbers = tuple(Decimal(raw_bar[key]) for key in ("open", "high", "low", "close", "volume"))
         if not all(n.is_finite() and n > 0 for n in numbers):
             raise ValueError("sample requires positive valid OHLC and volume")
-        bar = MinuteBar(end, *numbers)
+        amount = Decimal(raw_bar["amount"]) if include_amount else None
+        if amount is not None and (not amount.is_finite() or amount <= 0):
+            raise ValueError("sample requires a positive valid amount")
+        bar = MinuteBar(end, *numbers, amount)
         if min(bar.open, bar.close) < bar.low or max(bar.open, bar.close) > bar.high:
             raise ValueError("sample OHLC ordering mismatch")
         bars.append(bar)
@@ -109,9 +126,11 @@ def _read_minutes(
 
 def _market_daily(
     db: duckdb.DuckDBPyConnection, *, symbol: str, day: date, as_of: datetime, minimum_sources: int,
+    include_amount: bool = False,
 ) -> list[tuple[Decimal, ...]]:
-    return db.execute("""
-        SELECT open, high, low, close, volume FROM market.daily_bar
+    amount_column = ", amount" if include_amount else ""
+    return db.execute(f"""
+        SELECT open, high, low, close, volume{amount_column} FROM market.daily_bar
         WHERE symbol=? AND trade_date=? AND security_type='stock' AND adjust_type='none'
           AND quality_status='trusted' AND source_count>=? AND is_suspect IS FALSE
           AND is_suspended IS FALSE
@@ -220,15 +239,74 @@ def historical_report(db: duckdb.DuckDBPyConnection, *, as_of: datetime) -> str:
     return "\n".join(lines)
 
 
+def short_window_report(db: duckdb.DuckDBPyConnection, *, as_of: datetime) -> str:
+    daily_rows, touch_rows = [], []
+    fields = ("开", "高", "低", "收", "成交量", "成交额")
+    for symbol, day, snapshot_id, scenarios in SHORT_WINDOW_SAMPLES:
+        batch, bars = _read_minutes(db, symbol=symbol, day=day, snapshot_id=snapshot_id,
+                                    as_of=as_of, include_amount=True)
+        daily = _market_daily(db, symbol=symbol, day=day, as_of=as_of, minimum_sources=1,
+                              include_amount=True)
+        if len(daily) != 1:
+            raise ValueError(f"expected one trusted market daily row for {symbol} {day}")
+        minute = (*_daily_aggregate(bars), sum((b.amount for b in bars), Decimal(0)))
+        differences = [f"{field} {market:g}/{aggregate:g}"
+                       for field, market, aggregate in zip(fields, daily[0], minute, strict=True)
+                       if market != aggregate]
+        check = "；".join(differences) or "四价、股数与成交额一致"
+        over = "均超预算" if LOT * min(daily[0][2], minute[2]) > BUY_BUDGET else "需按限价核预算"
+        daily_rows.append(f"| {symbol} | {day} | {snapshot_id}/{batch} | {len(bars)} |"
+                          f" {check} | {over} |")
+
+        for target, limit in scenarios:
+            order = Order("buy", symbol, LOT, limit, 0)
+            reserve = LOT * limit + _fee(order, target, limit, LOT)
+            for start in (time(9, 30), time(9, 35)):
+                for allow_equal in (False, True):
+                    result = detect(
+                        bars, activate=datetime.combine(day, start, SHANGHAI),
+                        expire=datetime.combine(day, time(14, 57), SHANGHAI),
+                        allow_equal=allow_equal, limit=limit,
+                    )
+                    inside = result["inside"]
+                    first = f"{inside[0].end:%H:%M}（{inside[0].low:.2f}）" if inside else "—"
+                    bounds = "、".join(f"{bar.end:%H:%M}" for bar in result["boundary"]) or "—"
+                    passes = "是" if reserve <= BUY_BUDGET else "否"
+                    touch_rows.append(
+                        f"| {target} | {symbol} | {limit:.2f} | {start:%H:%M} 至 14:57 |"
+                        f" {'≤' if allow_equal else '<'} | {len(inside)} | {first} | {bounds} |"
+                        f" {reserve:.2f} | {passes} |"
+                    )
+    return "\n".join([
+        "| 证券 | 分钟样本日 | 快照/批次 | 桶数 | 日线／分钟差异 | 两源日低点一手本金 |",
+        "| --- | --- | --- | ---: | --- | --- |",
+        *daily_rows,
+        "",
+        "| 冻结目标日 | 证券 | 技术限价 | 活动时段 | 条件 | 窗口内桶 | 首个桶末及低点 |"
+        " 边界桶 | 一手预留含费 | 符合预算 |",
+        "| --- | --- | ---: | --- | --- | ---: | --- | --- | ---: | --- |",
+        *touch_rows,
+        "",
+        f"研究账本为 {INITIAL_CASH:.2f} 元现金、空仓、零委托、零成交。",
+    ])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--historical-diagnostic", action="store_true",
-                        help="显示旧历史诊断路径的分钟越价与数据冲突")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--historical-diagnostic", action="store_true",
+                       help="显示旧历史诊断路径的分钟越价与数据冲突")
+    modes.add_argument("--short-window-diagnostic", action="store_true",
+                       help="复算九月短窗首触样本、活动窗及一手预算")
+    parser.add_argument("--database", type=Path, default=settings.metadata_db_path)
     args = parser.parse_args()
-    with duckdb.connect(settings.metadata_db_path, read_only=True) as db:
+    options = {"threads": 2, "memory_limit": "1200MB", "temp_directory": ""}
+    with duckdb.connect(args.database, read_only=True, config=options) as db:
         db.execute("SET TimeZone='UTC'")
         db.execute("BEGIN TRANSACTION")
         build_report = historical_report if args.historical_diagnostic else report
+        if args.short_window_diagnostic:
+            build_report = short_window_report
         print(build_report(db, as_of=datetime.now(SHANGHAI)))
 
 
