@@ -349,3 +349,4 @@ manual < vendor < qmt < csv < api < akshare
 - BaoStock 官方 SDK 的独立样本入口只写 `raw.import_batch` 与 `raw.vendor_snapshot`，保留 UTC 采集时刻、请求范围、原始回包和内容哈希。相同内容复用既有收据，空响应或错误码单独留痕。采集范围和依赖见[主板决策时点审计](20261125-1006-stock-decision-time-evidence.md)。
 - 暂不发布供应商历史字段。历史股票列表简称的当时可得性已经被反例否定；逐股日线 isST 样本与公告吻合仍需扩展审计。日线与分钟聚合低点冲突保持待核，不能直接当作条件单触发或成交证据。
 - [短窗两份后采分钟样本](../research/20261128-2349-stock-short-window-minute-budget.md)按同一留存合同追加。两份四价聚合与可信日线均有差异，股数和成交额吻合，保留分源诊断。
+- [预算递补的日线与分钟后采样本](../research/20261129-1123-stock-replacement-touch-timing.md)沿用同一 raw 契约。两份独立日线与可信日线价量相符，一份分钟聚合的高点不同。选定原件缺原始价带及 ST 字段，推算结果单列。
