@@ -15,6 +15,7 @@ from app.backtest import TargetWeightSignal
 from app.backtest.rebalance import select_rebalance_dates
 from app.config.settings import source_code_version
 from app.database.research_session import ResearchSessionLocal
+from app.market.stock_board import StockBoard, filter_security_types_by_board
 from app.repositories.market.security import SecurityRepository
 from app.repositories.market.trading_calendar import TradingCalendarRepository
 from app.repositories.strategy.backtest import BacktestRepository
@@ -115,7 +116,7 @@ class SignalAuditService:
                 "不覆盖行情到因子的计算、公告首次可得时间、修订、幸存者偏差或预处理。",
                 "不认证缺失值业务处理政策；缺失值未被自动补零。",
                 "不验证成交、费用、收益或公司行为会计；不改变运行资格和原始结果。",
-                "证券类型和调仓日历未绑定原运行摘要；本次冻结后核对完整原始信号。",
+                "证券类型和调仓日历未绑定原运行摘要；按已存板块设置核对完整原始信号。",
                 "停止等待只关闭浏览器请求；服务端按有界规模与协作式时间预算结束。",
             ],
             limits={"rows": MAX_ROWS, "signals": MAX_SIGNALS, "dates": MAX_DATES,
@@ -237,8 +238,13 @@ class SignalAuditService:
             max_rows=MAX_ROWS,
         )
         symbols = {row.symbol for rows in frame.rows_by_factor.values() for row in rows}
-        types = {symbol.upper(): kind for symbol, kind in
-                 self.securities.get_security_types(db, symbols).items()}
+        boards = run.parameters.get("allowed_boards")
+        allowed_boards = None if boards is None else {StockBoard(board) for board in boards}
+        types = filter_security_types_by_board(
+            self.securities.get_security_types(db, symbols), allowed_boards,
+        )
+        if allowed_boards is not None:
+            frame = frame.for_symbols(set(types))
         dates = [] if run.parameters["rebalance_rule"] == "daily" else (
             self.calendar.list_open_dates(
                 db, exchange="SH", start_date=run.start_date, end_date=run.end_date

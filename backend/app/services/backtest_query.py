@@ -30,7 +30,7 @@ from app.services.performance import BacktestPerformanceService
 _PREVIEW_STRATEGY_FIELDS = (
     "factor_specs", "top_n", "signal_lag", "rebalance_rule", "rebalance_interval",
     "portfolio_constraints", "holding_period", "benchmark", "allowed_security_types",
-    "symbols", "coverage_ratio", "weighting_mode", "minimum_score_policy",
+    "allowed_boards", "symbols", "coverage_ratio", "weighting_mode", "minimum_score_policy",
     "minimum_score", "invested_weight", "selection_policy", "lot_size",
     "training_start_date", "training_end_date", "validation_window_id",
     "training_artifact_verified",

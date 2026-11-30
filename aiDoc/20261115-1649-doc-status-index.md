@@ -28,10 +28,12 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（76 份）
+## 现行有效 `status: current`（99 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
+| [`data/20261121-1521-etf-forward-source-publication.md`](data/20261121-1521-etf-forward-source-publication.md) | evidence | 2026-11-21 | — | — |
+| [`data/20261121-1700-etf-forward-dividend-review.md`](data/20261121-1700-etf-forward-dividend-review.md) | evidence | 2026-11-21 | — | — |
 | [`data/20261125-1006-stock-decision-time-evidence.md`](data/20261125-1006-stock-decision-time-evidence.md) | evidence | 2026-11-25 | — | — |
 | [`data/20261125-1025-stock-price-limit-lineage.md`](data/20261125-1025-stock-price-limit-lineage.md) | evidence | 2026-11-25 | — | — |
 | [`data/20261128-1048-stock-daily-recovery-and-band-capture.md`](data/20261128-1048-stock-daily-recovery-and-band-capture.md) | evidence | 2026-11-28 | — | — |
@@ -68,6 +70,27 @@ note: >-
 | [`research/20261117-0933-portfolio-risk-budget-workflow.md`](research/20261117-0933-portfolio-risk-budget-workflow.md) | decision | 2026-11-17 | — | — |
 | [`research/20261118-2017-dividend-scenario-and-sensitivity.md`](research/20261118-2017-dividend-scenario-and-sensitivity.md) | decision | 2026-11-18 | — | 三项目吸收方案 A2 的合成现金分红账本及 B 的既有运行敏感性比较首片。 不接入真实公司行为，不改写旧运行，不授予 PIT、收益或执行资格。 |
 | [`research/20261118-2036-training-ic-statistical-diagnostics.md`](research/20261118-2036-training-ic-statistical-diagnostics.md) | decision | 2026-11-18 | — | 三项目吸收方案 C 的统计可信度首片：只为新 training_ic_v1 训练产物 当场记录逐日 RankIC 证据并计算固定 lag=1 HAC 与声明候选族 BH； 不回填旧产物，不改变选择、资格或执行。 |
+| [`research/20261121-1421-volume-stability-opening-execution.md`](research/20261121-1421-volume-stability-opening-execution.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1450-etf-trend-challenger.md`](research/20261121-1450-etf-trend-challenger.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1539-etf-trend-early-stress.md`](research/20261121-1539-etf-trend-early-stress.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1559-etf-cash-floor-challenge.md`](research/20261121-1559-etf-cash-floor-challenge.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1616-etf-cash-floor-forward-comparison.md`](research/20261121-1616-etf-cash-floor-forward-comparison.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1625-etf-entry-window-challenge.md`](research/20261121-1625-etf-entry-window-challenge.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1634-etf-rebalance-cost-challenge.md`](research/20261121-1634-etf-rebalance-cost-challenge.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1643-etf-turnover-forward-comparison.md`](research/20261121-1643-etf-turnover-forward-comparison.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1717-equity-treasury-etf-allocation-challenge.md`](research/20261121-1717-equity-treasury-etf-allocation-challenge.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1728-treasury-etf-cash-budget-challenge.md`](research/20261121-1728-treasury-etf-cash-budget-challenge.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1738-treasury-etf-stress-limited-entry.md`](research/20261121-1738-treasury-etf-stress-limited-entry.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1750-boc-deposit-opportunity-cost.md`](research/20261121-1750-boc-deposit-opportunity-cost.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1758-deposit-equity-sleeve-challenge.md`](research/20261121-1758-deposit-equity-sleeve-challenge.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1805-deposit-equity-exit-challenge.md`](research/20261121-1805-deposit-equity-exit-challenge.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1813-equity-exit-liquidity-bound.md`](research/20261121-1813-equity-exit-liquidity-bound.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1821-equity-intraday-exit-challenge.md`](research/20261121-1821-equity-intraday-exit-challenge.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1830-etf-exit-deadline-budget.md`](research/20261121-1830-etf-exit-deadline-budget.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1837-etf-dividend-aware-exit-budget.md`](research/20261121-1837-etf-dividend-aware-exit-budget.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1845-etf-exit-cash-redeposit.md`](research/20261121-1845-etf-exit-cash-redeposit.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1853-etf-deadline-redeposit-forward.md`](research/20261121-1853-etf-deadline-redeposit-forward.md) | decision | 2026-11-21 | — | — |
+| [`research/20261121-1900-etf-entry-phase-and-overlap-audit.md`](research/20261121-1900-etf-entry-phase-and-overlap-audit.md) | evidence | 2026-11-21 | — | — |
 | [`research/20261125-0936-single-slot-portfolio-exit-stress.md`](research/20261125-0936-single-slot-portfolio-exit-stress.md) | evidence | 2026-11-25 | — | — |
 | [`research/20261128-1059-stock-condition-candidate-freeze.md`](research/20261128-1059-stock-condition-candidate-freeze.md) | evidence | 2026-11-28 | — | — |
 | [`research/20261128-1139-stock-condition-valuation-audit.md`](research/20261128-1139-stock-condition-valuation-audit.md) | evidence | 2026-11-28 | — | — |
@@ -123,7 +146,7 @@ note: >-
 | [`research/20261116-2207-backtest-comparison-acceptance.md`](research/20261116-2207-backtest-comparison-acceptance.md) | evidence | 2026-11-16 | — | — |
 | [`research/20261117-0310-portfolio-plan-discovery-acceptance.md`](research/20261117-0310-portfolio-plan-discovery-acceptance.md) | evidence | 2026-11-17 | — | — |
 
-## 部分被取代 `status: partially_superseded`（32 份）
+## 部分被取代 `status: partially_superseded`（35 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -155,6 +178,9 @@ note: >-
 | [`research/20261116-1734-backtest-comparison-curves.md`](research/20261116-1734-backtest-comparison-curves.md) | decision | 2026-11-16 | — | — |
 | [`research/20261117-0129-portfolio-plan-discovery.md`](research/20261117-0129-portfolio-plan-discovery.md) | decision | 2026-11-17 | — | — |
 | [`research/20261118-1746-signal-behavior-audit.md`](research/20261118-1746-signal-behavior-audit.md) | decision | 2026-11-18 | — | 三项目吸收方案 A1 的首个前后端实现：有界内存行为审计器及因子选股运行适配器。 只核验 factor_frame 到 signal 的抽样稳定性，不认证历史 PIT、收益或公司行为会计。 A1 已交付事实与范围继续有效。A2 仅有合同、B–H 全部待实施的状态被后续文档部分取代： 已新增 A2 合成工具和 B 比较首片，真实事件引擎与其余能力仍待准入。 |
+| [`research/20261121-1354-volume-stability-challenger.md`](research/20261121-1354-volume-stability-challenger.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1409-volume-stability-continuous-scenario.md`](research/20261121-1409-volume-stability-continuous-scenario.md) | evidence | 2026-11-21 | — | — |
+| [`research/20261121-1505-etf-trend-forward-observation.md`](research/20261121-1505-etf-trend-forward-observation.md) | evidence | 2026-11-21 | — | — |
 | [`research/20261125-0947-conditional-order-fill-paths.md`](research/20261125-0947-conditional-order-fill-paths.md) | evidence | 2026-11-25 | [`data/20261125-1025-stock-price-limit-lineage.md`](data/20261125-1025-stock-price-limit-lineage.md) | 结果保留为成交情景对照。后续严格回放按原始价带与状态血缘阻断两个历史窗口。 |
 | [`research/20261128-1110-stock-exit-auction-acceptance.md`](research/20261128-1110-stock-exit-auction-acceptance.md) | evidence | 2026-11-28 | [`research/20261128-1158-stock-price-tick-replay-audit.md`](research/20261128-1158-stock-price-tick-replay-audit.md) | 合成持仓、受理故障表与失败预算保留。整数档位的跌停价取整顺序已修正，受影响的回撤值以复核记录为准。 |
 | [`research/20261128-1226-stock-auction-continuous-cutoff-observation.md`](research/20261128-1226-stock-auction-continuous-cutoff-observation.md) | decision | 2026-11-28 | [`research/20261128-1558-stock-forward-quote-read-witness.md`](research/20261128-1558-stock-forward-quote-read-witness.md) | 冻结参数和两个截止仍在用。实读现在可经独立凭证回看，取代只标注当次读取时间的显示方式。 |
@@ -166,4 +192,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 118 份带时间戳文档。
+合计 144 份带时间戳文档。

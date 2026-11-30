@@ -20,6 +20,7 @@ from app.backtest.quantile import partition_universe_by_factor
 from app.backtest.quantile_result import QuantileBacktestMeta
 from app.backtest.rebalance import select_rebalance_dates
 from app.config.settings import settings
+from app.market.stock_board import StockBoard, filter_security_types_by_board
 from app.portfolio import PortfolioConstraints
 from app.repositories.factor import FactorValueRepository
 from app.repositories.market import SecurityRepository, TradingCalendarRepository
@@ -453,6 +454,7 @@ class StrategyResearchService:
         contract_factor_specs: list[FactorScoreSpec] | None = None,
         selection: dict[str, Any] | None = None,
         quantile_backtest: "QuantileBacktestRequest | None" = None,
+        allowed_boards: set[StockBoard] | None = None,
     ) -> PersistedBacktestResult:
         self._validate_validation_window(
             validation_mode=validation_mode,
@@ -475,18 +477,20 @@ class StrategyResearchService:
         factor_rows = self._load_factor_rows(db, normalized_specs, start_date, end_date)
         symbols = {row.symbol for rows in factor_rows.values() for row in rows}
         security_types = self.security_repository.get_security_types(db, symbols)
-        normalized_security_types = {
-            symbol.upper(): security_type for symbol, security_type in security_types.items()
-        }
+        normalized_security_types = filter_security_types_by_board(security_types, allowed_boards)
         investable_symbols = {
             symbol
             for symbol in symbols
             if normalized_security_types.get(symbol) in allowed_security_types
         }
+        if allowed_boards is not None and not investable_symbols:
+            raise ValueError("no eligible factor observations for the selected stock boards")
         strategy_frame = StrategyFactorFrame.from_rows(
             as_of_date=end_date,
             rows_by_factor=factor_rows,
         )
+        if allowed_boards is not None:
+            strategy_frame = strategy_frame.for_symbols(investable_symbols)
         decision_dates: set[date] | None = None
         if rebalance_rule != "daily":
             # Non-daily rebalancing decides on the selected rebalance dates
@@ -540,6 +544,8 @@ class StrategyResearchService:
             security_types=normalized_security_types,
             decision_dates=sorted(decision_dates) if decision_dates else None,
         )
+        if allowed_boards is not None and not signals:
+            raise ValueError("no eligible strategy signals in the requested window")
         security_profiles: dict[str, tuple[str, str]] = {}
         if portfolio_constraints is not None:
             profiles = self.security_repository.get_many(db, symbols=symbols)
@@ -588,6 +594,7 @@ class StrategyResearchService:
             strategy_input_snapshot=strategy_frame.snapshot(),
             validation_window_id=validation_window_id,
             selection=selection,
+            allowed_boards=allowed_boards,
         )
         return self.backtest_service.run(
             db,
@@ -656,6 +663,7 @@ class StrategyResearchService:
         exchange_fee_rate: Decimal | None = None,
         research_db: Session | None = None,
         quantile_backtest: "QuantileBacktestRequest | None" = None,
+        allowed_boards: set[StockBoard] | None = None,
     ) -> PersistedBacktestResult:
         if validation_mode == "rolling":
             raise ValueError(
@@ -696,10 +704,11 @@ class StrategyResearchService:
             min_commission=min_commission,
             sell_stamp_duty_rate=sell_stamp_duty_rate,
             transfer_fee_rate=transfer_fee_rate,
-                exchange_fee_rate=exchange_fee_rate,
-                research_db=research_db,
-                quantile_backtest=quantile_backtest,
-            )
+            exchange_fee_rate=exchange_fee_rate,
+            research_db=research_db,
+            quantile_backtest=quantile_backtest,
+            allowed_boards=allowed_boards,
+        )
 
     def run_rolling_factor_selection(
         self,
@@ -743,7 +752,13 @@ class StrategyResearchService:
         selection_policy: TrainingSelectionPolicy | None = None,
         diagnostics_policy: TrainingDiagnosticsPolicy | None = None,
         quantile_backtest: "QuantileBacktestRequest | None" = None,
+        allowed_boards: set[StockBoard] | None = None,
     ) -> "RollingBacktestResult":
+        if allowed_boards is not None:
+            if not allowed_boards or "stock" not in allowed_security_types:
+                raise ValueError("stock board filters require at least one board and stock type")
+            if exchange == "HK":
+                raise ValueError("stock board filters require a mainland rolling calendar")
         if rebalance_rule != "daily" and exchange != "SH":
             # Rebalance-date selection is anchored on the SH calendar; HK-only
             # windows could drop whole rebalance weeks silently. Reject until
@@ -781,13 +796,29 @@ class StrategyResearchService:
             selection_summary: dict[str, Any] | None = None
             selection: dict[str, Any] | None = None
             effective_specs = normalized_specs
-            artifact_window = window
+            symbols = {row.symbol for rows in training_rows.values() for row in rows}
+            security_types = self.security_repository.get_security_types(db, symbols)
+            artifact_window_id = window.window_id
+            if allowed_boards is not None:
+                security_types = filter_security_types_by_board(security_types, allowed_boards)
+                if not security_types:
+                    raise ValueError("no eligible training observations for the selected boards")
+                training_rows = {
+                    spec: [row for row in rows if row.symbol in security_types]
+                    for spec, rows in training_rows.items()
+                }
+                artifact_window_id += "|boards-" + "+".join(sorted(allowed_boards))
             if selection_policy is not None:
                 closes, price_source = self._load_qfq_closes(
                     db,
                     start_date=window.training_start_date,
                     end_date=window.training_end_date,
                 )
+                if allowed_boards is not None:
+                    closes = {
+                        symbol: prices for symbol, prices in closes.items()
+                        if symbol in security_types
+                    }
                 training_open_dates = self.trading_calendar_repository.list_open_dates(
                     db,
                     exchange=exchange,
@@ -831,24 +862,12 @@ class StrategyResearchService:
                 # Different selection policies or candidate pools must not
                 # collide on the per-window immutable artifact, so the
                 # selection identity joins the window key.
-                artifact_window = window.model_copy(
-                    update={
-                        "window_id": (
-                            f"{window.window_id}|sel-{selection_policy.strategy_id}-{config_hash}"
-                        )
-                    }
-                )
+                artifact_window_id += f"|sel-{selection_policy.strategy_id}-{config_hash}"
                 if diagnostics_policy is not None:
-                    artifact_window = artifact_window.model_copy(
-                        update={
-                            "window_id": (
-                                f"{artifact_window.window_id}|diag-"
-                                f"{diagnostics_policy.version}-{diagnostics_config_hash}"
-                            )
-                        }
+                    artifact_window_id += (
+                        f"|diag-{diagnostics_policy.version}-{diagnostics_config_hash}"
                     )
-            symbols = {row.symbol for rows in training_rows.values() for row in rows}
-            security_types = self.security_repository.get_security_types(db, symbols)
+            artifact_window = window.model_copy(update={"window_id": artifact_window_id})
             artifact = self._get_or_create_training_artifact(
                 research_db if research_db is not None else db,
                 window=artifact_window,
@@ -910,6 +929,7 @@ class StrategyResearchService:
                 contract_factor_specs=(normalized_specs if selection_policy is not None else None),
                 selection=selection,
                 quantile_backtest=quantile_backtest,
+                allowed_boards=allowed_boards,
             )
             results.append(
                 RollingBacktestWindowResult(
@@ -1176,6 +1196,7 @@ class StrategyResearchService:
         strategy_input_snapshot: dict[str, Any],
         validation_window_id: str | None = None,
         selection: dict[str, Any] | None = None,
+        allowed_boards: set[StockBoard] | None = None,
     ) -> dict[str, Any]:
         validation_protocol = None
         window_binding_status = "not_applicable"
@@ -1265,6 +1286,8 @@ class StrategyResearchService:
             ),
             "training_end_date": training_end_date.isoformat() if training_end_date else None,
         }
+        if allowed_boards is not None:
+            contract["allowed_boards"] = sorted(str(board) for board in allowed_boards)
         if selection is not None:
             # Only per-window selection runs carry these keys; the disabled
             # path keeps the historical contract shape so validation-report

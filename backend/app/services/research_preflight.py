@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.backtest import DailyEventBacktestEngine, TargetWeightSignal
 from app.backtest.fees import build_fee_model
 from app.backtest.rebalance import select_rebalance_dates
+from app.market.stock_board import filter_security_types_by_board
 from app.portfolio import PortfolioConstraints
 from app.schemas.strategy import FactorSelectionBacktestRequest
 from app.strategies import FactorScoreSpec, MultiFactorStrategy, StrategyFactorFrame
@@ -26,7 +27,11 @@ def check_factor_selection(
     This is a point-in-time diagnostic. The real run re-reads and rechecks every
     input; the preview does not certify data provenance or investment results.
     """
-    canonical = json.dumps(payload.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    inputs = payload.model_dump(mode="json", exclude={"allowed_boards"})
+    inputs["allowed_security_types"] = sorted(payload.allowed_security_types)
+    if payload.allowed_boards is not None:
+        inputs["allowed_boards"] = sorted(payload.allowed_boards)
+    canonical = json.dumps(inputs, sort_keys=True, separators=(",", ":"))
     report = {
         "rule_version": "factor_selection_preflight_v1",
         "checked_at": datetime.now(UTC).isoformat(),
@@ -64,8 +69,15 @@ def check_factor_selection(
         rows = service._load_factor_rows(db, normalized, payload.start_date, payload.end_date)
         symbols = {row.symbol for group in rows.values() for row in group}
         types = service.security_repository.get_security_types(db, symbols)
-        normalized_types = {symbol.upper(): kind for symbol, kind in types.items()}
+        normalized_types = filter_security_types_by_board(types, payload.allowed_boards)
         frame = StrategyFactorFrame.from_rows(as_of_date=payload.end_date, rows_by_factor=rows)
+        if payload.allowed_boards is not None:
+            if not normalized_types or "stock" not in payload.allowed_security_types:
+                add("board", "blocked", "所选板块在此区间没有可用的股票因子观测",
+                    "调整交易板块、因子或回测区间")
+                return report
+            frame = frame.for_symbols(set(normalized_types))
+            add("board", "passed", f"所选板块有 {len(normalized_types)} 只股票具备因子观测")
         add(
             "factor", "passed",
             f"读取 {len(normalized)} 个因子、{len(frame.observation_dates)} 个观察日",
@@ -152,6 +164,9 @@ def check_factor_selection(
                 "execution", "passed",
                 f"{scope}：可信未复权行情可运行，预演成交 {len(preview.trades)} 笔",
             )
+            if not preview.trades:
+                add("no_fills", "caveat", "按本次资金、交易单位及行情条件预演未成交",
+                    "核对初始资金、持仓数量和可交易性")
             if payload.benchmark:
                 benchmark_bars = reader.list_daily_bars(
                     start_date=payload.start_date, end_date=payload.end_date,

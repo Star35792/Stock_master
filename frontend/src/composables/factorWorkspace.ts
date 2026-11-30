@@ -6,7 +6,7 @@ import {
   preflightFactorSelectionBacktest,
   runFactorSelectionBacktest,
 } from "../factorSelectionApi";
-import type { FactorScoreSpecInput, FactorSelectionBacktestRequest, FactorSelectionPreflight } from "../factorSelectionApi";
+import type { FactorScoreSpecInput, FactorSelectionBacktestRequest, FactorSelectionPreflight, StockBoard } from "../factorSelectionApi";
 import type { FactorDefinition, FactorProfile } from "../types";
 import { categoryLabel, factorCategoryOptions, factorDisplayName, localizedDescription, localizedName, parameterLabels } from "../components/operations/factorLabels";
 
@@ -57,6 +57,12 @@ const defaultDeps: FactorWorkspaceDeps = {
   runFactorSelectionBacktest,
 };
 
+function initialCashError(value: string): string {
+  return /^\d{1,20}(?:\.\d{1,4})?$/.test(value) && /[1-9]/.test(value)
+    ? ""
+    : "请输入大于 0 的初始资金（元），整数最多 20 位，小数最多 4 位。";
+}
+
 export function createFactorWorkspace(
   deps: FactorWorkspaceDeps = defaultDeps,
   options: FactorWorkspaceOptions = {},
@@ -67,6 +73,7 @@ export function createFactorWorkspace(
     start_date: "",
     end_date: "",
     initial_cash: "1000000",
+    allowed_boards: [] as StockBoard[],
     rebalance_rule: "every_n_trading_days" as
       | "daily"
       | "weekly"
@@ -183,6 +190,9 @@ export function createFactorWorkspace(
       holding_period: 1,
       benchmark: backtestForm.benchmark.trim() || null,
       allowed_security_types: ["stock"],
+      ...(backtestForm.allowed_boards.length
+        ? { allowed_boards: [...backtestForm.allowed_boards].sort() }
+        : {}),
       coverage_ratio: "0.8",
       weighting_mode: "equal_weight_fully_invested",
       minimum_score_policy: "always_fully_invested",
@@ -214,6 +224,11 @@ export function createFactorWorkspace(
   async function checkBacktestReadiness() {
     if (!selected.value.length || selected.value.some((item) => item.direction === "unconfigured")) {
       preflightError.value = "请先选择因子并确认方向。";
+      return;
+    }
+    const cashError = initialCashError(backtestForm.initial_cash);
+    if (cashError) {
+      preflightError.value = cashError;
       return;
     }
     preflightController?.abort();
@@ -254,6 +269,11 @@ export function createFactorWorkspace(
     }
     const topN = Number(backtestForm.top_n);
     const interval = Number(backtestForm.rebalance_interval);
+    const cashError = initialCashError(backtestForm.initial_cash);
+    if (cashError) {
+      backtestError.value = cashError;
+      return;
+    }
     if (!Number.isFinite(topN) || topN <= 0) {
       backtestError.value = "持仓数量必须是正整数。";
       return;

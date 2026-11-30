@@ -151,6 +151,15 @@ class StrategyFactorFrame:
             )
         )
 
+    def for_symbols(self, symbols: set[str]) -> StrategyFactorFrame:
+        return StrategyFactorFrame(
+            as_of_date=self.as_of_date,
+            rows_by_factor={
+                spec: tuple(row for row in rows if row.symbol in symbols)
+                for spec, rows in self.rows_by_factor.items()
+            },
+        )
+
     def for_date(self, as_of_date: date) -> StrategyFactorFrame:
         if as_of_date > self.as_of_date:
             raise FutureStrategyDataError(

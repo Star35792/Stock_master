@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { BarChart3, LineChart } from "@lucide/vue";
 import { useRoute, useRouter } from "vue-router";
+import { stockBoardScopeText } from "../../factorSelectionApi";
 import SensitivityPanel from "../../pages/components/SensitivityPanel.vue";
 
 import type { BacktestRunSnapshot, OperationsOverview } from "../../types";
@@ -371,7 +372,8 @@ const strategyFieldLabels: Record<string, string> = {
   strategy_name: "策略", factor_specs: "因子配置", top_n: "选股数量",
   signal_lag: "信号滞后", rebalance_rule: "调仓规则", rebalance_interval: "调仓间隔",
   portfolio_constraints: "组合约束", holding_period: "持有期", benchmark: "基准证券",
-  allowed_security_types: "允许证券类型", symbols: "运行证券池", coverage_ratio: "覆盖比例",
+  allowed_security_types: "允许证券类型", allowed_boards: "交易板块",
+  symbols: "运行证券池", coverage_ratio: "覆盖比例",
   weighting_mode: "权重模式", minimum_score_policy: "最低评分政策",
   minimum_score: "最低评分", invested_weight: "投资权重", selection_policy: "选参政策",
   lot_size: "交易手数", training_start_date: "训练起始日",
@@ -381,6 +383,7 @@ const strategyFieldLabels: Record<string, string> = {
 };
 function strategyFieldLabel(field: string): string { return strategyFieldLabels[field] || field; }
 function strategyContractText(value: unknown, field?: string): string {
+  if (field === "allowed_boards") return stockBoardScopeText(value);
   if (value === null || value === undefined) return "未记录";
   if (field === "factor_specs" && Array.isArray(value)) {
     return value.map(spec => {

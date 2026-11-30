@@ -254,12 +254,20 @@ class BacktestRepository:
         run: BacktestRun,
         result: BacktestResult,
     ) -> None:
+        if any(snapshot.dividend_receivable for snapshot in result.equity_curve):
+            raise ValueError("the persisted backtest ledger does not support dividend receivables")
         db.add_all(
             [BacktestTradeRecord(run_id=run.id, **trade.__dict__) for trade in result.trades]
         )
         db.add_all(
             [
-                BacktestEquity(run_id=run.id, **snapshot.__dict__)
+                BacktestEquity(
+                    run_id=run.id,
+                    trade_date=snapshot.trade_date,
+                    cash=snapshot.cash,
+                    market_value=snapshot.market_value,
+                    total_equity=snapshot.total_equity,
+                )
                 for snapshot in result.equity_curve
             ]
         )

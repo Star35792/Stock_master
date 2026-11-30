@@ -1,0 +1,122 @@
+{
+  "source": "bank_of_china_mainland",
+  "index_url": "https://www.boc.cn/fimarkets/lilv/fd31/",
+  "index_sha256": "e6dea9f3c73d8472b387248402502cab2d6836b15ccbb73d4bc4ec3d23dacc8a",
+  "raw_snapshot_id": 11636,
+  "raw_batch_id": 17528,
+  "raw_snapshot_sha256": "14e8b985f2275d5463e5110dba624165dacd11c3d0770fa71f8ea67983f7688c",
+  "quotes": [
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/201207/t20120705_1887040.html",
+      "effective_on": "2012-07-06",
+      "response_sha256": "e7329a6a95df732687368154723830f767e273328fa626d45bd2093bce4d2c9a",
+      "demand_pct": "0.35",
+      "three_month_pct": "2.85",
+      "one_year_pct": "3.25"
+    },
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/201411/t20141121_4184474.html",
+      "effective_on": "2014-11-22",
+      "response_sha256": "bf92dc459d7833bdcb3829774be33d9e6dc6efd66bccf121b5168401b37cdae5",
+      "demand_pct": "0.35",
+      "three_month_pct": "2.60",
+      "one_year_pct": "3.00"
+    },
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/201502/t20150228_4678960.html",
+      "effective_on": "2015-03-01",
+      "response_sha256": "d35577d1df16bc3963f03c408aa235ea77c4a814b82691f82d3364399ee135c2",
+      "demand_pct": "0.35",
+      "three_month_pct": "2.35",
+      "one_year_pct": "2.75"
+    },
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/201505/t20150510_5002198.html",
+      "effective_on": "2015-05-11",
+      "response_sha256": "00ac6462931417efe04d77f8a3e950491bd77d4b01da8d938d4d1047746a9189",
+      "demand_pct": "0.35",
+      "three_month_pct": "2.10",
+      "one_year_pct": "2.50"
+    },
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/201506/t20150627_5216867.html",
+      "effective_on": "2015-06-28",
+      "response_sha256": "036871d50b8f4103a97288fddc48f2fcdc8d6517d3963a856765769671a05cde",
+      "demand_pct": "0.35",
+      "three_month_pct": "1.85",
+      "one_year_pct": "2.25"
+    },
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/201508/t20150825_5512289.html",
+      "effective_on": "2015-08-26",
+      "response_sha256": "efe3642cc6c18c255be446123696043bf86b4c9cf680498bbcb0adc9de7f6dc2",
+      "demand_pct": "0.35",
+      "three_month_pct": "1.60",
+      "one_year_pct": "2.00"
+    },
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/201510/t20151023_5824963.html",
+      "effective_on": "2015-10-24",
+      "response_sha256": "669e5687526c859090d43fcfdacdb7de6a0f880b4f7a79bd807201f183f6dd5a",
+      "demand_pct": "0.30",
+      "three_month_pct": "1.35",
+      "one_year_pct": "1.75"
+    },
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/202209/t20220915_21788988.html",
+      "effective_on": "2022-09-15",
+      "response_sha256": "c7d7d9b8b478c970b48de19f861f4757746786da4baf315bd43588cde37cd2fb",
+      "demand_pct": "0.25",
+      "three_month_pct": "1.25",
+      "one_year_pct": "1.65"
+    },
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/202306/t20230608_23194241.html",
+      "effective_on": "2023-06-08",
+      "response_sha256": "cf8e4269663af7d99ec7fa5d1fde4bfc918e10161ee3110457997f61f7193087",
+      "demand_pct": "0.20",
+      "three_month_pct": "1.25",
+      "one_year_pct": "1.65"
+    },
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/202309/t20230901_23679836.html",
+      "effective_on": "2023-09-01",
+      "response_sha256": "0f3a9b0b17603581d6e0d7657dac534f347f944f1e0bd8afdcdb6dd4f082209f",
+      "demand_pct": "0.20",
+      "three_month_pct": "1.25",
+      "one_year_pct": "1.55"
+    },
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/202312/t20231222_24285701.html",
+      "effective_on": "2023-12-22",
+      "response_sha256": "e23ab84a5291f17e297fe8d07accfb375d33758d7d6a1fc0c1ae872ba07fcbbc",
+      "demand_pct": "0.20",
+      "three_month_pct": "1.15",
+      "one_year_pct": "1.45"
+    },
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/202407/t20240725_25118074.html",
+      "effective_on": "2024-07-25",
+      "response_sha256": "8fcc2fd7bade047476aa964c5c2966bbbfc4ce244352b779ac0de4c8a46643b1",
+      "demand_pct": "0.15",
+      "three_month_pct": "1.05",
+      "one_year_pct": "1.35"
+    },
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/202410/t20241018_25175416.html",
+      "effective_on": "2024-10-18",
+      "response_sha256": "08358a97b566e1b23ba22b938d8c2294cd6f24527394fc083d4b1d50e5dfb38a",
+      "demand_pct": "0.10",
+      "three_month_pct": "0.80",
+      "one_year_pct": "1.10"
+    },
+    {
+      "url": "https://www.boc.cn/fimarkets/lilv/fd31/202505/t20250520_25356440.html",
+      "effective_on": "2025-05-20",
+      "response_sha256": "0be79791a8dfdb3cc65044c3b9bece8b6c87b02efb6ae5f7cd6f0ce4d178339d",
+      "demand_pct": "0.05",
+      "three_month_pct": "0.65",
+      "one_year_pct": "0.95"
+    }
+  ]
+}

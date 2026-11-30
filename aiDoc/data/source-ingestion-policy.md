@@ -326,6 +326,20 @@ manual < vendor < qmt < csv < api < akshare
 
 ## 14. 公司行为登记日与派息日补证据
 
+510300.SH 的受控历史发布使用固定 raw 快照收据与上海开市日历核对，全日期双源比价，两日收盘差异采用经额外来源核对的同花顺未复权报价。发行人公告 PDF 与东财快照交叉校验十次分红，发布到 `market.corporate_action` 并引用原公告收据。选中行情按日标准化进入 `raw.daily_bar`，再经公共构建器发布 `market.daily_bar`。完整重试复用既有行，缺行或数值、血缘冲突阻断覆盖。固定范围、快照与批次见 [510300 研究证据](../research/20261121-1450-etf-trend-challenger.md)。
+
+510300.SH 的[前瞻单日续接](20261121-1521-etf-forward-source-publication.md)只接收已结算开市日，先收录两家原始行情与公告核对摘要，再发布四价精确相符的未复权行情。待核对分红、拆分、停复牌或价格分歧保留 raw 证据，可信发布和观察资格等待核验。已发布同键按凭证、时点和市场行校验重试。
+
+510300.SH 的[新增现金分红核验](20261121-1700-etf-forward-dividend-review.md)将发行人 PDF 正文与东财索引、明细逐项交叉核对。原件和对照先留 raw，追加事件后单独核实除息开盘前实际可见。当天已采原始行情可在事件确认后首次发布；已发布行情出现后续异议时保留原证据并阻断认证。日检要求已批准公告和对照仍然匹配。
+
+511010.SH 的[历史发布证据](../research/20261121-1717-equity-treasury-etf-allocation-challenge.md)以交易所 3,319 条未复权日线为基准，逐日由新浪或腾讯独立佐证，七笔发行人现金公告与东财逐项匹配。正式行情行绑定对应原始分片与该日独立对照，冻结快照供研究读取，已发布事实的完全重复复用原引用。
+
+[中行大陆挂牌存款基准](../research/20261121-1750-boc-deposit-opportunity-cost.md)将 14 份官网表的原始表格片段、链接和校验摘要限量留在 `raw.vendor_snapshot`，绑定导入批次。冻结研究输入保留取值、挂牌日期和原始收据，只用于和 ETF 回测比较机会成本。
+
+510300.SH 的[上市早窗补证](../research/20261121-1539-etf-trend-early-stress.md)以交易所完整原行发布 2012 年 5 月至 2016 年 7 月的 1,013 个开市日，逐日匹配至少一家行情商的四价。三处外部收盘价冲突由交易所裁决并保留来源版本。四份发行人分红公告单独归档，按公告、登记、除息及到账日期绑定。市场发布范围止于原历史快照开始前，早窗研究经主库可信层读取。
+
+2026-11-21 定向核对日照港 600017.SH 的登记和发放日期，巨潮来源原始快照为 11594。另将秦港股份 601326.SH 停复牌公告 PDF 留在原始快照 11595、11596，保留公告 URL、原字节 SHA-256 和采集记录。市场层未发布新日期、停牌标记或补造日线，连续研究情景显式引用以上证据。 [连续持仓证据](../research/20261121-1409-volume-stability-continuous-scenario.md)
+
 现有同花顺 A 股 `adjustment-factors` 接口和全市场调整包已经提供除权除息日 `ex_date_ms`、每股现金分红 `dividend_per_share`、送股比例 `per_share_bonus`，并已进入 `raw.corporate_action` / `market.corporate_action`。2026-10-28 对 `600519.SH` 的 REST 实测返回 30 条事件，字段并集仅有 `ticker/ex_date_ms/dividend_per_share/per_share_bonus`；本地调整包列也没有登记日或派息日。因此这里补的是**同一 A 股事件**的股权登记日与实际派息日，不重复计算已有的除权除息日期和分红金额。同花顺的基金分红接口虽另有登记/派息日，但基金事件不能代替 A 股公司行为。
 
 - `CORPORATE_ACTION_EVIDENCE_SYNC_ENABLED` 开启后，`AutoDataSyncWorker` 每轮对缺登记日或派息日的证券按 Tushare `dividend` → AKShare 巨潮 `stock_dividend_cninfo` → AKShare 包装的东方财富 `stock_fhps_detail_em` 尝试。Tushare 每轮最多 1 只且最近一次尝试未过 65 分钟时跳过；巨潮每轮默认最多 10 只，东财仅在前两者缺完整日期时请求。主源报错、空结果或**当前待补除权日**没有有效登记/除权/派息日期时切换；该证券旧事件的完整行不能算当前事件已补齐。东财接口没有派息日，最多标记 `partial`，不能算完整公司行为。手工入口 `python -m scripts.ingest.collect_corporate_action_evidence --source auto` 共用服务层逻辑；维护脚本写主库前持有 DuckDB 写锁。

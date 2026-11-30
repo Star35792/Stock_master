@@ -5,6 +5,22 @@ export interface FactorScoreSpecInput {
   higher_is_better: boolean;
 }
 
+export const stockBoardLabels = {
+  sh_main: "沪市主板",
+  sz_main: "深市主板",
+  chinext: "创业板",
+  star: "科创板",
+  bse: "北交所",
+} as const;
+
+export type StockBoard = keyof typeof stockBoardLabels;
+
+export function stockBoardScopeText(boards: unknown): string {
+  if (boards == null || (Array.isArray(boards) && !boards.length)) return "不限板块";
+  if (!Array.isArray(boards)) return "未记录";
+  return boards.map((board) => stockBoardLabels[board as StockBoard] ?? board).join("、");
+}
+
 export interface FactorSelectionBacktestRequest {
   name: string;
   strategy_name: string;
@@ -16,6 +32,7 @@ export interface FactorSelectionBacktestRequest {
   holding_period: number;
   benchmark: string | null;
   allowed_security_types: string[];
+  allowed_boards?: StockBoard[];
   coverage_ratio: string;
   weighting_mode: string;
   minimum_score_policy: string;
@@ -84,6 +101,10 @@ export async function preflightFactorSelectionBacktest(
 }
 
 const requestErrors: Record<string, string> = {
+  "no eligible factor observations for the selected stock boards":
+    "所选板块在回测区间内没有符合条件的因子观测。",
+  "no eligible strategy signals in the requested window":
+    "本次板块、因子与调仓设置未生成选股信号。",
   "only signal_lag=1 is supported": "当前仅支持 T+1 信号执行。",
   "only holding_period=1 is supported": "当前仅支持持有 1 期。",
   "rebalance_interval only applies to rebalance_rule=every_n_trading_days":

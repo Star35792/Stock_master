@@ -4,10 +4,16 @@ import { onMounted } from "vue";
 
 import { securityTypeLabel } from "../components/operations/formatters";
 import { createFactorWorkspace } from "../composables/factorWorkspace";
+import { stockBoardLabels, stockBoardScopeText } from "../factorSelectionApi";
 import { useResearchStore } from "../stores/research";
 import IcTrendChart from "./components/IcTrendChart.vue";
 
 const researchStore = useResearchStore();
+const cashPresets = [
+  { label: "10 万", value: "100000" },
+  { label: "50 万", value: "500000" },
+  { label: "100 万", value: "1000000" },
+];
 
 const {
   backtestForm,
@@ -132,14 +138,13 @@ onMounted(loadDefinitions);
       <div class="panel-heading">
         <div>
           <h2><Play :size="16" />因子选股回测</h2>
-          <span>用上方选中的因子发起研究回测（T+1 执行、A 股真实成本、只读研究）</span>
+          <span>使用已选因子和交易板块排名，下一交易日按模拟成本成交。</span>
         </div>
       </div>
       <form class="backtest-form" @submit.prevent="runBacktest">
         <label>回测名称<input v-model="backtestForm.name" required maxlength="100" /></label>
         <label>开始日期<input v-model="backtestForm.start_date" type="date" required /></label>
         <label>结束日期<input v-model="backtestForm.end_date" type="date" required /></label>
-        <label>初始资金<input v-model="backtestForm.initial_cash" inputmode="decimal" required /></label>
         <label>持仓数量<input v-model="backtestForm.top_n" inputmode="numeric" required /></label>
         <label>调仓规则
           <select v-model="backtestForm.rebalance_rule">
@@ -154,6 +159,25 @@ onMounted(loadDefinitions);
         </label>
         <label>基准（可选）<input v-model="backtestForm.benchmark" placeholder="如 000300.SH" /></label>
       </form>
+      <fieldset class="board-settings">
+        <legend>交易板块</legend>
+        <div class="board-options">
+          <label v-for="(label, board) in stockBoardLabels" :key="board">
+            <input v-model="backtestForm.allowed_boards" type="checkbox" :value="board" />{{ label }}
+          </label>
+        </div>
+        <small>全不勾选时不限板块。成交统一按 100 股整数倍模拟。</small>
+      </fieldset>
+      <div class="backtest-capital">
+        <label>初始资金（元）
+          <input v-model.trim="backtestForm.initial_cash" inputmode="decimal" maxlength="25" required />
+        </label>
+        <div class="cash-presets" aria-label="常用资金量" role="group">
+          <button v-for="preset in cashPresets" :key="preset.value" type="button"
+            :aria-pressed="backtestForm.initial_cash === preset.value"
+            @click="backtestForm.initial_cash = preset.value">{{ preset.label }}</button>
+        </div>
+      </div>
       <div class="constraint-row">
         <label class="constraint-toggle">
           <input v-model="backtestForm.useConstraints" type="checkbox" />
@@ -189,6 +213,7 @@ onMounted(loadDefinitions);
           <div><span>成交笔数</span><strong>{{ backtestResult.trade_count }}</strong></div>
         </div>
         <div class="result-assumptions">
+          <p>交易板块 {{ stockBoardScopeText(backtestForm.allowed_boards) }} · 初始资金 {{ backtestResult.initial_cash }} 元</p>
           <strong>本次提交的因子方向</strong>
           <ul>
             <li v-for="factor in backtestFactorSnapshot" :key="`${factor.factor_name}@${factor.factor_version}`">
@@ -303,6 +328,7 @@ input, select { min-height: 40px; border: 1px solid #cbd5e1; border-radius: 6px;
 }
 
 .backtest-form label,
+.backtest-capital > label,
 .constraint-row label {
   display: grid;
   gap: 5px;
@@ -310,6 +336,37 @@ input, select { min-height: 40px; border: 1px solid #cbd5e1; border-radius: 6px;
   font-size: 12px;
   font-weight: 700;
 }
+
+.board-settings {
+  min-width: 0;
+  margin: 0;
+  padding: 5px 0 0;
+  border: 0;
+}
+
+.board-settings legend {
+  padding: 0;
+  font-weight: 700;
+}
+
+.board-options,
+.backtest-capital,
+.cash-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+}
+
+.board-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.board-settings small { color: #667085; }
+.cash-presets button[aria-pressed="true"] { border-color: #2854b8; color: #2854b8; }
 
 .constraint-row {
   display: flex;

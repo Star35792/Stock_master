@@ -19,6 +19,7 @@ from app.repositories.market import (
 )
 from app.repositories.strategy import BacktestRepository
 from app.schemas.price_value_backtest import (
+    PriceValueBacktestEquity,
     PriceValueBacktestRequest,
     PriceValueBacktestResponse,
 )
@@ -252,7 +253,10 @@ class PriceValueBacktestService:
             "assumptions": payload.model_dump(mode="json"),
             "limitations": LIMITATIONS,
             "trades": [asdict(item) for item in result.trades],
-            "equity_curve": [asdict(item) for item in result.equity_curve],
+            "equity_curve": [
+                PriceValueBacktestEquity.model_validate(item, from_attributes=True).model_dump()
+                for item in result.equity_curve
+            ],
             "positions": [asdict(item) for item in result.positions],
             "decisions": [item.model_dump(mode="json") for item in decisions],
         }

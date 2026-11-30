@@ -30,7 +30,11 @@ onMounted(() => {
     :is-loading="isLoading"
     :source="source"
     @refresh="loadDashboard"
-  />
+  >
+    <template #actions>
+      <RouterLink class="secondary-action" to="/factors">新建因子回测</RouterLink>
+    </template>
+  </DashboardHeader>
 
   <RunTablesSection
     :backtests="displayOverview?.backtests"

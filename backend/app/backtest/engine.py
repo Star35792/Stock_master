@@ -1,19 +1,30 @@
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
-from typing import Any, Literal
+from decimal import ROUND_CEILING, ROUND_DOWN, Decimal
+from typing import Any, Literal, TypeGuard
 
+from app.backtest.cash_dividend import (
+    CashDividendAccrual,
+    ResearchCashDividend,
+    ResearchCashDividendLedger,
+)
 from app.backtest.fees import (
     LINEAR_COMMISSION_V1,
     FeeModel,
+    FeeResult,
     build_fee_model,
 )
 from app.backtest.tradability import AShareTradabilityPolicy
 from app.portfolio import PortfolioAsset, PortfolioBuilder, PortfolioConstraints
 
 ENGINE_VERSION = "daily_event_v4"
+
+
+def _positive_decimal(value: object) -> TypeGuard[Decimal]:
+    return isinstance(value, Decimal) and value.is_finite() and value > 0
 
 
 @dataclass(frozen=True)
@@ -51,6 +62,7 @@ class EquitySnapshot:
     cash: Decimal
     market_value: Decimal
     total_equity: Decimal
+    dividend_receivable: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -68,6 +80,95 @@ class BacktestExecutionEvent:
 
 
 @dataclass(frozen=True)
+class ResearchOpeningOrderPolicy:
+    """Compare fixed pre-auction quantities under declared fill assumptions."""
+
+    require_price_limits: bool = False
+    price_tick: Decimal = Decimal("0.01")
+    cash_floor_peak_fraction: Decimal | None = None
+    exit_below_cash_floor: bool = False
+    sell_open_delay: int = 0
+    cash_stress_growth_factor: Decimal | None = None
+
+    def __post_init__(self) -> None:
+        if self.price_tick not in {Decimal("0.01"), Decimal("0.001")}:
+            raise ValueError("unsupported research opening-order tick")
+        fraction = self.cash_floor_peak_fraction
+        if fraction is not None and (not fraction.is_finite() or not 0 <= fraction <= 1):
+            raise ValueError("cash floor peak fraction must be between zero and one")
+        if self.exit_below_cash_floor and fraction is None:
+            raise ValueError("cash floor exits require a cash floor")
+        if self.sell_open_delay < 0:
+            raise ValueError("sell open delay cannot be negative")
+        growth = self.cash_stress_growth_factor
+        if growth is not None and (
+            not growth.is_finite() or growth < 1 or not self.exit_below_cash_floor
+            or fraction is None or not 0 < fraction < 1
+        ):
+            raise ValueError("cash stress requires growth >= 1 and a single-asset cash floor exit")
+
+    def required_cash_reserve(self, prior_peak_equity: Decimal) -> Decimal:
+        fraction = self.cash_floor_peak_fraction
+        if fraction is None:
+            return Decimal(0)
+        return (prior_peak_equity * fraction).quantize(
+            Decimal("0.01"), rounding=ROUND_CEILING,
+        )
+
+    def spendable_buy_cash(self, cash: Decimal, prior_peak_equity: Decimal) -> Decimal:
+        if self.cash_floor_peak_fraction is None:
+            return cash
+        return max(Decimal(0), cash - self.required_cash_reserve(prior_peak_equity))
+
+    def cash_stress_budget(
+        self, cash: Decimal, peak: Decimal, receivable: Decimal,
+    ) -> "CashStressBudget | None":
+        if self.cash_stress_growth_factor is None:
+            return None
+        fraction = self.cash_floor_peak_fraction
+        assert fraction is not None
+        return CashStressBudget(cash, peak, receivable, fraction, self.cash_stress_growth_factor)
+
+
+@dataclass(frozen=True)
+class CashStressBudget:
+    """Settled cash required after further repricing and total noncash loss."""
+
+    cash: Decimal
+    peak: Decimal
+    receivable: Decimal
+    retained_fraction: Decimal
+    growth: Decimal
+
+    def fits(self, reserved: Decimal, marked_position: Decimal) -> bool:
+        cash = self.cash - reserved
+        stressed_peak = max(self.peak, cash + self.receivable + marked_position * self.growth)
+        return cash > self.retained_fraction * stressed_peak
+
+
+@dataclass(frozen=True)
+class FrozenOpeningOrder:
+    signal_date: date
+    execution_date: date
+    symbol: str
+    quantity_delta: int
+    buy_price_ceiling: Decimal | None
+    reserved_cash: Decimal
+
+
+@dataclass(frozen=True)
+class CashFloorExit:
+    trigger_date: date
+    sell_signal_date: date
+
+
+@dataclass(frozen=True)
+class PendingOpeningOrder:
+    order: FrozenOpeningOrder
+    next_execution_date: date
+
+
+@dataclass(frozen=True)
 class BacktestResult:
     initial_cash: Decimal
     final_equity: Decimal
@@ -76,6 +177,12 @@ class BacktestResult:
     positions: list[PositionSnapshot]
     equity_curve: list[EquitySnapshot]
     execution_events: list[BacktestExecutionEvent] = field(default_factory=list)
+    research_dividends: tuple[CashDividendAccrual, ...] = ()
+    frozen_opening_orders: tuple[FrozenOpeningOrder, ...] = ()
+    cash_floor_exits: tuple[CashFloorExit, ...] = ()
+    closing_opening_orders: dict[date, tuple[PendingOpeningOrder, ...]] = field(
+        default_factory=dict,
+    )
 
 
 class DailyEventBacktestEngine:
@@ -124,9 +231,31 @@ class DailyEventBacktestEngine:
         bars: list[Any],
         signals: list[TargetWeightSignal],
         execution_calendar: dict[str, list[date]],
+        research_cash_dividends: Sequence[ResearchCashDividend] = (),
+        assumed_dividend_tax_rate: Decimal = Decimal(0),
+        research_opening_orders: ResearchOpeningOrderPolicy | None = None,
+        research_observed_through: date | None = None,
     ) -> BacktestResult:
+        if research_cash_dividends and self.portfolio_constraints is not None:
+            raise ValueError("research cash dividends require unconstrained target weights")
+        if research_opening_orders and self.portfolio_constraints is not None:
+            raise ValueError("fixed opening orders require unconstrained target weights")
+        if research_observed_through is not None:
+            if research_opening_orders is None:
+                raise ValueError("an observed close requires research opening orders")
+            if (
+                any(bar.trade_date > research_observed_through for bar in bars)
+                or any(signal.signal_date > research_observed_through for signal in signals)
+                or any(
+                    event.ex_date > research_observed_through for event in research_cash_dividends
+                )
+            ):
+                raise ValueError("market inputs extend beyond the observed research close")
+        dividend_symbols = {event.symbol for event in research_cash_dividends}
         bars_by_date: dict[date, dict[str, Any]] = defaultdict(dict)
         for bar in bars:
+            if bar.symbol in dividend_symbols and getattr(bar, "adjust_type", None) != "none":
+                raise ValueError(f"research cash dividends require unadjusted bars: {bar.symbol}")
             if bar.symbol in bars_by_date[bar.trade_date]:
                 raise ValueError(
                     "duplicate market bar: "
@@ -174,21 +303,38 @@ class DailyEventBacktestEngine:
             symbol: tuple(sorted(set(days)))
             for symbol, days in execution_calendar.items()
         }
+        exit_symbol = None
+        if research_opening_orders is not None and research_opening_orders.exit_below_cash_floor:
+            if len(calendars) != 1 or any(bar.symbol not in calendars for bar in bars):
+                raise ValueError("cash floor exits require a single security")
+            exit_symbol = next(iter(calendars))
         timeline = sorted(
             set(bars_by_date).union(
                 day for days in calendars.values() for day in days
             )
         )
+        if research_observed_through is not None:
+            # Future calendar dates may schedule orders, but do not advance the ledger.
+            timeline = timeline[:bisect_right(timeline, research_observed_through)]
+        dividend_ledger = ResearchCashDividendLedger(
+            research_cash_dividends, tax_rate=assumed_dividend_tax_rate, calendars=calendars
+        )
 
         cash = self.initial_cash
+        highest_close_equity = self.initial_cash
         quantities: dict[str, int] = defaultdict(int)
         last_close: dict[str, Decimal] = {}
         pending_targets: dict[str, tuple[date, Decimal, date]] = {}
+        frozen_orders: dict[str, FrozenOpeningOrder] = {}
+        frozen_history: list[FrozenOpeningOrder] = []
         retry_sell_only: set[str] = set()
         trades: list[BacktestTrade] = []
         positions: list[PositionSnapshot] = []
         equity_curve: list[EquitySnapshot] = []
         execution_events: list[BacktestExecutionEvent] = []
+        active_cash_floor_exit = False
+        cash_floor_exits: list[CashFloorExit] = []
+        closing_opening_orders: dict[date, tuple[PendingOpeningOrder, ...]] = {}
 
         for trade_date in timeline:
             daily_bars = bars_by_date[trade_date]
@@ -203,14 +349,13 @@ class DailyEventBacktestEngine:
                     "missing trusted held-position bar on open date "
                     f"{trade_date.isoformat()}: {', '.join(missing_held_bars)}"
                 )
-            open_prices = {
-                symbol: bar.open for symbol, bar in daily_bars.items()
-            }
-            opening_equity = cash + sum(
-                Decimal(quantity)
-                * open_prices.get(symbol, last_close.get(symbol, Decimal()))
-                for symbol, quantity in quantities.items()
-            )
+            dividend_ledger.accrue_at_open(trade_date)
+            if research_opening_orders is None:
+                open_prices = {symbol: bar.open for symbol, bar in daily_bars.items()}
+                opening_equity = cash + dividend_ledger.receivable + sum(
+                    Decimal(quantity) * open_prices.get(symbol, last_close.get(symbol, Decimal()))
+                    for symbol, quantity in quantities.items()
+                )
             executable = {
                 symbol: target
                 for symbol, target in pending_targets.items()
@@ -234,10 +379,13 @@ class DailyEventBacktestEngine:
             orders = []
             for symbol, (signal_date, target_weight, _) in executable.items():
                 reference_price = daily_bars[symbol].open
-                target_quantity = self._round_lot(
-                    opening_equity * target_weight / reference_price
-                )
-                quantity_delta = target_quantity - quantities[symbol]
+                if research_opening_orders is None:
+                    target_quantity = self._round_lot(
+                        opening_equity * target_weight / reference_price
+                    )
+                    quantity_delta = target_quantity - quantities[symbol]
+                else:
+                    quantity_delta = frozen_orders[symbol].quantity_delta
                 if symbol in retry_sell_only and quantity_delta >= 0:
                     pending_targets.pop(symbol, None)
                     retry_sell_only.discard(symbol)
@@ -259,14 +407,43 @@ class DailyEventBacktestEngine:
                     pending_targets.pop(symbol, None)
             orders.sort(key=lambda order: (order[0], order[1], order[2]))
 
+            opening_buy_cash = cash
+            unfilled_full_exit_signal_date = None
             for is_buy, symbol, signal_date, quantity_delta in orders:
                 bar = daily_bars[symbol]
                 reference_price = bar.open
                 side = "buy" if is_buy else "sell"
-                tradability = self.tradability_policy.check(bar)
-                if (is_buy and not tradability.can_buy) or (
-                    not is_buy and not tradability.can_sell
-                ):
+                block_reason = None
+                fee_result = None
+                if research_opening_orders is not None:
+                    frozen_order = frozen_orders[symbol]
+                    sell_open_delay = research_opening_orders.sell_open_delay
+                    if not is_buy and sell_open_delay and (
+                        bisect_left(calendars[symbol], trade_date)
+                        - bisect_left(calendars[symbol], frozen_order.execution_date)
+                        < sell_open_delay
+                    ):
+                        block_reason = "frozen sell opening unavailable in stress"
+                    elif getattr(bar, "is_suspended", False):
+                        block_reason = "security is suspended"
+                    else:
+                        available_cash = cash
+                        if is_buy:
+                            available_cash = research_opening_orders.spendable_buy_cash(
+                                min(cash, opening_buy_cash), highest_close_equity,
+                            )
+                        fee_result, block_reason = self._quote_frozen_opening_order(
+                            frozen_order, bar, available_cash, research_opening_orders,
+                        )
+                if block_reason is None:
+                    tradability = self.tradability_policy.check(bar)
+                    if (is_buy and not tradability.can_buy) or (
+                        not is_buy and not tradability.can_sell
+                    ):
+                        block_reason = (
+                            tradability.reason or "trade unavailable under tradability policy"
+                        )
+                if block_reason is not None:
                     target_weight = executable[symbol][1]
                     retry_date = None
                     if not is_buy:
@@ -274,7 +451,10 @@ class DailyEventBacktestEngine:
                             symbol=symbol, signal_date=trade_date, calendars=calendars,
                         )
                     if retry_date is None:
+                        if not is_buy and symbol == exit_symbol and target_weight == 0:
+                            unfilled_full_exit_signal_date = signal_date
                         pending_targets.pop(symbol, None)
+                        frozen_orders.pop(symbol, None)
                         retry_sell_only.discard(symbol)
                     else:
                         pending_targets[symbol] = (signal_date, target_weight, retry_date)
@@ -286,11 +466,17 @@ class DailyEventBacktestEngine:
                         side=side,
                         target_weight=target_weight,
                         status="retry_scheduled" if retry_date else "blocked_final",
-                        reason=tradability.reason or "trade unavailable under tradability policy",
+                        reason=block_reason,
                         next_execution_date=retry_date,
                     ))
                     continue
-                if is_buy:
+                if research_opening_orders is not None:
+                    if fee_result is None:
+                        raise RuntimeError("frozen order reached execution without a quote")
+                    quantity = abs(quantity_delta)
+                    if not is_buy and quantity > quantities[symbol]:
+                        raise ValueError(f"frozen sell exceeds shares held: {symbol}")
+                elif is_buy:
                     quantity = self._affordable_quantity(
                         desired_quantity=quantity_delta,
                         reference_price=reference_price,
@@ -315,19 +501,21 @@ class DailyEventBacktestEngine:
                 else:
                     quantity = min(abs(quantity_delta), quantities[symbol])
 
-                fee_result = self.fee_model.apply(
-                    reference_price=reference_price,
-                    quantity=quantity,
-                    side=side,
-                    symbol=symbol,
-                    security_type=getattr(bar, "security_type", None),
-                    trade_date=trade_date,
-                )
+                if fee_result is None:
+                    fee_result = self.fee_model.apply(
+                        reference_price=reference_price,
+                        quantity=quantity,
+                        side=side,
+                        symbol=symbol,
+                        security_type=getattr(bar, "security_type", None),
+                        trade_date=trade_date,
+                    )
                 fill_price = fee_result.fill_price
                 commission = fee_result.total_fee
                 amount = Decimal(quantity) * fill_price
                 if is_buy:
                     cash -= amount + commission
+                    opening_buy_cash -= amount + commission
                     quantities[symbol] += quantity
                 else:
                     cash += amount - commission
@@ -346,8 +534,10 @@ class DailyEventBacktestEngine:
                     )
                 )
                 pending_targets.pop(symbol, None)
+                frozen_orders.pop(symbol, None)
                 retry_sell_only.discard(symbol)
 
+            cash += dividend_ledger.settle_at_close(trade_date, quantities)
             for symbol, bar in daily_bars.items():
                 last_close[symbol] = bar.close
             market_value = Decimal()
@@ -366,17 +556,60 @@ class DailyEventBacktestEngine:
                         market_value=value,
                     )
                 )
-            total_equity = cash + market_value
+            total_equity = cash + market_value + dividend_ledger.receivable
+            if research_opening_orders is not None:
+                highest_close_equity = max(highest_close_equity, total_equity)
             equity_curve.append(
                 EquitySnapshot(
                     trade_date=trade_date,
                     cash=cash,
                     market_value=market_value,
                     total_equity=total_equity,
+                    dividend_receivable=dividend_ledger.receivable,
                 )
             )
 
-            for signal in signals_by_date.get(trade_date, []):
+            closing_signals = signals_by_date.get(trade_date, [])
+            stress_budget = research_opening_orders.cash_stress_budget(
+                cash, highest_close_equity, dividend_ledger.receivable,
+            ) if research_opening_orders is not None else None
+            if exit_symbol is not None:
+                assert research_opening_orders is not None
+                if quantities[exit_symbol] == 0:
+                    active_cash_floor_exit = False
+                elif active_cash_floor_exit:
+                    closing_signals = []
+                elif (
+                    exit_symbol in daily_bars
+                    and (
+                        not stress_budget.fits(Decimal(0), market_value)
+                        if stress_budget is not None
+                        else cash < research_opening_orders.required_cash_reserve(
+                            highest_close_equity,
+                        )
+                    )
+                ):
+                    active_cash_floor_exit = True
+                    pending_exit = pending_targets.get(exit_symbol)
+                    if pending_exit is not None and pending_exit[1] == 0:
+                        unfilled_full_exit_signal_date = pending_exit[0]
+                    if unfilled_full_exit_signal_date is not None:
+                        cash_floor_exits.append(
+                            CashFloorExit(trade_date, unfilled_full_exit_signal_date)
+                        )
+                        closing_signals = []
+                    else:
+                        cash_floor_exits.append(CashFloorExit(trade_date, trade_date))
+                        closing_signals = [TargetWeightSignal(trade_date, exit_symbol, Decimal(0))]
+            if research_opening_orders is not None and closing_signals:
+                closing_signals = sorted(closing_signals, key=lambda signal: signal.symbol)
+                replaced = {signal.symbol for signal in closing_signals}
+                buy_cash = research_opening_orders.spendable_buy_cash(cash, highest_close_equity)
+                unreserved_cash = buy_cash - sum(
+                    frozen_orders[symbol].reserved_cash
+                    for symbol in pending_targets if symbol not in replaced
+                )
+            for signal in closing_signals:
                 previous = pending_targets.get(signal.symbol)
                 retry_sell_only.discard(signal.symbol)
                 if previous is not None and previous[2] > trade_date:
@@ -397,10 +630,31 @@ class DailyEventBacktestEngine:
                 )
                 if scheduled_date is None:
                     continue
+                if research_opening_orders is not None:
+                    args = (
+                        signal, scheduled_date, daily_bars.get(signal.symbol), total_equity,
+                        quantities[signal.symbol], unreserved_cash,
+                    )
+                    tick = research_opening_orders.price_tick
+                    if stress_budget is None:
+                        frozen = self._freeze_opening_order(*args, price_tick=tick)
+                    else:
+                        frozen = self._freeze_opening_order(
+                            *args, price_tick=tick, stress_budget=stress_budget,
+                        )
+                    frozen_orders[signal.symbol] = frozen
+                    frozen_history.append(frozen)
+                    unreserved_cash -= frozen.reserved_cash
                 pending_targets[signal.symbol] = (
                     signal.signal_date,
                     signal.target_weight,
                     scheduled_date,
+                )
+            if research_observed_through is not None:
+                closing_opening_orders[trade_date] = tuple(
+                    PendingOpeningOrder(frozen_orders[symbol], pending_targets[symbol][2])
+                    for symbol in sorted(pending_targets)
+                    if frozen_orders[symbol].quantity_delta
                 )
 
         final_equity = (
@@ -414,7 +668,142 @@ class DailyEventBacktestEngine:
             positions=positions,
             equity_curve=equity_curve,
             execution_events=execution_events,
+            research_dividends=tuple(dividend_ledger.accruals.values()),
+            frozen_opening_orders=tuple(frozen_history),
+            cash_floor_exits=tuple(cash_floor_exits),
+            closing_opening_orders=closing_opening_orders,
         )
+
+    def _freeze_opening_order(
+        self,
+        signal: TargetWeightSignal,
+        execution_date: date,
+        close_bar: Any,
+        equity: Decimal,
+        held: int,
+        cash: Decimal,
+        *,
+        price_tick: Decimal,
+        stress_budget: CashStressBudget | None = None,
+    ) -> FrozenOpeningOrder:
+        if signal.target_weight == 0:
+            return FrozenOpeningOrder(
+                signal.signal_date, execution_date, signal.symbol, -held, None, Decimal(0)
+            )
+        close = getattr(close_bar, "close", None)
+        if (
+            not _positive_decimal(close)
+            or getattr(close_bar, "adjust_type", None) != "none"
+            or getattr(close_bar, "is_suspended", False)
+        ):
+            raise ValueError(f"missing unadjusted tradable signal close: {signal.symbol}")
+        delta = self._round_lot(equity * signal.target_weight / close) - held
+        if delta <= 0:
+            return FrozenOpeningOrder(
+                signal.signal_date, execution_date, signal.symbol, delta, None, Decimal(0)
+            )
+        ceiling = (close * Decimal("1.10")).quantize(price_tick, rounding=ROUND_DOWN)
+        if ceiling <= 0:
+            raise ValueError(f"invalid opening buy ceiling: {signal.symbol}")
+        fee_args = {
+            "symbol": signal.symbol,
+            "security_type": getattr(close_bar, "security_type", None),
+            "trade_date": execution_date,
+        }
+        if stress_budget is not None:
+            quantity, limit, reserve = self._cash_stress_buy(
+                close, held, delta, ceiling, price_tick, stress_budget, fee_args,
+            )
+            return FrozenOpeningOrder(
+                signal.signal_date, execution_date, signal.symbol, quantity, limit, reserve,
+            )
+        delta = self._affordable_quantity(
+            desired_quantity=delta, reference_price=ceiling, cash=cash, **fee_args,
+        )
+        reserve = Decimal(0)
+        if delta:
+            quote = self.fee_model.apply(
+                reference_price=ceiling, quantity=delta, side="buy", **fee_args,
+            )
+            reserve = delta * quote.fill_price + quote.total_fee
+        return FrozenOpeningOrder(
+            signal.signal_date, execution_date, signal.symbol, delta, ceiling, reserve
+        )
+
+    def _cash_stress_buy(
+        self, close: Decimal, held: int, desired: int, ceiling: Decimal, tick: Decimal,
+        budget: CashStressBudget, fee_args: dict,
+    ) -> tuple[int, Decimal | None, Decimal]:
+        def quote(price: Decimal, quantity: int) -> FeeResult:
+            return self.fee_model.apply(reference_price=price, quantity=quantity, side="buy",
+                                        **fee_args)
+
+        def reserve_at(price: Decimal, quantity: int) -> Decimal:
+            fill = quote(price, quantity)
+            return quantity * fill.fill_price + fill.total_fee
+
+        # A buy is only considered if its limit could admit a fill at the known close.
+        minimum = quote(close, self.lot_size).fill_price.quantize(tick, rounding=ROUND_CEILING)
+        if minimum > ceiling:
+            return 0, None, Decimal(0)
+        low, high = 0, desired // self.lot_size
+        while low < high:
+            candidate = (low + high + 1) // 2
+            quantity = candidate * self.lot_size
+            if budget.fits(reserve_at(minimum, quantity), (held + quantity) * close):
+                low = candidate
+            else:
+                high = candidate - 1
+        quantity = low * self.lot_size
+        if not quantity:
+            return 0, None, Decimal(0)
+
+        # Keep the largest valid protection price without ever rounding the budget up.
+        low, high = int(minimum / tick), int(ceiling / tick)
+        position_value = (held + quantity) * close
+        while low < high:
+            candidate = (low + high + 1) // 2
+            if budget.fits(reserve_at(tick * candidate, quantity), position_value):
+                low = candidate
+            else:
+                high = candidate - 1
+        limit = tick * low
+        return quantity, limit, reserve_at(limit, quantity)
+
+    def _quote_frozen_opening_order(
+        self,
+        order: FrozenOpeningOrder,
+        bar: Any,
+        cash: Decimal,
+        policy: ResearchOpeningOrderPolicy,
+    ) -> tuple[FeeResult | None, str | None]:
+        if not _positive_decimal(bar.open) or getattr(bar, "adjust_type", None) != "none":
+            return None, "missing unadjusted positive opening quote"
+        up, down = getattr(bar, "limit_up", None), getattr(bar, "limit_down", None)
+        if any(limit is not None and not _positive_decimal(limit) for limit in (up, down)):
+            return None, "invalid opening price limits"
+        complete = _positive_decimal(down) and _positive_decimal(up) and down < up
+        if up is not None and down is not None and not complete:
+            return None, "invalid opening price limits"
+        if policy.require_price_limits and not complete:
+            return None, "missing or invalid opening price limits"
+        quantity = abs(order.quantity_delta)
+        is_buy = order.quantity_delta > 0
+        quote = self.fee_model.apply(
+            reference_price=bar.open, quantity=quantity, side="buy" if is_buy else "sell",
+            symbol=order.symbol, security_type=getattr(bar, "security_type", None),
+            trade_date=bar.trade_date,
+        )
+        if complete and not (down <= quote.fill_price <= up and down <= bar.open <= up):
+            return None, "opening quote or modeled fill outside price limits"
+        if order.buy_price_ceiling is not None and quote.fill_price > order.buy_price_ceiling:
+            return None, "modeled fill exceeds frozen buy ceiling"
+        cash_cost = quantity * quote.fill_price + quote.total_fee
+        if is_buy and cash_cost > min(cash, order.reserved_cash):
+            return None, "frozen buy exceeds auction cash or reserved cash"
+        if not is_buy and quote.total_fee > cash + quantity * quote.fill_price:
+            return None, "frozen sell proceeds and cash cannot cover fees"
+        return quote, None
 
     def _apply_portfolio_constraints(
         self,

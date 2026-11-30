@@ -7,6 +7,9 @@ from app.models.market import CorporateAction
 
 
 class CorporateActionRepository:
+    def add_many(self, db: Session, actions: list[CorporateAction]) -> None:
+        db.add_all(actions)
+
     def list_for_symbols_date_range(
         self,
         db: Session,

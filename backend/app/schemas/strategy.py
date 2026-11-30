@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.market.stock_board import StockBoard
 from app.strategies import MinimumScorePolicy, WeightingMode
 
 
@@ -237,6 +238,10 @@ class FactorSelectionBacktestRequest(BaseModel):
     allowed_security_types: set[Literal["stock", "etf", "index"]] = Field(
         default_factory=lambda: {"stock"}
     )
+    allowed_boards: set[StockBoard] | None = Field(
+        default=None, min_length=1,
+        description="A-share stock boards. Excludes other security types when set.",
+    )
     coverage_ratio: Decimal | None = Field(default=None, gt=0, le=1)
     weighting_mode: WeightingMode = WeightingMode.EQUAL_WEIGHT_FULLY_INVESTED
     minimum_score_policy: MinimumScorePolicy = MinimumScorePolicy.ALWAYS_FULLY_INVESTED
@@ -246,7 +251,7 @@ class FactorSelectionBacktestRequest(BaseModel):
     start_date: date
     end_date: date
     adjust_type: Literal["none", "qfq", "hfq"] = "qfq"
-    initial_cash: Decimal = Field(gt=0)
+    initial_cash: Decimal = Field(gt=0, max_digits=24, decimal_places=4)
     commission_rate: Decimal = Field(default=Decimal("0.0003"), ge=0)
     slippage_bps: Decimal = Field(default=Decimal("2"), ge=0)
     lot_size: int = Field(default=100, gt=0)
@@ -273,6 +278,8 @@ class FactorSelectionBacktestRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_weighting_mode_and_invested_weight(self) -> FactorSelectionBacktestRequest:
+        if self.allowed_boards is not None and "stock" not in self.allowed_security_types:
+            raise ValueError("allowed_boards requires stock in allowed_security_types")
         if (
             self.weighting_mode is WeightingMode.EQUAL_WEIGHT_FULLY_INVESTED
             and self.minimum_score_policy is MinimumScorePolicy.HOLD_CASH_WHEN_NO_CANDIDATE
@@ -422,6 +429,10 @@ class RollingFactorSelectionBacktestRequest(BaseModel):
     allowed_security_types: set[Literal["stock", "etf", "index"]] = Field(
         default_factory=lambda: {"stock"}
     )
+    allowed_boards: set[StockBoard] | None = Field(
+        default=None, min_length=1,
+        description="A-share listing boards for both training and test windows.",
+    )
     coverage_ratio: Decimal | None = Field(default=None, gt=0, le=1)
     weighting_mode: WeightingMode = WeightingMode.EQUAL_WEIGHT_FULLY_INVESTED
     minimum_score_policy: MinimumScorePolicy = MinimumScorePolicy.ALWAYS_FULLY_INVESTED
@@ -429,7 +440,7 @@ class RollingFactorSelectionBacktestRequest(BaseModel):
     invested_weight: Decimal = Field(default=Decimal("1"), gt=0, le=1)
     portfolio_constraints: BacktestPortfolioConstraintsRequest | None = None
     adjust_type: Literal["none", "qfq", "hfq"] = "qfq"
-    initial_cash: Decimal = Field(gt=0)
+    initial_cash: Decimal = Field(gt=0, max_digits=24, decimal_places=4)
     commission_rate: Decimal = Field(default=Decimal("0.0003"), ge=0)
     slippage_bps: Decimal = Field(default=Decimal("2"), ge=0)
     lot_size: int = Field(default=100, gt=0)
@@ -471,6 +482,11 @@ class RollingFactorSelectionBacktestRequest(BaseModel):
     def validate_weighting_mode_and_invested_weight(
         self,
     ) -> RollingFactorSelectionBacktestRequest:
+        if self.allowed_boards is not None:
+            if "stock" not in self.allowed_security_types:
+                raise ValueError("allowed_boards requires stock in allowed_security_types")
+            if self.exchange == "HK":
+                raise ValueError("allowed_boards requires a mainland rolling calendar")
         if (
             self.weighting_mode is WeightingMode.EQUAL_WEIGHT_FULLY_INVESTED
             and self.minimum_score_policy is MinimumScorePolicy.HOLD_CASH_WHEN_NO_CANDIDATE

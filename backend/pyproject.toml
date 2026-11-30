@@ -11,6 +11,7 @@ dependencies = [
     "duckdb-engine>=0.17.0",
     "fastapi[standard]>=0.116.0",
     "pydantic-settings>=2.10.0",
+    "pypdf>=6,<7",
     "pytz>=2026.2",
     "pyyaml>=6.0.3",
     "sqlalchemy>=2.0.0",

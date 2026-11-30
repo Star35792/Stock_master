@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.backtest import DailyEventBacktestEngine
+from app.market.stock_board import StockBoard
 from app.schemas.strategy import QuantileBacktestRequest
 from app.services import StrategyResearchService
 from app.services.training_factor_selector import TrainingSelectionPolicy
@@ -572,6 +573,42 @@ def test_strategy_research_service_reuses_existing_training_artifact() -> None:
 
     assert len(training_artifact_repository.artifacts) == first_artifact_count
     assert len(backtest_service.calls) == first_calls + 4
+
+
+def test_rolling_board_contract_binds_distinct_training_universes() -> None:
+    class BoardFactors(FakeFactorValueRepository):
+        def list_for_cross_section(self, db, **kwargs):
+            rows = super().list_for_cross_section(db, **kwargs)
+            for row in rows:
+                row.symbol = {"AAA": "600001.SH", "BBB": "302132.SZ"}[row.symbol]
+            return rows
+
+    backtests = FakeBacktestService()
+    artifacts = FakeTrainingArtifactRepository()
+    service = StrategyResearchService(
+        factor_value_repository=BoardFactors(),
+        security_repository=FakeSecurityRepository(),
+        trading_calendar_repository=FakeTradingCalendarRepository(),
+        backtest_service=backtests,
+        training_artifact_repository=artifacts,
+    )
+    for board, symbol in ((StockBoard.SH_MAIN, "600001.SH"), (StockBoard.CHINEXT, "302132.SZ")):
+        result = service.run_rolling_factor_selection(
+            object(), exchange="SH", start_date=date(2026, 1, 2), end_date=date(2026, 1, 8),
+            training_days=3, test_days=2, step_days=2, name="board-rolling",
+            factor_specs=[FactorScoreSpec("momentum_20", "v1-qfq")], top_n=1,
+            allowed_security_types={"stock"}, allowed_boards={board}, adjust_type="qfq",
+            initial_cash=Decimal("50000"), commission_rate=Decimal("0.0003"),
+            slippage_bps=Decimal("2"), lot_size=100, code_version="test", data_version="test",
+        )
+        artifact = artifacts.artifacts[-1]
+        assert artifact.window_id == result.windows[0].window.window_id
+        assert artifact.training_input_snapshot["symbol_universe"] == [symbol]
+        assert artifact.training_input_snapshot["factor_frame"]["row_count"] == 3
+        assert backtests.kwargs["research_contract"]["allowed_boards"] == [board.value]
+        assert {signal.symbol for signal in backtests.kwargs["signals"]} == {symbol}
+    assert len({artifact.window_id for artifact in artifacts.artifacts}) == 2
+    assert len({artifact.artifact_hash for artifact in artifacts.artifacts}) == 2
 
 
 def test_strategy_research_service_rejects_artifact_hash_mismatch() -> None:

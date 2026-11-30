@@ -98,7 +98,7 @@ class ResearchValidationReportService:
             candidate_contract = self._comparison_contract(run)
             conflicts.update(
                 key
-                for key in comparison_contract
+                for key in comparison_contract.keys() | candidate_contract.keys()
                 if candidate_contract.get(key) != comparison_contract.get(key)
             )
         if conflicts:
@@ -164,6 +164,8 @@ class ResearchValidationReportService:
         contract = {
             key: run.parameters.get(key) for key in _COMPARABLE_PARAMETER_KEYS
         }
+        if run.parameters.get("allowed_boards") is not None:
+            contract["allowed_boards"] = run.parameters["allowed_boards"]
         contract.update(
             {
                 "strategy_name": run.strategy_name,

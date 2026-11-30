@@ -33,6 +33,9 @@
 
 - 查行情、看缺口或排查同步失败。[行情](http://127.0.0.1:5173/market) · [数据质量](http://127.0.0.1:5173/quality) · [运维](http://127.0.0.1:5173/operations)
 - 选股、查回测或管理持仓。[研究](http://127.0.0.1:5173/research) · [回测](http://127.0.0.1:5173/backtests) · [持仓](http://127.0.0.1:5173/positions)
+- 在[因子工作区](http://127.0.0.1:5173/factors)确认因子方向后，可多选交易板块，使用资金预设或输入自定义金额，再预检或发起回测。回测详情会显示当次设置。
+
+因子回测 `POST /api/v1/strategy-research/factor-selection/backtests`、同路径的 `/preflight`、`/batch`（每项分别配置）及 `POST /api/v1/strategy-research/rolling-backtests` 接受 `initial_cash`（元，正十进制金额，最多 4 位小数）和可选 `allowed_boards`（非空数组，可选 `sh_main`、`sz_main`、`chinext`、`star`、`bse`）。省略板块字段即不限板块。填写时只保留指定板块内的股票，并要求 `allowed_security_types` 包含 `stock`。
 
 运维日线同步的任务结果 `recheck` 显示目标交易日、实际覆盖日和复查原因。目标日覆盖达到 95% 才闭合。 [同步复查说明](aiDoc/research/20261128-2331-stock-signal-sync-target-recheck.md)
 

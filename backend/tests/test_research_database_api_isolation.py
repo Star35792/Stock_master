@@ -284,6 +284,78 @@ def test_factor_selection_single_and_batch_persist_in_research_database(
         )) == 0
 
 
+def test_board_filter_and_capital_drive_real_backtest_trades(split_api, monkeypatch):
+    client, market, _ = split_api
+    with Session(market) as db:
+        for symbol, exchange in (("600002.SH", "SH"), ("302132.SZ", "SZ")):
+            db.add(Security(
+                symbol=symbol, name=symbol, security_type="stock", exchange=exchange,
+                currency="CNY", is_active=True,
+            ))
+        for day in range(5, 10):
+            db.add(DailyBar(
+                symbol="600002.SH", security_type="stock", trade_date=date(2026, 1, day),
+                adjust_type="none", open=Decimal(10), close=Decimal(10),
+                high=Decimal(10), low=Decimal(10), volume=Decimal(100000),
+                source_name="fixture", quality_status="trusted", is_suspect=False,
+                limit_up=Decimal(100), limit_down=Decimal(1),
+            ))
+        db.commit()
+
+    class FixtureFactors:
+        def list_for_cross_section(self, db, **kwargs):
+            return [
+                SimpleNamespace(trade_date=date(2026, 1, day), symbol=symbol,
+                                value=Decimal(score), run_id=1)
+                for day, symbol, score in (
+                    (5, "600001.SH", 1), (5, "302132.SZ", 99),
+                    (6, "302132.SZ", 99), (7, "600002.SH", 1),
+                )
+            ]
+
+    monkeypatch.setattr(
+        strategy_research_routes, "service",
+        StrategyResearchService(
+            factor_value_repository=FixtureFactors(),
+            backtest_service=DailyBacktestService(research_read_source="control"),
+        ),
+    )
+    root = "/api/v1/strategy-research/factor-selection/backtests"
+    high_cash = {**_factor_selection_payload("board-high"), "allowed_boards": ["sh_main"]}
+    low_cash = {**high_cash, "name": "board-low", "initial_cash": "100.1234"}
+
+    preview = client.post(f"{root}/preflight", json=low_cash)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["runnable_now"]
+    assert any(check["code"] == "no_fills" for check in preview.json()["checks"])
+    empty_pool = {**high_cash, "allowed_boards": ["bse"]}
+    preview = client.post(f"{root}/preflight", json=empty_pool)
+    assert preview.status_code == 200, preview.text
+    assert not preview.json()["runnable_now"]
+    assert preview.json()["checks"][-1]["code"] == "board"
+    assert client.post(root, json=empty_pool).status_code == 422
+    assert client.post(root, json={**high_cash, "allowed_boards": []}).status_code == 422
+    assert client.post(root, json={**high_cash, "initial_cash": "0"}).status_code == 422
+
+    batch = client.post(f"{root}/batch", json={"runs": [high_cash, low_cash]})
+    assert batch.status_code == 200, batch.text
+    high, low = batch.json()
+    assert high["status"] == low["status"] == "success", batch.text
+    assert low["result"]["trade_count"] == 0
+    assert Decimal(low["result"]["final_equity"]) == Decimal("100.1234")
+    run_url = f"/api/v1/backtests/runs/{high['result']['run_id']}"
+    run = client.get(run_url).json()
+    assert run["parameters"]["allowed_boards"] == ["sh_main"]
+    assert run["parameters"]["strategy_input_snapshot"]["row_count"] == 2
+    assert Decimal(run["initial_cash"]) == Decimal(10000)
+    trades = client.get(f"{run_url}/trades").json()["items"]
+    assert [(item["symbol"], item["side"], item["quantity"]) for item in trades] == [
+        ("600001.SH", "buy", 1200),
+        ("600001.SH", "sell", 1200),
+        ("600002.SH", "buy", 1500),
+    ]
+
+
 def test_factor_selection_batch_rolls_back_failed_item_before_next_commit(
     split_api, monkeypatch
 ):

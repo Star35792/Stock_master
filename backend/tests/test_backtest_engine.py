@@ -4,8 +4,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.backtest import AShareCostFeeModel, DailyEventBacktestEngine, TargetWeightSignal
-from app.backtest.engine import ENGINE_VERSION
+from app.backtest import (
+    AShareCostFeeModel,
+    DailyEventBacktestEngine,
+    TargetWeightSignal,
+    TradabilityCheck,
+)
+from app.backtest.cash_dividend import ResearchCashDividend
+from app.backtest.engine import ENGINE_VERSION, ResearchOpeningOrderPolicy
 
 
 def _bar(trade_date: date, symbol: str, open_: str, close: str) -> SimpleNamespace:
@@ -22,6 +28,362 @@ def _calendar(*symbols: str) -> dict[str, list[date]]:
         symbol: [date(2026, 7, 1), date(2026, 7, 2), date(2026, 7, 3)]
         for symbol in symbols
     }
+
+
+def _opening_bar(day: date, symbol: str, open_price: str, close_price: str) -> SimpleNamespace:
+    bar = _bar(day, symbol, open_price, close_price)
+    bar.adjust_type = "none"
+    return bar
+
+
+def test_frozen_auction_orders_are_invariant_to_future_open() -> None:
+    calendar = _calendar("AAA")
+    first, fill_day, end = calendar["AAA"]
+    engine = DailyEventBacktestEngine(initial_cash=Decimal(100_000))
+
+    def replay(open_price: str):
+        return engine.run(
+            bars=[_opening_bar(first, "AAA", "10", "10"),
+                  _opening_bar(fill_day, "AAA", open_price, open_price),
+                  _opening_bar(end, "AAA", "10", "10")],
+            signals=[TargetWeightSignal(first, "AAA", Decimal("0.5"))],
+            execution_calendar=calendar, research_opening_orders=ResearchOpeningOrderPolicy(),
+        )
+
+    first_open, higher_open, gap_up = map(replay, ("10", "10.50", "11.01"))
+    assert first_open.frozen_opening_orders == higher_open.frozen_opening_orders
+    assert first_open.frozen_opening_orders == gap_up.frozen_opening_orders
+    assert first_open.frozen_opening_orders[0].buy_price_ceiling == Decimal(11)
+    assert first_open.trades[0].quantity == higher_open.trades[0].quantity == 5000
+    assert not gap_up.trades
+    assert gap_up.execution_events[0].reason == "modeled fill exceeds frozen buy ceiling"
+
+
+def test_frozen_etf_buy_ceiling_uses_its_price_tick() -> None:
+    calendar = _calendar("AAA")
+    first, _, _ = calendar["AAA"]
+    result = DailyEventBacktestEngine(initial_cash=Decimal(100_000)).run(
+        bars=[_opening_bar(day, "AAA", "4.005", "4.005") for day in calendar["AAA"]],
+        signals=[TargetWeightSignal(first, "AAA", Decimal("0.5"))],
+        execution_calendar=calendar,
+        research_opening_orders=ResearchOpeningOrderPolicy(price_tick=Decimal("0.001")),
+    )
+    assert result.frozen_opening_orders[0].buy_price_ceiling == Decimal("4.405")
+
+
+def test_frozen_buy_cannot_use_same_auction_sell_proceeds() -> None:
+    calendar = _calendar("AAA", "BBB")
+    first, second, third = calendar["AAA"]
+    bars = [
+        _opening_bar(day, symbol, open_price, close_price)
+        for day in calendar["AAA"]
+        for symbol, open_price, close_price in (
+            ("AAA", "10" if day == first else "11", "10" if day == first else "11"),
+            ("BBB", "10", "10"),
+        )
+    ]
+    signals = [
+        TargetWeightSignal(first, "AAA", Decimal(1)),
+        TargetWeightSignal(second, "AAA", Decimal(0)),
+        TargetWeightSignal(second, "BBB", Decimal(1)),
+    ]
+    engine = DailyEventBacktestEngine(
+        initial_cash=Decimal(1100), commission_rate=Decimal(0), slippage_bps=Decimal(0),
+    )
+    previous = engine.run(bars=bars, signals=signals, execution_calendar=calendar)
+    frozen = engine.run(
+        bars=bars, signals=signals, execution_calendar=calendar,
+        research_opening_orders=ResearchOpeningOrderPolicy(),
+    )
+    assert [(row.symbol, row.side, row.quantity) for row in frozen.trades] == [
+        ("AAA", "buy", 100), ("AAA", "sell", 100),
+    ]
+    assert len(previous.trades) == 3 and previous.trades[-1].trade_date == third
+    assert previous.trades[-1].symbol == "BBB"
+    assert frozen.frozen_opening_orders[-1].quantity_delta == 0
+    assert frozen.final_equity == 1100
+
+
+def test_cash_floor_sizes_new_buys_against_the_observed_peak_before_open() -> None:
+    days = [date(2026, 7, n) for n in (1, 2, 3, 6, 7)]
+    signals = [
+        TargetWeightSignal(days[0], "AAA", Decimal("0.25")),
+        TargetWeightSignal(days[3], "AAA", Decimal("0.40")),
+    ]
+    engine = DailyEventBacktestEngine(
+        initial_cash=Decimal(100_000), commission_rate=Decimal(0), slippage_bps=Decimal(0),
+    )
+    policy = ResearchOpeningOrderPolicy(
+        price_tick=Decimal("0.001"), cash_floor_peak_fraction=Decimal("0.70"),
+    )
+    for next_open in ("3.99", "4.70"):
+        bars = [
+            _opening_bar(day, "AAA", opened, close)
+            for day, opened, close in zip(
+                days, ("4", "4", "4.4", "4.84", next_open),
+                ("4", "4.4", "4.84", "4.36", "4.36"), strict=True,
+            )
+        ]
+        result = engine.run(
+            bars=bars, signals=signals, execution_calendar={"AAA": days},
+            research_opening_orders=policy,
+        )
+        assert result.frozen_opening_orders[-1].quantity_delta == 300
+        assert result.trades[-1].quantity == 300
+        assert result.trades[-1].cash_after >= Decimal("73645.60")
+
+
+def test_older_frozen_buy_is_rejected_after_the_known_peak_rises() -> None:
+    first, second, third, fourth = [date(2026, 7, n) for n in (1, 2, 3, 6)]
+    engine = DailyEventBacktestEngine(
+        initial_cash=Decimal(100_000), commission_rate=Decimal(0), slippage_bps=Decimal(0),
+    )
+    result = engine.run(
+        bars=[
+            *[_opening_bar(day, "AAA", price, price) for day, price in
+              ((first, "10"), (second, "10"), (third, "14"), (fourth, "14"))],
+            _opening_bar(second, "BBB", "10", "10"),
+            _opening_bar(fourth, "BBB", "10", "10"),
+        ],
+        signals=[TargetWeightSignal(first, "AAA", Decimal("0.20")),
+                 TargetWeightSignal(second, "BBB", Decimal("0.10"))],
+        execution_calendar={"AAA": [first, second, third, fourth], "BBB": [second, fourth]},
+        research_opening_orders=ResearchOpeningOrderPolicy(cash_floor_peak_fraction=Decimal("0.70")),
+    )
+    assert result.frozen_opening_orders[-1].quantity_delta == 900
+    assert [trade.symbol for trade in result.trades] == ["AAA"]
+    assert result.execution_events[-1].trade_date == fourth
+    assert result.execution_events[-1].side == "buy"
+
+
+def test_cash_floor_exit_keeps_first_signal_and_size_through_blocked_openings() -> None:
+    days = [date(2026, 7, n) for n in (1, 2, 3, 6, 7, 8, 9)]
+    bars = [
+        _opening_bar(day, "AAA", opened, close)
+        for day, opened, close in zip(
+            days, ("4", "4", "4.4", "4.84", "5.10", "5.00", "4.80"),
+            ("4", "4.4", "4.84", "5.324", "5.10", "5.00", "4.80"), strict=True,
+        )
+    ]
+    signals = [TargetWeightSignal(days[0], "AAA", Decimal("0.25")),
+               TargetWeightSignal(days[4], "AAA", Decimal("0.25"))]
+    engine = DailyEventBacktestEngine(
+        initial_cash=Decimal(100_000), commission_rate=Decimal(0), slippage_bps=Decimal(0),
+    )
+    policy = ResearchOpeningOrderPolicy(
+        cash_floor_peak_fraction=Decimal("0.70"), exit_below_cash_floor=True, sell_open_delay=2,
+    )
+    prefix = engine.run(
+        bars=bars[:4], signals=signals[:1], execution_calendar={"AAA": days[:4]},
+        research_opening_orders=policy,
+    )
+    assert [event.trigger_date for event in prefix.cash_floor_exits] == [days[3]]
+    assert len(prefix.frozen_opening_orders) == 1
+
+    cut_at_retry = engine.run(
+        bars=bars[:5], signals=signals, execution_calendar={"AAA": days[:5]},
+        research_opening_orders=policy,
+    )
+    assert cut_at_retry.cash_floor_exits == prefix.cash_floor_exits
+    assert len(cut_at_retry.trades) == 1
+
+    result = engine.run(
+        bars=bars, signals=signals, execution_calendar={"AAA": days},
+        research_opening_orders=policy,
+    )
+    assert result.cash_floor_exits == prefix.cash_floor_exits
+    assert len(result.frozen_opening_orders) == 2
+    sell = result.frozen_opening_orders[-1]
+    assert (sell.signal_date, sell.execution_date, sell.quantity_delta) == (days[3], days[4], -6200)
+    assert [event.trade_date for event in result.execution_events] == days[4:6]
+    assert [(trade.signal_date, trade.trade_date, trade.quantity) for trade in result.trades
+            if trade.side == "sell"] == [(days[3], days[6], 6200)]
+
+    ordinary_exit_signals = [
+        signals[0], TargetWeightSignal(days[2], "AAA", Decimal(0)), signals[1],
+    ]
+    promoted = engine.run(
+        bars=bars, signals=ordinary_exit_signals,
+        execution_calendar={"AAA": days}, research_opening_orders=policy,
+    )
+    promoted_dates = [(event.trigger_date, event.sell_signal_date)
+                      for event in promoted.cash_floor_exits]
+    assert promoted_dates == [(days[3], days[2])]
+    assert [(trade.signal_date, trade.trade_date, trade.quantity) for trade in promoted.trades
+            if trade.side == "sell"] == [(days[2], days[5], 6200)]
+    final_open_failed = engine.run(
+        bars=bars[:4], signals=ordinary_exit_signals[:2],
+        execution_calendar={"AAA": days[:4]}, research_opening_orders=policy,
+    )
+    assert final_open_failed.cash_floor_exits == promoted.cash_floor_exits
+
+
+def test_observed_close_can_plan_the_next_open_but_rejects_future_quotes() -> None:
+    first, second, _ = _calendar("AAA")["AAA"]
+    closed = _opening_bar(first, "AAA", "4", "4")
+    future = _opening_bar(second, "AAA", "4.10", "4.10")
+    engine = DailyEventBacktestEngine(initial_cash=Decimal(100_000))
+    kwargs = {
+        "signals": [TargetWeightSignal(first, "AAA", Decimal("0.10"))],
+        "execution_calendar": {"AAA": [first, second]},
+        "research_opening_orders": ResearchOpeningOrderPolicy(),
+        "research_observed_through": first,
+    }
+    result = engine.run(bars=[closed], **kwargs)
+    assert [point.trade_date for point in result.equity_curve] == [first]
+    assert not result.trades
+    pending, = result.closing_opening_orders[first]
+    assert pending.order.signal_date == first
+    assert pending.next_execution_date == second
+    assert pending.order.quantity_delta == 2500
+    with pytest.raises(ValueError, match="beyond the observed research close"):
+        engine.run(bars=[closed, future], **kwargs)
+
+
+def test_ordinary_exit_can_be_replaced_when_no_cash_floor_exit_has_triggered() -> None:
+    days = [date(2026, 7, n) for n in (1, 2, 3, 6)]
+    engine = DailyEventBacktestEngine(
+        initial_cash=Decimal(100_000), commission_rate=Decimal(0), slippage_bps=Decimal(0),
+    )
+    result = engine.run(
+        bars=[_opening_bar(day, "AAA", "4", "4") for day in days],
+        signals=[TargetWeightSignal(days[0], "AAA", Decimal("0.10")),
+                 TargetWeightSignal(days[1], "AAA", Decimal(0)),
+                 TargetWeightSignal(days[2], "AAA", Decimal("0.20"))],
+        execution_calendar={"AAA": days},
+        research_opening_orders=ResearchOpeningOrderPolicy(
+            cash_floor_peak_fraction=Decimal("0.70"), exit_below_cash_floor=True,
+            sell_open_delay=1,
+        ),
+    )
+    assert result.cash_floor_exits == ()
+    assert [(trade.trade_date, trade.side) for trade in result.trades] == [
+        (days[1], "buy"), (days[3], "buy"),
+    ]
+
+
+def test_frozen_limit_evidence_gate_retries_sell_without_resizing() -> None:
+    calendar = _calendar("AAA")
+    first, second, third = calendar["AAA"]
+    fourth = date(2026, 7, 6)
+    calendar["AAA"].append(fourth)
+    bars = [_opening_bar(day, "AAA", price, price) for day, price in zip(
+        (first, second, third, fourth), ("10", "10", "14", "9.50"), strict=True,
+    )]
+    bars[1].limit_down, bars[1].limit_up = Decimal(9), Decimal(11)
+    bars[3].limit_down, bars[3].limit_up = Decimal(9), Decimal(11)
+    result = DailyEventBacktestEngine(
+        initial_cash=Decimal(100_000), commission_rate=Decimal(0), slippage_bps=Decimal(0),
+    ).run(
+        bars=bars,
+        signals=[TargetWeightSignal(first, "AAA", Decimal("0.5")),
+                 TargetWeightSignal(second, "AAA", Decimal("0.25"))],
+        execution_calendar=calendar,
+        research_opening_orders=ResearchOpeningOrderPolicy(require_price_limits=True),
+    )
+    assert [(row.trade_date, row.side, row.quantity) for row in result.trades] == [
+        (second, "buy", 5000), (fourth, "sell", 2500),
+    ]
+    assert result.execution_events[0].reason == "missing or invalid opening price limits"
+    assert result.execution_events[0].next_execution_date == fourth
+
+
+def test_frozen_auction_honors_suspension_even_with_a_permissive_policy() -> None:
+    calendar = _calendar("AAA")
+    first, second, _ = calendar["AAA"]
+    bars = [_opening_bar(day, "AAA", "10", "10") for day in calendar["AAA"]]
+    bars[1].is_suspended = True
+    permissive = SimpleNamespace(check=lambda _: TradabilityCheck(True, True))
+    result = DailyEventBacktestEngine(
+        initial_cash=Decimal(100_000), tradability_policy=permissive,
+    ).run(
+        bars=bars, signals=[TargetWeightSignal(first, "AAA", Decimal("0.5"))],
+        execution_calendar=calendar, research_opening_orders=ResearchOpeningOrderPolicy(),
+    )
+    assert not result.trades
+    assert result.execution_events[0].trade_date == second
+    assert result.execution_events[0].reason == "security is suspended"
+
+
+def test_frozen_sell_cannot_overdraw_cash_on_fee() -> None:
+    calendar = _calendar("AAA")
+    first, second, third = calendar["AAA"]
+    fee_model = AShareCostFeeModel(
+        commission_rate=Decimal(0), min_commission=Decimal(5),
+        stamp_duty_rate=Decimal(0), transfer_fee_rate=Decimal(0),
+        exchange_fee_rate=Decimal(0), slippage_bps=Decimal(0),
+    )
+    result = DailyEventBacktestEngine(initial_cash=Decimal(1105), fee_model=fee_model).run(
+        bars=[_opening_bar(first, "AAA", "10", "10"),
+              _opening_bar(second, "AAA", "11", "11"),
+              _opening_bar(third, "AAA", "0.01", "0.01")],
+        signals=[TargetWeightSignal(first, "AAA", Decimal(1)),
+                 TargetWeightSignal(second, "AAA", Decimal(0))],
+        execution_calendar=calendar, research_opening_orders=ResearchOpeningOrderPolicy(),
+    )
+    assert [(row.trade_date, row.side) for row in result.trades] == [(second, "buy")]
+    assert result.equity_curve[-1].cash == 0
+    assert result.execution_events[0].reason == "frozen sell proceeds and cash cannot cover fees"
+
+
+def test_research_dividend_tracks_registration_exit_and_unpaid_receivable() -> None:
+    days = _calendar("AAA")["AAA"]
+    bars = [_bar(day, "AAA", price, price) for day, price in zip(
+        days, ("10", "10", "9"), strict=True
+    )]
+    for bar in bars:
+        bar.adjust_type = "none"
+    payment = date(2026, 7, 6)
+    result = DailyEventBacktestEngine(
+        initial_cash=Decimal(1000), commission_rate=Decimal(0), slippage_bps=Decimal(0),
+    ).run(
+        bars=bars,
+        signals=[TargetWeightSignal(days[0], "AAA", Decimal(1)),
+                 TargetWeightSignal(days[1], "AAA", Decimal(0))],
+        execution_calendar={"AAA": days},
+        research_cash_dividends=[
+            ResearchCashDividend("AAA", days[1], days[2], payment, Decimal(1)),
+        ],
+        assumed_dividend_tax_rate=Decimal("0.20"),
+    )
+    assert [(trade.trade_date, trade.side) for trade in result.trades] == [
+        (days[1], "buy"), (days[2], "sell"),
+    ]
+    accrual = result.research_dividends[0]
+    assert (accrual.eligible_quantity, accrual.gross, accrual.assumed_tax) == (100, 100, 20)
+    last = result.equity_curve[-1]
+    assert (last.cash, last.market_value, last.dividend_receivable, last.total_equity) == (
+        900, 0, 80, 980,
+    )
+
+
+def test_research_dividend_is_not_spendable_until_after_payment_day_fills() -> None:
+    days = [*_calendar("AAA")["AAA"], date(2026, 7, 6)]
+    bars = [
+        _bar(day, symbol, price, price)
+        for day in days
+        for symbol, price in (("AAA", "10" if day < days[2] else "9"), ("BBB", "1"))
+    ]
+    for bar in bars:
+        bar.adjust_type = "none"
+    result = DailyEventBacktestEngine(
+        initial_cash=Decimal(1000), commission_rate=Decimal(0), slippage_bps=Decimal(0),
+    ).run(
+        bars=bars,
+        signals=[TargetWeightSignal(days[0], "AAA", Decimal(1)),
+                 TargetWeightSignal(days[1], "BBB", Decimal("0.1")),
+                 TargetWeightSignal(days[2], "BBB", Decimal("0.1"))],
+        execution_calendar={"AAA": days, "BBB": days},
+        research_cash_dividends=[
+            ResearchCashDividend("AAA", days[1], days[2], days[2], Decimal(1)),
+        ],
+    )
+    assert [(trade.trade_date, trade.symbol, trade.quantity) for trade in result.trades] == [
+        (days[1], "AAA", 100), (days[3], "BBB", 100),
+    ]
+    paid_day = result.equity_curve[2]
+    assert (paid_day.cash, paid_day.dividend_receivable, paid_day.total_equity) == (100, 0, 1000)
+    assert result.final_equity == 1000
 
 
 @pytest.mark.parametrize("cash,expected_quantity", [

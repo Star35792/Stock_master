@@ -37,6 +37,7 @@ const emit = defineEmits<{
     </div>
 
     <div class="toolbar">
+      <slot name="actions" />
       <div v-if="showLimit" class="segmented" aria-label="记录数量">
         <button :class="{ active: limit === 5 }" type="button" @click="emit('update:limit', 5)">5</button>
         <button :class="{ active: limit === 10 }" type="button" @click="emit('update:limit', 10)">10</button>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { fetchBacktestFinalHoldingsTyped } from "../factorSelectionApi";
+import { fetchBacktestFinalHoldingsTyped, stockBoardScopeText } from "../factorSelectionApi";
 import EquityChart from "./components/EquityChart.vue";
 import SignalAuditPanel from "./components/SignalAuditPanel.vue";
 import TrainingDiagnosticsPanel from "./components/TrainingDiagnosticsPanel.vue";
@@ -177,6 +177,18 @@ watch(runId, load);
     <p v-if="error" class="warning" role="alert">{{ error }}</p>
     <template v-if="run">
       <header class="card"><h2>{{ run.name }} · #{{ run.id }}</h2><p>{{ run.strategy_name }} · {{ run.start_date }} 至 {{ run.end_date }} · {{ run.status }}</p><p v-if="run.status === 'failed'" class="warning">失败原因：{{ run.error_message || '未记录' }}</p></header>
+      <section class="card">
+        <h2>回测设置</h2>
+        <dl class="grid">
+          <div v-if="'allowed_security_types' in run.parameters">
+            <dt>交易板块</dt><dd>{{ stockBoardScopeText(run.parameters.allowed_boards) }}</dd>
+          </div>
+          <div><dt>初始资金（元）</dt><dd>{{ run.initial_cash }}</dd></div>
+          <div v-if="run.parameters.lot_size != null">
+            <dt>模拟交易单位</dt><dd>{{ run.parameters.lot_size }} 股</dd>
+          </div>
+        </dl>
+      </section>
       <section class="card"><h2>研究合同与资格</h2><dl class="grid"><div><dt>代码版本</dt><dd>{{ run.code_version }}</dd></div><div><dt>数据版本</dt><dd>{{ run.data_version }}</dd></div><div><dt>因子</dt><dd>{{ contractText(run.parameters.factor_specs) }}</dd></div><div><dt>费用模型</dt><dd>{{ contractText(run.parameters.fee_model_version) }}</dd></div><div><dt>费用参数</dt><dd>佣金率 {{ contractText(run.parameters.commission_rate) }} · 最低佣金 {{ contractText(run.parameters.min_commission) }} · 卖出印花税 {{ contractText(run.parameters.sell_stamp_duty_rate) }} · 过户费 {{ contractText(run.parameters.transfer_fee_rate) }} · 规费 {{ contractText(run.parameters.exchange_fee_rate) }} · 滑点 {{ contractText(run.parameters.slippage_bps) }} bps</dd></div><div><dt>复权与成交</dt><dd>{{ contractText(run.parameters.adjust_type) }} / 未复权执行价</dd></div><div><dt>验证模式</dt><dd>{{ contractText(run.parameters.validation_mode) }}</dd></div><div><dt>数据快照</dt><dd>{{ contractText(run.parameters.data_snapshot) }}</dd></div></dl><p class="caveat">单次探索性回测不构成样本外收益认证。历史 ST、行业、退市与公司行为等证据资格以实际研究合同和上游数据为准；缺涨跌停依据时可交易性判断可能放行。</p></section>
       <p v-if="run.parameters.stock_stamp_duty_rule === 'legal_20230828_v1'" class="caveat">股票卖出印花税按成交日期分段；上方 0.0005 是 2023-08-28 起适用的费率。ETF 不收取股票印花税。</p>
       <template v-if="run.status === 'success'">
