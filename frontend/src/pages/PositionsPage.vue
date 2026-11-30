@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeftRight, BookOpen, CircleAlert, Pencil, Plus, RefreshCw, Trash2, Wallet } from "@lucide/vue";
+import { ArrowLeftRight, BookOpen, CircleAlert, Download, Pencil, Plus, RefreshCw, Trash2, Wallet } from "@lucide/vue";
 import { onMounted } from "vue";
 
 import { createPositionBookWorkspace } from "../composables/positionBook";
@@ -14,6 +14,8 @@ const {
   loading,
   actionError,
   notice,
+  syncingThsLedger,
+  syncWarnings,
   newBookName,
   newBookCash,
   creatingBook,
@@ -52,6 +54,7 @@ const {
   handleRecordTrade,
   handleDeleteTrade,
   handleFetchDrift,
+  handleSyncThsLedger,
   pnlTone,
   maxExposureWeight,
   start,
@@ -95,6 +98,14 @@ onMounted(start);
       <button class="secondary-action" type="button" :disabled="selectedBookId === null" @click="startEditBook">
         <Pencil :size="15" />编辑
       </button>
+      <button
+        class="secondary-action"
+        type="button"
+        :disabled="selectedBookId === null || syncingThsLedger"
+        @click="handleSyncThsLedger"
+      >
+        <Download :size="15" />{{ syncingThsLedger ? "同步中…" : "同步同花顺账本" }}
+      </button>
       <div class="new-book">
         <input v-model="newBookName" placeholder="新账本名称" />
         <input v-model="newBookCash" inputmode="decimal" placeholder="初始现金" />
@@ -102,6 +113,15 @@ onMounted(start);
           <Plus :size="16" />{{ creatingBook ? "创建中…" : "创建账本" }}
         </button>
       </div>
+    </div>
+
+    <p v-if="selectedBook && selectedBook.source_name !== 'manual'" class="section-note">
+      <BookOpen :size="14" />
+      数据来源：同花顺投资账本（只读同步，以资金流水重放为权威口径）
+      · 最后同步 {{ selectedBook.last_synced_at ?? "从未同步" }}
+    </p>
+    <div v-if="syncWarnings.length > 0" class="inline-notice">
+      <div v-for="(warning, index) in syncWarnings" :key="index">· {{ warning }}</div>
     </div>
 
     <div v-if="editingBook" class="exposure-panel book-edit-panel">

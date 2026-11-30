@@ -46,6 +46,7 @@ from app.services.factor_pipeline_workflow import (
 )
 from app.services.job_lease import merge_job_lease_metadata
 from app.services.release import ReleaseService
+from app.services.ths_ledger_sync import ThsLedgerNotAuthorized
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,7 @@ class DailyLoopResult:
     curated_error: str | None = None
     factor_error: str | None = None
     alternative_error: str | None = None
+    ths_ledger_error: str | None = None
     skipped: bool = False
     skip_reason: str | None = None
     failed: bool = False
@@ -118,6 +120,8 @@ def run_daily_loop(
     skip_sync: bool = False,
     collect_alternative_data: bool = True,
     alternative_collector: Callable[..., AlternativeDataCollectionResult] | None = None,
+    collect_ths_ledger: bool = True,
+    ths_ledger_collector: Callable[[], object] | None = None,
     session_factory: Callable[[], Session] = SessionLocal,
     security_repository: SecurityRepository | None = None,
     job_log_repository: JobLogRepository | None = None,
@@ -515,6 +519,51 @@ def run_daily_loop(
             job.metadata_ = {**(job.metadata_ or {}), **alternative_meta}
             db.commit()
 
+        # ---- THS ledger (同花顺投资账本) sync ----
+        # 账本持仓是用户自己的真实仓位，同步失败不会影响行情发布与因子管道，
+        # 所以这里同样只降级为 partial，并把原因写进 reason code，避免
+        # 「账本断供」再次伪装成成功。
+        ths_ledger_status: str | None = None
+        ths_ledger_meta: dict[str, object] = {}
+        if collect_ths_ledger and settings.ths_ledger_sync_in_daily_loop:
+            collector = ths_ledger_collector or _default_ths_ledger_collector
+            try:
+                ledger_result = collector()
+                ths_ledger_status = str(
+                    getattr(ledger_result, "job_status", "success")
+                )
+                ths_ledger_meta = {
+                    "ths_ledger_status": ths_ledger_status,
+                    "ths_ledger_book_id": getattr(ledger_result, "book_id", None),
+                    "ths_ledger_trades_inserted": getattr(
+                        ledger_result, "trades_inserted", 0
+                    ),
+                    "ths_ledger_warnings": list(
+                        getattr(ledger_result, "warnings", []) or []
+                    ),
+                }
+                if ths_ledger_status not in ("success",):
+                    result.ths_ledger_error = "; ".join(
+                        str(item)
+                        for item in ths_ledger_meta.get("ths_ledger_warnings", [])
+                    ) or f"ths_ledger sync {ths_ledger_status}"
+            except ThsLedgerNotAuthorized as exc:
+                # 「还没授权」不是失败：跳过并留痕，不降级整轮。
+                ths_ledger_status = "not_authorized"
+                ths_ledger_meta = {
+                    "ths_ledger_status": "not_authorized",
+                    "ths_ledger_error": str(exc),
+                }
+            except Exception as exc:  # noqa: BLE001 - never fail the loop here
+                ths_ledger_status = "failed"
+                ths_ledger_meta = {
+                    "ths_ledger_status": "failed",
+                    "ths_ledger_error": f"{type(exc).__name__}: {exc}",
+                }
+                logger.exception("THS ledger sync failed")
+            job.metadata_ = {**(job.metadata_ or {}), **ths_ledger_meta}
+            db.commit()
+
         try:
             factor_result = run_all_factors(
                 start_date=today - timedelta(days=factor_lookback_days),
@@ -664,6 +713,16 @@ def run_daily_loop(
             if job.status == "success":
                 job.status = "partial"
 
+        # ---- THS ledger degradation ----
+        # 同样的逻辑：账本同步降级只影响持仓跟踪的新鲜度，不影响行情与因子发布。
+        if ths_ledger_status and ths_ledger_status not in ("success", "not_authorized"):
+            reason_codes = list((job.metadata_ or {}).get("reason_codes") or [])
+            if "THS_LEDGER_SYNC_DEGRADED" not in reason_codes:
+                reason_codes.append("THS_LEDGER_SYNC_DEGRADED")
+            job.metadata_ = {**(job.metadata_ or {}), "reason_codes": reason_codes}
+            if job.status == "success":
+                job.status = "partial"
+
         repo.finish(
             db,
             job_log=job,
@@ -687,6 +746,18 @@ def run_daily_loop(
         result.alternative_result.status if result.alternative_result else "skipped",
     )
     return result
+
+
+def _default_ths_ledger_collector():
+    """默认的同花顺账本同步入口；延迟导入，避免测试在收集阶段就建 positions 引擎。"""
+
+    from app.database.positions_session import PositionsSessionLocal
+    from app.services.ths_ledger_sync import run_ths_ledger_sync
+
+    return run_ths_ledger_sync(
+        session_factory=SessionLocal,
+        positions_session_factory=PositionsSessionLocal,
+    )
 
 
 def _publish_and_activate_curated(

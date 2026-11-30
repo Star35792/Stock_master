@@ -915,3 +915,65 @@ def test_daily_loop_can_skip_alternative_collection(
     assert result.alternative_error is None
     assert job_log_repo.jobs[0].status == "success"
     assert "alternative_status" not in job_log_repo.jobs[0].metadata_
+
+
+def _run_loop_with_ledger_collector(monkeypatch: pytest.MonkeyPatch, collector):
+    monkeypatch.setattr(
+        "app.services.daily_data_workflow.settings.ths_ledger_sync_in_daily_loop", True
+    )
+    monkeypatch.setattr(
+        "app.services.daily_data_workflow.run_hithink_daily_sync",
+        lambda **kwargs: _fake_sync_result(),
+    )
+    monkeypatch.setattr(
+        "app.services.daily_data_workflow.run_all_factors",
+        lambda **kwargs: _fake_factor_result(),
+    )
+    session = FakeSession()
+    job_log_repo = FakeJobLogRepository()
+    result = run_daily_loop(
+        symbols=["600519.SH"],
+        session_factory=lambda: session,
+        security_repository=FakeSecurityRepository(["600519.SH"]),
+        job_log_repository=job_log_repo,
+        collect_alternative_data=False,
+        ths_ledger_collector=collector,
+    )
+    return result, job_log_repo
+
+
+def test_daily_loop_degrades_to_partial_when_ledger_sync_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failing_collector():
+        return SimpleNamespace(
+            job_status="failed", book_id=1, trades_inserted=0, warnings=[]
+        )
+
+    result, job_log_repo = _run_loop_with_ledger_collector(
+        monkeypatch, failing_collector
+    )
+
+    job = job_log_repo.jobs[0]
+    assert result.failed is False
+    assert job.status == "partial"
+    assert "THS_LEDGER_SYNC_DEGRADED" in (job.metadata_ or {}).get("reason_codes", [])
+    assert (job.metadata_ or {}).get("ths_ledger_status") == "failed"
+
+
+def test_daily_loop_keeps_success_when_ledger_not_authorized(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.ths_ledger_sync import ThsLedgerNotAuthorized
+
+    def not_authorized_collector():
+        raise ThsLedgerNotAuthorized("尚未授权")
+
+    _, job_log_repo = _run_loop_with_ledger_collector(
+        monkeypatch, not_authorized_collector
+    )
+
+    job = job_log_repo.jobs[0]
+    assert job.status == "success"
+    assert (job.metadata_ or {}).get("ths_ledger_status") == "not_authorized"
+    assert "THS_LEDGER_SYNC_DEGRADED" not in (job.metadata_ or {}).get("reason_codes", [])

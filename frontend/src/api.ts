@@ -22,6 +22,7 @@ import type {
   PositionBook,
   PositionBookHoldings,
   PositionTrade,
+  ThsLedgerSyncResult,
   PaperEquitySnapshot,
   PaperExecutionApproval,
   PaperExecution,
@@ -507,6 +508,19 @@ export async function fetchPositionTrades(bookId: number): Promise<PositionTrade
     throw new Error(payload?.detail ?? `Position trades failed with ${response.status}`);
   }
   return response.json() as Promise<PositionTrade[]>;
+}
+
+export async function syncThsLedger(bookId: number): Promise<ThsLedgerSyncResult> {
+  const response = await fetch(`/api/v1/position-books/${bookId}/sync-ths-ledger`, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(payload?.detail ?? `THS ledger sync failed with ${response.status}`);
+  }
+  return response.json() as Promise<ThsLedgerSyncResult>;
 }
 
 export async function createPositionTrade(

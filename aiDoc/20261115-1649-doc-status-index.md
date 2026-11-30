@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（99 份）
+## 现行有效 `status: current`（100 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -54,6 +54,7 @@ note: >-
 | [`relations/20261111-2050-alternative-history-backfill.md`](relations/20261111-2050-alternative-history-backfill.md) | decision | 2026-11-11 | — | — |
 | [`relations/20261112-1005-tencent-quote-day-roll.md`](relations/20261112-1005-tencent-quote-day-roll.md) | decision | 2026-11-12 | — | — |
 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | decision | 2026-11-12 | — | 保留边界、清理清单与验收口径仍是当前依据；文中「项目级 AI 规则以 AGENT.MD 为准」的指针已过时，规则真源现为仓库根 AGENTS.md（AGENT.MD 只作兼容入口）。 文中因执行环境拒绝而留下的空目录 `backups/wal-fix-20261026/` 已于 2026-11-15 成功移除；`backups/` 下 16,852,538 字节的三份历史修复输入仍在位，仍按本文口径保留。 |
+| [`relations/20261130-2147-ths-ledger-position-sync.md`](relations/20261130-2147-ths-ledger-position-sync.md) | decision | 2026-11-30 | — | 接入同花顺投资账本 MCP，把用户自己的记账账本流水同步进本机持仓账本。 不连券商、不下单；只读的是用户手工记的账本，不是券商账户。 |
 | [`research/20261020-2222-deducted-earnings-factor-optimization.md`](research/20261020-2222-deducted-earnings-factor-optimization.md) | decision | 2026-10-20 | — | — |
 | [`research/20261024-1205-rebalance-frequency-net-return.md`](research/20261024-1205-rebalance-frequency-net-return.md) | evidence | 2026-10-24 | — | 调仓频率与净收益口径仍是当前结论；文中 P2 偏差源之「行业时点缺失」已于 2026-11-11 关闭，因子资格输入见 20261027-2122。 |
 | [`research/20261024-1800-quantile-and-rolling-curve.md`](research/20261024-1800-quantile-and-rolling-curve.md) | decision | 2026-10-24 | — | — |
@@ -165,7 +166,7 @@ note: >-
 | [`relations/20261021-1045-storage-split-phase1.md`](relations/20261021-1045-storage-split-phase1.md) | decision | 2026-10-21 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 决策在位，文中的容量与行数数字是当日执行快照。 |
 | [`relations/20261021-1150-storage-split-phase2-warm-layer.md`](relations/20261021-1150-storage-split-phase2-warm-layer.md) | decision | 2026-10-21 | [`relations/20261109-1648-control-plane-compaction-and-index-recovery.md`](relations/20261109-1648-control-plane-compaction-and-index-recovery.md)、[`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 决策在位，文中的容量与行数数字是当日执行快照。 |
 | [`relations/20261021-1424-storage-split-phase3-warm-layer-extension.md`](relations/20261021-1424-storage-split-phase3-warm-layer-extension.md) | decision | 2026-10-21 | [`relations/20261109-1648-control-plane-compaction-and-index-recovery.md`](relations/20261109-1648-control-plane-compaction-and-index-recovery.md) | 决策在位，文中的容量与行数数字是当日执行快照。 |
-| [`relations/20261023-1925-position-ledger-sqlite.md`](relations/20261023-1925-position-ledger-sqlite.md) | decision | 2026-10-23 | [`relations/20261024-1427-research-database-split.md`](relations/20261024-1427-research-database-split.md)、[`plans/20261119-1049-agent-overall-plan-and-sqlite.md`](plans/20261119-1049-agent-overall-plan-and-sqlite.md) | 持仓账本使用独立 SQLite 的决定继续有效；其余域均在单 DuckDB、SQLite 为唯一例外的全局表述， 已由研究分库和后续智能体 SQLite 状态库决定扩展。 |
+| [`relations/20261023-1925-position-ledger-sqlite.md`](relations/20261023-1925-position-ledger-sqlite.md) | decision | 2026-10-23 | [`relations/20261024-1427-research-database-split.md`](relations/20261024-1427-research-database-split.md)、[`plans/20261119-1049-agent-overall-plan-and-sqlite.md`](plans/20261119-1049-agent-overall-plan-and-sqlite.md)、[`relations/20261130-2147-ths-ledger-position-sync.md`](relations/20261130-2147-ths-ledger-position-sync.md) | 持仓账本使用独立 SQLite 的决定继续有效；其余域均在单 DuckDB、SQLite 为唯一例外的全局表述， 已由研究分库和后续智能体 SQLite 状态库决定扩展。第 5 条「不引入真实账户只读适配器」的 「券商账户」边界不变，但 2026-11-30 起新增同花顺投资账本（用户手工记账账本）作为输入通道， schema 与写入口径见 relations/20261130-2147-ths-ledger-position-sync.md。 |
 | [`relations/20261106-1442-duckdb-unreplayable-wal-recovery.md`](relations/20261106-1442-duckdb-unreplayable-wal-recovery.md) | decision | 2026-11-06 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | ATTACH 无损恢复手法仍在用；WAL 处置与备份口径以本地存储保留与清理决策为准。 |
 | [`relations/20261109-1648-control-plane-compaction-and-index-recovery.md`](relations/20261109-1648-control-plane-compaction-and-index-recovery.md) | decision | 2026-11-09 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | CTAS 压缩与序列/索引恢复流程仍在位；文中测试基线与空间数字是当日快照。 |
 | [`relations/20261111-1415-a-stock-data-integration-assessment.md`](relations/20261111-1415-a-stock-data-integration-assessment.md) | analysis | 2026-11-11 | [`relations/20261111-1458-multi-source-reconciliation-activation.md`](relations/20261111-1458-multi-source-reconciliation-activation.md)、[`relations/20261111-1531-tencent-valuation-source.md`](relations/20261111-1531-tencent-valuation-source.md)、[`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | 评估结论中的 P0/P1 已由同日两份决策落地，P3 行业时点历史已由 20261111-1810 交付；其余分期建议仍未执行。 |
@@ -192,4 +193,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 144 份带时间戳文档。
+合计 145 份带时间戳文档。

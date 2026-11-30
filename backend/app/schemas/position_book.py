@@ -24,6 +24,10 @@ class PositionBookRead(BaseModel):
     name: str
     cash: Decimal
     note: str | None
+    #: ``manual`` = 手工记账；其它值表示该账本由外部账本来源托管，同步会覆盖流水。
+    source_name: str = "manual"
+    external_key: str | None = None
+    last_synced_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -41,13 +45,41 @@ class PositionTradeCreateRequest(BaseModel):
 class PositionTradeRead(BaseModel):
     id: int
     symbol: str
-    side: Literal["buy", "sell"]
+    security_name: str | None = None
+    side: Literal["buy", "sell", "transfer_in"]
     quantity: int
     price: Decimal
     fee: Decimal
     trade_date: date
     note: str | None
+    source_name: str = "manual"
     created_at: datetime
+
+
+class ThsLedgerSyncRequest(BaseModel):
+    """触发一次同花顺账本同步；不传参数即按配置的历史起点增量同步。"""
+
+    start_date: date | None = None
+    trade_date: date | None = Field(
+        default=None, description="可选，回补某个交易日的交叉校验基准"
+    )
+
+
+class ThsLedgerSyncResultRead(BaseModel):
+    book_id: int
+    book_name: str
+    book_adopted: bool
+    accounts: int
+    trades_fetched: int
+    trades_inserted: int
+    trades_duplicated: int
+    ignored_ops: dict[str, int]
+    snapshot_status: dict[str, str]
+    snapshot_rows: int
+    cash: Decimal
+    replayed_positions: dict[str, int]
+    warnings: list[str]
+    job_status: str
 
 
 class PositionConcentrationRead(BaseModel):

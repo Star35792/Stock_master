@@ -606,6 +606,10 @@ export interface PositionBook {
   name: string;
   cash: string;
   note: string | null;
+  /** manual = 手工记账；其它值表示由外部账本来源托管，同步会覆盖流水。 */
+  source_name: string;
+  external_key: string | null;
+  last_synced_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -613,13 +617,32 @@ export interface PositionBook {
 export interface PositionTrade {
   id: number;
   symbol: string;
-  side: "buy" | "sell";
+  security_name: string | null;
+  side: "buy" | "sell" | "transfer_in";
   quantity: number;
   price: string;
   fee: string;
   trade_date: string;
   note: string | null;
+  source_name: string;
   created_at: string;
+}
+
+export interface ThsLedgerSyncResult {
+  book_id: number;
+  book_name: string;
+  book_adopted: boolean;
+  accounts: number;
+  trades_fetched: number;
+  trades_inserted: number;
+  trades_duplicated: number;
+  ignored_ops: Record<string, number>;
+  snapshot_status: Record<string, string>;
+  snapshot_rows: number;
+  cash: string;
+  replayed_positions: Record<string, number>;
+  warnings: string[];
+  job_status: string;
 }
 
 export interface PositionConcentration {

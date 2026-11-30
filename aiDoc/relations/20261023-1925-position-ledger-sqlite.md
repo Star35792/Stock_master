@@ -5,9 +5,12 @@ as_of: 2026-10-23
 superseded_by:
   - relations/20261024-1427-research-database-split.md
   - plans/20261119-1049-agent-overall-plan-and-sqlite.md
+  - relations/20261130-2147-ths-ledger-position-sync.md
 note: >-
   持仓账本使用独立 SQLite 的决定继续有效；其余域均在单 DuckDB、SQLite 为唯一例外的全局表述，
-  已由研究分库和后续智能体 SQLite 状态库决定扩展。
+  已由研究分库和后续智能体 SQLite 状态库决定扩展。第 5 条「不引入真实账户只读适配器」的
+  「券商账户」边界不变，但 2026-11-30 起新增同花顺投资账本（用户手工记账账本）作为输入通道，
+  schema 与写入口径见 relations/20261130-2147-ths-ledger-position-sync.md。
 ---
 # ADR：真实持仓账本采用独立 SQLite 存储
 

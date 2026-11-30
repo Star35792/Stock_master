@@ -32,6 +32,9 @@ os.environ["RESEARCH_READ_SOURCE"] = "control"
 # API tests must never launch vendor downloads using a developer's .env key.
 os.environ["AUTO_DATA_SYNC_ENABLED"] = "false"
 os.environ["AGENT_DATA_MAINTENANCE_ENABLED"] = "false"
+# 同花顺账本同步会打真实 MCP 端点并写 positions.db；测试默认关闭，
+# 由需要的用例显式注入 collector 打开。
+os.environ["THS_LEDGER_SYNC_IN_DAILY_LOOP"] = "false"
 atexit.register(shutil.rmtree, _test_db_root, ignore_errors=True)
 
 from sqlalchemy import create_engine, text  # noqa: E402

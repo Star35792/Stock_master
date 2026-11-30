@@ -1,3 +1,6 @@
-from app.repositories.positions.book import PositionBookRepository
+from app.repositories.positions.book import (
+    PositionBookRepository,
+    PositionSourceSnapshotRepository,
+)
 
-__all__ = ["PositionBookRepository"]
+__all__ = ["PositionBookRepository", "PositionSourceSnapshotRepository"]

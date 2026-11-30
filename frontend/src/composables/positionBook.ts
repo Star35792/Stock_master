@@ -10,6 +10,7 @@ import {
   fetchPortfolioPlanDrift,
   fetchPortfolioPlans,
   PortfolioDriftApiError,
+  syncThsLedger,
   updatePositionBook,
 } from "../api";
 import type { PortfolioPlanDrift, PortfolioPlanSummary, PositionBook, PositionBookHoldings, PositionTrade } from "../types";
@@ -28,6 +29,7 @@ export interface PositionBookWorkspaceDeps {
   fetchPositionTrades: typeof fetchPositionTrades;
   fetchPortfolioPlanDrift: typeof fetchPortfolioPlanDrift;
   fetchPortfolioPlans: typeof fetchPortfolioPlans;
+  syncThsLedger: typeof syncThsLedger;
   updatePositionBook: typeof updatePositionBook;
   PortfolioDriftApiError: typeof PortfolioDriftApiError;
   shanghaiDate: () => string;
@@ -47,6 +49,7 @@ const defaultDeps: PositionBookWorkspaceDeps = {
   fetchPositionTrades,
   fetchPortfolioPlanDrift,
   fetchPortfolioPlans,
+  syncThsLedger,
   updatePositionBook,
   PortfolioDriftApiError,
   shanghaiDate,
@@ -65,6 +68,8 @@ export function createPositionBookWorkspace(
   const loading = ref(false);
   const actionError = ref<string | null>(null);
   const notice = ref<string | null>(null);
+  const syncingThsLedger = ref(false);
+  const syncWarnings = ref<string[]>([]);
 
   const newBookName = ref("");
   const newBookCash = ref("0");
@@ -241,6 +246,27 @@ export function createPositionBookWorkspace(
   });
 
   const selectedBook = computed(() => books.value.find((book) => book.id === selectedBookId.value) ?? null);
+
+  async function handleSyncThsLedger() {
+    const bookId = selectedBookId.value;
+    if (bookId === null || syncingThsLedger.value) return;
+    syncingThsLedger.value = true;
+    actionError.value = null;
+    syncWarnings.value = [];
+    try {
+      const result = await deps.syncThsLedger(bookId);
+      syncWarnings.value = result.warnings;
+      const added = result.trades_inserted;
+      notice.value = added > 0
+        ? `已从同花顺账本同步 ${added} 笔流水（累计 ${result.trades_fetched} 笔）。`
+        : `同花顺账本无新增流水（已对齐 ${result.trades_duplicated} 笔）。`;
+      await loadBooks(bookId);
+    } catch (error) {
+      actionError.value = error instanceof Error ? error.message : "同花顺账本同步失败";
+    } finally {
+      syncingThsLedger.value = false;
+    }
+  }
 
   async function loadBooks(preferredId?: number) {
     actionError.value = null;
@@ -444,6 +470,8 @@ export function createPositionBookWorkspace(
     loading,
     actionError,
     notice,
+    syncingThsLedger,
+    syncWarnings,
     newBookName,
     newBookCash,
     creatingBook,
@@ -483,6 +511,7 @@ export function createPositionBookWorkspace(
     handleRecordTrade,
     handleDeleteTrade,
     handleFetchDrift,
+    handleSyncThsLedger,
     pnlTone,
     maxExposureWeight,
     start,

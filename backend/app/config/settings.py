@@ -57,6 +57,16 @@ class Settings(BaseSettings):
     hithink_finance_base_url: str = "https://fuyao.aicubes.cn"
     hithink_finance_timeout_seconds: int = 30
     hithink_dump_cache_dir: str = "data/hithink_dumps"
+
+    # 同花顺投资账本 MCP：只读用户的记账账本，不连券商、不下单。
+    # 令牌由 `python -m scripts.ingest.ths_ledger_auth` 一次性交互授权后落在本地。
+    ths_ledger_mcp_url: str = "https://tzzb.10jqka.com.cn/mcp"
+    ths_ledger_token_path: str = "data/ths_ledger_token.json"
+    ths_ledger_timeout_seconds: int = 60
+    #: 拉取资金流水的起始日；账本历史从该日起重放，改小可以覆盖更早的账本。
+    ths_ledger_history_start: str = "2026-01-01"
+    #: 账本同步完成后自动把结果并入每日数据循环。
+    ths_ledger_sync_in_daily_loop: bool = True
     auto_data_sync_enabled: bool = True
     auto_data_sync_interval_seconds: int = Field(default=3600, ge=60)
     data_lake_root: str = "data/warm"

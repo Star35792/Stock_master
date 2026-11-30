@@ -16,7 +16,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.positions import PositionBook, PositionTrade
+from app.models.positions import MANUAL_SOURCE, PositionBook, PositionTrade
 from app.repositories.market import DailyBarRepository, SecurityRepository
 from app.repositories.positions import PositionBookRepository
 from app.schemas.position_book import (
@@ -99,6 +99,12 @@ def replay_ledger(trades: list[PositionTrade]) -> dict[str, LedgerPosition]:
         if trade.side == "buy":
             pos.quantity += trade.quantity
             pos.cost += amount + from_quants(trade.fee_quants)
+            continue
+
+        if trade.side == "transfer_in":
+            # 份额折算或转托管流入：数量增加但总成本不变，因此每股成本被摊薄。
+            # 把它当成零成本买入会把总成本凭空抬高，这里必须单独处理。
+            pos.quantity += trade.quantity
             continue
 
         if trade.quantity > pos.quantity:
@@ -347,6 +353,12 @@ class PositionBookService:
             )
             if valuations
         }
+        # ETF、逆回购等不在 market.security 里，退回账本流水记录的名称，
+        # 避免持仓行只剩下一个代码看不出是什么。
+        name_loader = getattr(self.book_repository, "latest_security_names", None)
+        fallback_names = (
+            name_loader(positions_db, book_id=book_id) if name_loader else {}
+        )
         positions_market_value = sum(
             (valuation.market_value for valuation in valuations.values()), Decimal()
         )
@@ -364,7 +376,7 @@ class PositionBookService:
             holdings.append(
                 PositionHoldingRead(
                     symbol=symbol,
-                    name=security.name if security else None,
+                    name=security.name if security else fallback_names.get(symbol),
                     industry=security.industry if security else None,
                     security_type=security.security_type if security else None,
                     exchange=security.exchange if security else None,
@@ -437,7 +449,10 @@ class PositionBookService:
     def _net_quantity(self, db: Session, *, book_id: int, symbol: str) -> int:
         net = 0
         for trade in self.book_repository.list_trades(db, book_id=book_id, symbol=symbol):
-            net += trade.quantity if trade.side == "buy" else -trade.quantity
+            if trade.side == "sell":
+                net -= trade.quantity
+            else:  # buy 与 transfer_in 都增加持仓
+                net += trade.quantity
         return net
 
     @staticmethod
@@ -454,6 +469,9 @@ class PositionBookService:
             name=book.name,
             cash=from_quants(book.cash_quants),
             note=book.note,
+            source_name=book.source_name or MANUAL_SOURCE,
+            external_key=book.external_key,
+            last_synced_at=book.last_synced_at,
             created_at=book.created_at,
             updated_at=book.updated_at,
         )
@@ -463,11 +481,13 @@ class PositionBookService:
         return PositionTradeRead(
             id=trade.id,
             symbol=trade.symbol,
+            security_name=getattr(trade, "security_name", None),
             side=trade.side,
             quantity=trade.quantity,
             price=from_quants(trade.price_quants),
             fee=from_quants(trade.fee_quants),
             trade_date=trade.trade_date,
             note=trade.note,
+            source_name=getattr(trade, "source_name", None) or MANUAL_SOURCE,
             created_at=trade.created_at,
         )
