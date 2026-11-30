@@ -56,6 +56,9 @@ Thumbs.db
 # 外部第三方项目（仅本地参考，不入库）
 a-stock-data-main/
 OSkhQuant-main/
+hikyuu-master/
+new-tea-quant-master/
+tickflow-stock-panel-main/
 
 # 第三方券商研报 PDF（外部版权材料，体积大，不入库）
 backend/reports/
