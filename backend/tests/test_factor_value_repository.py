@@ -20,7 +20,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import Session
 
 from app.database.session import initialize_database
@@ -146,15 +146,46 @@ def test_upsert_values_overwrites_existing_rows(db_session: Session) -> None:
 def test_upsert_values_splits_into_batches_without_losing_rows(
     db_session: Session,
 ) -> None:
-    """A batch size smaller than the payload must still store every row."""
+    """Each batch binds one parameter per column regardless of its row count."""
 
     repository = FactorValueRepository()
     rows = [_row(f"{index:06d}.SZ", str(index)) for index in range(25)]
+    bind_counts = []
+
+    @event.listens_for(db_session.connection(), "before_cursor_execute")
+    def count_binds(conn, cursor, statement, parameters, context, executemany):
+        if context.isinsert:
+            bind_counts.append(len(parameters))
 
     written = repository.upsert_values(db_session, rows, batch_size=7)
 
     assert written == 25
+    assert bind_counts == [6, 6, 6, 6]
     assert len(_stored(db_session)) == 25
+
+
+def test_batches_keep_keys_aligned_and_rollback_together(db_session: Session) -> None:
+    repository = FactorValueRepository()
+    original = _row("600519.SH", "1.0")
+    repository.upsert_value(db_session, **original)
+    db_session.commit()
+    rows = [
+        original,
+        {**_row("600519.SH", "0.0000000001", run_id=2), "factor_version": "v2"},
+        _row("600519.SH", "-4.5", name="quality", run_id=3),
+        {**_row("600519.SH", "0", run_id=4), "trade_date": date(2026, 7, 2)},
+        _row("600519.SH", "12345678.1234567890", run_id=2**33),
+    ]
+
+    assert repository.upsert_values(db_session, rows, batch_size=2) == 4
+    assert _stored(db_session) == {
+        ("600519.SH", "2026-07-01", "ret_1d", "v1"): (Decimal("12345678.1234567890"), 2**33),
+        ("600519.SH", "2026-07-01", "ret_1d", "v2"): (Decimal("0.0000000001"), 2),
+        ("600519.SH", "2026-07-01", "quality", "v1"): (Decimal("-4.5"), 3),
+        ("600519.SH", "2026-07-02", "ret_1d", "v1"): (Decimal("0"), 4),
+    }
+    db_session.rollback()
+    assert _stored(db_session) == {("600519.SH", "2026-07-01", "ret_1d", "v1"): (Decimal("1"), 1)}
 
 
 def test_batch_and_per_row_paths_agree(db_session: Session) -> None:

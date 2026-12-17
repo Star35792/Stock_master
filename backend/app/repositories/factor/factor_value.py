@@ -1,12 +1,21 @@
 from datetime import date
 from decimal import Decimal
+from itertools import batched
 from typing import Any
 
-from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import ARRAY, func, literal, select
+from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.orm import Session
 
 from app.models.factor import FactorValue
+
+_CONFLICT_COLUMNS = (
+    FactorValue.symbol,
+    FactorValue.trade_date,
+    FactorValue.factor_name,
+    FactorValue.factor_version,
+)
+_VALUE_COLUMNS = (*_CONFLICT_COLUMNS, FactorValue.value, FactorValue.run_id)
 
 
 class FactorValueRepository:
@@ -57,14 +66,12 @@ class FactorValueRepository:
             "value": value,
             "run_id": run_id,
         }
-        statement = insert(FactorValue).values(row)
+        self._execute_upsert(db, insert(FactorValue).values(row))
+
+    @staticmethod
+    def _execute_upsert(db: Session, statement: Insert) -> None:
         statement = statement.on_conflict_do_update(
-            index_elements=[
-                FactorValue.symbol,
-                FactorValue.trade_date,
-                FactorValue.factor_name,
-                FactorValue.factor_version,
-            ],
+            index_elements=_CONFLICT_COLUMNS,
             set_={
                 "value": statement.excluded.value,
                 "run_id": statement.excluded.run_id,
@@ -79,21 +86,7 @@ class FactorValueRepository:
         *,
         batch_size: int = 5000,
     ) -> int:
-        """批量写入因子值。
-
-        为什么需要批量版本
-        ------------------
-        :meth:`upsert_value` 每次调用发一条单行 ``INSERT ... ON CONFLICT``。
-        一个因子覆盖 20 个交易日 × 5,500 标的 ≈ 11 万行，11 个因子就是
-        **167 万次单行 execute**——实测跑满 22 分钟仍未结束，整条因子链路
-        实际不可用。批量写入把往返次数从「行数」降到「批次数」。
-
-        行为与逐行版本一致：同一 ``(symbol, trade_date, factor_name,
-        factor_version)`` 重复出现时保留最后一条（与逐行 upsert 的覆盖语义
-        相同）。
-
-        分批提交，避免单条语句的参数个数超过驱动上限。
-        """
+        """按业务键保留最后一条，分批写入当前事务，返回唯一键数量。"""
 
         if not rows:
             return 0
@@ -106,26 +99,16 @@ class FactorValueRepository:
             ): row
             for row in rows
         }
-        payload = list(deduped.values())
-        written = 0
-        for start in range(0, len(payload), batch_size):
-            chunk = payload[start : start + batch_size]
-            statement = insert(FactorValue).values(chunk)
-            statement = statement.on_conflict_do_update(
-                index_elements=[
-                    FactorValue.symbol,
-                    FactorValue.trade_date,
-                    FactorValue.factor_name,
-                    FactorValue.factor_version,
-                ],
-                set_={
-                    "value": statement.excluded.value,
-                    "run_id": statement.excluded.run_id,
-                },
+        for chunk in batched(deduped.values(), batch_size, strict=False):
+            # DuckDB 按位置并排展开等长数组。每列只绑定一次，沿用列的绑定处理器，
+            # 包括因子值的精确十进制转换。
+            arrays = (
+                literal([row[column.key] for row in chunk], type_=ARRAY(column.type))
+                for column in _VALUE_COLUMNS
             )
-            db.execute(statement)
-            written += len(chunk)
-        return written
+            source = select(*(func.unnest(array) for array in arrays))
+            self._execute_upsert(db, insert(FactorValue).from_select(_VALUE_COLUMNS, source))
+        return len(deduped)
 
     def list(
         self,
