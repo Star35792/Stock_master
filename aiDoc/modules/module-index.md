@@ -11,6 +11,7 @@
 | `factors` | 因子分类常量与因子定义目录预注册（registry） |
 | `repositories` | SQLAlchemy 查询、upsert、分页、持久化 |
 | `models` | ORM 表结构 |
+| `models.factor.factor_value` | DuckDB 按十进制文本写入定点因子值，ORM 直接读取 Decimal，避免浮点转换丢失有效位 |
 | `data_sources` | HiThink、Eastmoney、Xueqiu、Tencent 行情/估值、TDX 官方行情（经 `libs/a_stock_data` 净化加载）、申万行业、基金与证据采集（公司行为/退市/换手率）适配；只做获取与初步解析，不直接写 `market` |
 | `schemas` | 请求/响应 Pydantic 合同，含费用模型版本白名单等取值约束 |
 | `config` | `settings.py`（pydantic-settings，读 `backend/.env`，含 `source_code_version()` 代码摘要）与 `data_contracts.py`（跨层数据合同版本常量，如复权因子可信来源） |

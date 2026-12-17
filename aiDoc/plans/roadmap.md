@@ -264,7 +264,7 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 
 - `factor.factor_definition`：名称、频率、输入、窗口、版本、依赖。
 - `factor.factor_run`：运行批次、参数、代码版本、输入范围、状态。
-- `factor.factor_value`：symbol、trade_date、factor_name、value、version。
+- `factor.factor_value`：symbol、trade_date、factor_name、factor_version、value、run_id。DuckDB 读写保持 `NUMERIC(24,10)` 定点精度，历史数据不重写。
 - 因子定义、运行批次、因子值和 profile 查询 API。
 - 代码内可调用的因子运行登记、写值和收尾服务。
 - 运行参数、代码版本、输入窗口、复权方式和适用证券范围的版本化记录。

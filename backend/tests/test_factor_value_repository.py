@@ -20,7 +20,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from app.database.session import initialize_database
@@ -80,6 +80,37 @@ def test_upsert_values_returns_zero_for_empty_input(db_session: Session) -> None
 
     assert repository.upsert_values(db_session, []) == 0
     assert _stored(db_session) == {}
+
+
+@pytest.mark.parametrize("batched", [False, True])
+def test_factor_value_round_trips_exact_decimals(db_session: Session, batched: bool) -> None:
+    repository = FactorValueRepository()
+    rows = [
+        _row("000001.SZ", "12345678.1234567890"),
+        _row("000002.SZ", "-99999999999999.9999999999"),
+        _row("000003.SZ", "0.0000000001"),
+        _row("000004.SZ", "99999999999999.9999999999"),
+        _row("000005.SZ", "1E+12"),
+        _row("000006.SZ", "-1.234E+8"),
+    ]
+    if batched:
+        repository.upsert_values(db_session, rows)
+    else:
+        for row in rows:
+            repository.upsert_value(db_session, **row)
+
+    # Check the raw storage and ORM separately. Either conversion can lose digits.
+    expected = [row["value"] for row in rows]
+    stored = db_session.scalars(text("SELECT value FROM factor.factor_value ORDER BY symbol"))
+    assert list(stored) == expected
+    values = repository.list_for_cross_section(
+        db_session,
+        factor_name="ret_1d",
+        factor_version="v1",
+        start_date=_TRADE_DATE,
+        end_date=_TRADE_DATE,
+    )
+    assert [item.value for item in values] == expected
 
 
 def test_upsert_values_keeps_last_row_on_duplicate_key(db_session: Session) -> None:

@@ -558,6 +558,7 @@ V1 暂不引入以下设计：
 - `fundamental.financial_statement_revision`（模型 `app/models/fundamental/financial.py:85`）：`financial_statement` 只保留同一报表键的最新内容，本表在内容变化（更正/重述/补公告日）前保存上一版本，`revision_no` 从 1 起按内容变化递增，唯一键 `(symbol, statement_type, period, fiscal_year, fiscal_period, revision_no)`。因子运行绑定 `statement_content_digest` 与修订绑定元数据，因此历史运行可审计到当时可见的报表内容。
 - `raw.corporate_action` / `market.corporate_action`、`raw.financial_payload`、`raw.vendor_snapshot`：公司行为、财务 payload 与供应商原始快照的 raw 留痕层，全部只进 `raw`，由对应采集服务写批次，可信消费仍走 `market` / `fundamental`。证据补采（公司行为 / 换手率 / 退市名单）每轮都留 `raw.import_batch` 与 `raw.vendor_snapshot`。
 - `factor.factor_value`：因子值长表，唯一键 `(symbol, trade_date, factor_name, factor_version)`，值列 `value` 为 `NUMERIC(24,10)` 非空，并带写入批次 `run_id`；与 `factor.factor_run`、`factor.factor_profile` 一起构成可复现因子事实，`factor.factor_run.release_id` 绑定温层输入 release。
+  - 该列的 DuckDB ORM 映射保留原生 Decimal 精度，物理列类型不变，无需迁移。已有行按库内实际值读取，不回填历史写入时损失的精度。
 - `trade.paper_position`：模拟推演账户的当前持仓行，与 `paper_account` / `paper_order` / `paper_fill` / 净值快照及组件同域，仍只是本地推演结果，不对应任何真实账户持仓；真实持仓账本在 `positions` 域。
 
 ## 17. 温层 Parquet 研究层表
