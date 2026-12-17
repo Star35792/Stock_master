@@ -21,6 +21,11 @@ class FakeSession:
         return None
 
 
+class FakeCircuitService:
+    def assert_not_halted(self, db):
+        return None
+
+
 class FakeApprovalRepository:
     def __init__(self) -> None:
         self.by_key = {}
@@ -150,6 +155,7 @@ def _service(repository=None, *, daily_bar_repository=None):
             risk_service=FakeRiskService(),
             paper_repository=FakePaperRepository(),
             daily_bar_repository=daily_bar_repository,
+            circuit_service=FakeCircuitService(),
         ),
         repository,
     )

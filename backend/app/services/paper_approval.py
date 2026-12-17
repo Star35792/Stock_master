@@ -19,6 +19,7 @@ from app.services.risk_evaluation import (
     RiskEvaluationValidationError,
 )
 from app.services.snapshot_hashes import hash_payload
+from app.services.trading_circuit import TradingCircuitService
 from app.trade import BrokerOrderRequest, PaperBrokerAdapter
 
 APPROVAL_TTL = timedelta(minutes=5)
@@ -254,6 +255,7 @@ class PaperExecutionApprovalService:
         broker: PaperBrokerAdapter | None = None,
         daily_bar_repository=None,
         tradability_policy: AShareTradabilityPolicy | None = None,
+        circuit_service: TradingCircuitService | None = None,
     ) -> None:
         self.repository = repository or PaperExecutionApprovalRepository()
         self.risk_service = risk_service or BoundRiskEvaluationService()
@@ -261,6 +263,7 @@ class PaperExecutionApprovalService:
         self.broker = broker or _default_paper_broker()
         self.daily_bar_repository = daily_bar_repository
         self.tradability_policy = tradability_policy or _default_tradability_policy()
+        self.circuit_service = circuit_service or TradingCircuitService()
 
     def _load_execution_day_bars(self, db, *, plan, orders):
         if self.daily_bar_repository is None:
@@ -305,6 +308,7 @@ class PaperExecutionApprovalService:
         expected_phrase = f"CONFIRM PAPER EXECUTION {risk_check_id}"
         if confirmation_phrase != expected_phrase:
             raise PaperApprovalValidationError(f"confirmation_phrase must equal {expected_phrase}")
+        self.circuit_service.assert_not_halted(db)
 
         try:
             check, orders, plan, targets, equity = self.risk_service.validate_current_evaluation(

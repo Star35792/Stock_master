@@ -27,6 +27,7 @@ from app.services.risk_evaluation import (
     RiskEvaluationValidationError,
 )
 from app.services.snapshot_hashes import hash_paper_account_state, hash_payload
+from app.services.trading_circuit import TradingCircuitService
 from app.trade import BrokerFill, BrokerOrderRequest, PaperBrokerAdapter
 
 EXECUTION_POLICY = {
@@ -92,6 +93,7 @@ class PaperExecutionService:
         risk_service: BoundRiskEvaluationService | None = None,
         daily_bar_repository: DailyBarRepository | None = None,
         tradability_policy: AShareTradabilityPolicy | None = None,
+        circuit_service: TradingCircuitService | None = None,
     ) -> None:
         self.approval_repository = approval_repository or PaperExecutionApprovalRepository()
         self.execution_repository = execution_repository or PaperExecutionBatchRepository()
@@ -99,6 +101,7 @@ class PaperExecutionService:
         self.risk_service = risk_service or BoundRiskEvaluationService()
         self.daily_bar_repository = daily_bar_repository or DailyBarRepository()
         self.tradability_policy = tradability_policy or AShareTradabilityPolicy()
+        self.circuit_service = circuit_service or TradingCircuitService()
         self.broker = PaperBrokerAdapter(
             fee_model=build_fee_model(
                 fee_model_version=A_SHARE_COST_V1,
@@ -155,6 +158,7 @@ class PaperExecutionService:
         )
         if existing is not None:
             return self._replay(existing, request_hash=request_hash)
+        self.circuit_service.assert_not_halted(db)
 
         approval = self.approval_repository.get_for_update(db, approval_id=approval_id)
         if approval is None:

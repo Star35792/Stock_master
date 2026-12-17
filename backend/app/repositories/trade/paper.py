@@ -120,6 +120,29 @@ class PaperTradingRepository:
             select(func.max(PaperFill.trade_date)).where(PaperFill.account_id == account_id)
         )
 
+    def get_order(
+        self,
+        db: Session,
+        *,
+        order_id: int,
+    ) -> PaperOrder | None:
+        return db.get(PaperOrder, order_id)
+
+    def filled_quantity_for_order(
+        self,
+        db: Session,
+        *,
+        order_id: int,
+    ) -> int:
+        return int(
+            db.scalar(
+                select(func.coalesce(func.sum(PaperFill.quantity), 0)).where(
+                    PaperFill.order_id == order_id,
+                )
+            )
+            or 0
+        )
+
     def save_rejected_order(
         self,
         db: Session,

@@ -16,5 +16,7 @@ __all__ = [
     "PaperExecutionBatch",
     "PaperOrder",
     "PaperPosition",
+    "TradingCircuit",
 ]
 from app.models.trade.approval import PaperExecutionApproval, PaperExecutionBatch
+from app.models.trade.circuit import TradingCircuit

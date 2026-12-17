@@ -547,7 +547,7 @@ V1 暂不引入以下设计：
 - `raw.daily_bar / market.daily_bar`：估值研究依赖 `limit_up / limit_down / is_suspended / special_treatment_status`，从选定 raw 记录复制至可信日线。沿用当前 DuckDB 初始化兼容桥幂等补列，旧行限价和特殊处理状态保留 NULL，停牌字段沿用 false 默认值；默认值不证明历史可交易，研究仍要求明确普通状态和有效限价。既有值不覆盖，实际用户数据库未由本次开发直接升级。
 - `market.security_status_event`：记录每只股票在每个交易日的状态（正常、停牌、ST、*ST、退市整理、未上市、已退市等），作为区分“真实停牌”与“数据缺失”的事实源。`market.daily_bar` 只保存可交易日行情，停牌日无 bar；下游应通过本表判断证券可交易性。
 - `portfolio.*`：组合计划和目标持仓。`portfolio.portfolio_plan` 以 nullable 的 `idempotency_key`、`request_hash` 和 `input_snapshot` 兼容历史记录；新公共草案 API 要求幂等键，保存规范化手工输入快照，并通过唯一索引防止重试生成重复草案。`portfolio_plan.parameters` 记录组合约束口径，当前包含 `enforcement_mode`（`proportional_scale` / `score_ranked_trim`，默认等比缩放）和 `extra_symbol_caps`（单标的额外上限字典），用于回放与审计。`portfolio_plan.style_risk JSON` 将 Decimal 数值编码为十进制字符串，保存绝对风格暴露、历史风险指标、因子日期/版本/运行 ID/截面覆盖数和收益样本范围；旧记录 NULL 表示未记录，不作补算。草案 API 将现金约束到 DECIMAL(24,4)、输入价约束到 DECIMAL(18,6)，避免计算值与落库精度分离。`portfolio_target` 行记录 `requested_weight` / `constrained_weight` / `final_weight`、`score`（可选，记录择优截断排序依据）及调整原因。既有主库可能缺 `portfolio_plan.style_risk JSON` 与 `portfolio_target.score DECIMAL(18,10)`；启动兼容桥逐列、分事务幂等补齐，两列均 nullable，旧记录保持 NULL。2026-11-17 已对本机主库执行该定向升级并核对结构及只读草案列表；不对历史草案补算风格风险或分数。
-- `trade.*`：**仅承载本地模拟推演账户与持仓记录，不含任何真实券商表或真实账户写操作流水**；`paper_account_equity_snapshot` 按账户/估值日 append-only 保存现金、市值、总权益、观测高水位、回撤、历史连续状态和三类哈希，`paper_account_equity_component` 复制逐持仓数量、成本、未复权价格及行情质量血缘。旧历史不回填，首条固定为 `bootstrap`。`paper_execution_approval` 一对一绑定通过的正式风险评估，保存代码版本、评估、账户、净值、readiness、ADV、政策和规范化订单批次哈希；状态限定为 `pending -> consumed | expired | revoked`，创建和撤销分别使用唯一幂等键。`paper_execution_batch` 以 approval 和执行幂等键双唯一约束保存代码版本、前后账户状态、执行政策、输入/结果快照和稳定失败码，并以 check constraint 约束 completed/rejected 的计数、现金、hash 和时间不变量；新 `paper_order` 通过 nullable 的 batch、risk order 和 execution index 兼容旧记录，`paper_fill` 限定每个同步 full-fill 订单一条成交。
+- `trade.*`：**仅承载本地模拟推演账户与持仓记录，不含任何真实券商表或真实账户写操作流水**；`paper_account_equity_snapshot` 按账户/估值日 append-only 保存现金、市值、总权益、观测高水位、回撤、历史连续状态和三类哈希，`paper_account_equity_component` 复制逐持仓数量、成本、未复权价格及行情质量血缘。旧历史不回填，首条固定为 `bootstrap`。`paper_execution_approval` 一对一绑定通过的正式风险评估，保存代码版本、评估、账户、净值、readiness、ADV、政策和规范化订单批次哈希；状态限定为 `pending -> consumed | expired | revoked`，创建和撤销分别使用唯一幂等键。`paper_execution_batch` 以 approval 和执行幂等键双唯一约束保存代码版本、前后账户状态、执行政策、输入/结果快照和稳定失败码，并以 check constraint 约束 completed/rejected 的计数、现金、hash 和时间不变量；新 `paper_order` 通过 nullable 的 batch、risk order 和 execution index 兼容旧记录，`paper_fill` 限定每个同步 full-fill 订单一条成交。`trade.trading_circuit` 是单行全局熔断（`scope='global'` 唯一），持久化 `armed | halted` 状态、`manual | daily_loss_limit` 原因、日亏损阈值 `daily_loss_ratio_limit`（`(0,1]`）及熔断/解除的时间、操作人和各自幂等键；由审批与执行服务在接单和成交前读取，熔断时拒绝。
 - `risk.*`：`risk_check` 保留旧行 nullable 兼容，并为新正式评估绑定 account、equity snapshot、plan/readiness/ADV/policy/evaluation 哈希及幂等键；`risk_check_order` 复制参考价、投影权重、服务端 ADV 20/15 输入和逐规则结果。风险记录不等于交易订单。
 - `fundamental.*`：财务报表与指标。
 - `market.alternative_data_snapshot`、`market.index_constituent_snapshot` 和 `market.valuation_snapshot`：另类数据、指数成分和估值快照。
@@ -595,7 +595,7 @@ V1 暂不引入以下设计：
 仍暂不创建或不作为当前主线：
 
 - 分钟线、Tick、逐笔成交表。
-- 真实券商写操作流水与自动化交易相关表（永久不在项目范围内）。
+- 交易状态机及真实券商回报流水待 P6 单独评审表结构、幂等键、分区与回退方案。
 - 严格版本化的 `market.daily_bar_version`。
 
 新增表域必须继续遵守 `raw -> market -> factor -> research/backtest -> portfolio/risk -> trade` 的消费方向，不能让策略、回测或持仓推演链路直接绕过可信层。

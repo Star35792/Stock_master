@@ -35,6 +35,7 @@ from app.models.trade import (
     PaperFill,
     PaperOrder,
     PaperPosition,
+    TradingCircuit,
 )
 
 __all__ = [
@@ -80,5 +81,6 @@ __all__ = [
     "SecurityStatusEvent",
     "TrainingArtifact",
     "TradingCalendar",
+    "TradingCircuit",
     "ValuationSnapshot",
 ]

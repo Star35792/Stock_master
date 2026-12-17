@@ -22,6 +22,11 @@ class FakeSession:
         return None
 
 
+class FakeCircuitService:
+    def assert_not_halted(self, db):
+        return None
+
+
 class FakeApprovalRepository:
     def __init__(self, approval) -> None:
         self.approval = approval
@@ -263,6 +268,7 @@ def _setup(
         paper_repository=paper_repository,
         risk_service=FakeRiskService((check, orders, plan, targets, equity)),
         daily_bar_repository=daily_bar_repository,
+        circuit_service=FakeCircuitService(),
     )
     return service, approval, execution_repository, paper_repository
 
