@@ -11,6 +11,8 @@ Run from ``backend``::
 
 ``--as-of`` selects a completed trading day; it must be strictly before today
 in Shanghai time.
+Use ``--audit-only`` to read the registered definition and print the summary
+without updating the catalog or publishing files.
 """
 
 from __future__ import annotations
@@ -23,7 +25,6 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-from app.database.session import SessionLocal, engine, initialize_database
 from app.services.value_investing_screen import ValueInvestingScreenService
 from app.strategies.registry import register_all_strategy_definitions
 from app.utils.duckdb_write_lock import duckdb_write_lock
@@ -132,6 +133,10 @@ def _ensure_registered() -> None:
     the DuckDB file before the screen attaches it again as a warm-layer
     control plane; otherwise DuckDB refuses the second handle.
     """
+    # Importing the ORM opens the control database. Keep the read-only
+    # path free to attach that file through the warm-layer connection.
+    from app.database.session import SessionLocal, engine, initialize_database
+
     initialize_database()
     with duckdb_write_lock("data/duckdb_write.lock", timeout_seconds=30.0):
         with SessionLocal() as db:
@@ -203,9 +208,9 @@ def _price_only_markdown(report: dict) -> list[str]:
     removed = price_only.get("removed_by_quality_gate") or []
     lines = [
         "",
-        "## 仅价格闸门对照（关闭企业质地闸门）",
+        "## 质地对照（仅关闭 ROE 和成长条件，保留价值陷阱检查）",
         "",
-        f"- 仅价格闸门达标：{price_only.get('qualified_count', 0)} 只",
+        f"- 关闭质地条件后达标：{price_only.get('qualified_count', 0)} 只",
         f"- 施加企业质地闸门后达标：{report.get('qualified_count', 0)} 只",
         f"- 被质地闸门剔除：{len(removed)} 只"
         + (f" —— {'、'.join(removed)}" if removed else ""),
@@ -247,8 +252,6 @@ def _trend_markdown(report: dict) -> list[str]:
         f"- 资产负债率上升上限：{_format_ratio(params.get('max_debt_ratio_rise_3y'))}"
         + ("（未启用）" if params.get("max_debt_ratio_rise_3y") is None else ""),
         f"- 命中陷阱闸门的标的：{report.get('value_trap_removed_count', 0)} 只",
-        f"- 其中因 ROE 不足、但成长达标而被成长路径放行的标的："
-        f"{report.get('growth_path_count', 0)} 只",
         "",
     ]
     reason_counts = report.get("reason_counts") or {}
@@ -261,12 +264,30 @@ def _trend_markdown(report: dict) -> list[str]:
         ("revenue_declining", "营收连年下滑"),
         ("leverage_rising", "资产负债率上行"),
         ("trend_window_incomplete", "趋势窗口不完整（证据缺失，阻断）"),
+        ("decline_streak_missing", "连跌证据缺失（阻断）"),
+        ("debt_ratio_change_missing", "负债率变化缺失（阻断）"),
     ):
         lines.append(f"| {label} | {reason_counts.get(code, 0)} |")
     if removed:
         preview = "、".join(removed[:20])
         more = f" 等 {len(removed)} 只" if len(removed) > 20 else ""
         lines += ["", f"被剔除标的（部分）：{preview}{more}"]
+    audit = report.get("growth_path_audit")
+    if audit:
+        lines += [
+            "",
+            "## 成长路径贡献",
+            "",
+            f"- 成长达标且 ROE 偏低或缺失 {report['growth_path_count']} 只，"
+            f"其中 ROE 缺失 {audit['missing_roe_count']} 只。",
+            f"- 证据阻断 {audit['blocked_count']} 只，条件排除 {audit['excluded_count']} 只，"
+            f"通过全部闸门新增 {audit['qualified_count']} 只。",
+            f"- 新增达标中进入优先名单 {audit['shortlist_count']} 只，"
+            f"治理否决后保留 {audit['active_shortlist_count']} 只。",
+            f"- 候选中满足折价条件 {audit['margin_met_count']} 只，"
+            f"PE 超限 {audit['pe_above_ceiling_count']} 只，"
+            f"仅因 PE 超限被排除 {audit['pe_only_count']} 只。折价与 PE 统计可重叠。",
+        ]
     return lines
 
 
@@ -364,7 +385,7 @@ def _summary_markdown(report: dict) -> str:
         )
     if not report.get("active_shortlist", report["shortlist"]):
         lines.append(
-            "| - | - | - | - | - | - | - | - | - | 本次没有达标标的 | - | - | - | - |"
+            "| - | - | - | - | - | - | - | - | - | 治理后优先名单为空 | - | - | - | - |"
         )
 
     lines += _veto_markdown(report)
@@ -414,7 +435,13 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Completed trading day (ISO). Defaults to the latest one before today.",
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--audit-only",
+        action="store_true",
+        help="Read the existing catalog and print a summary without writing files or registering.",
+    )
+    mode.add_argument(
         "--output",
         type=Path,
         default=Path("outputs/value_investing_latest.json"),
@@ -423,26 +450,34 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     json_path, markdown_path = _report_paths(args.output)
 
-    _ensure_registered()
+    if not args.audit_only:
+        _ensure_registered()
     report = ValueInvestingScreenService().run(as_of=args.as_of)
 
-    json_text = json.dumps(report, ensure_ascii=False, indent=2, default=str)
-    markdown_text = _summary_markdown(report)
-    _publish_report_files(
-        json_path,
-        markdown_path,
-        json_text=json_text,
-        markdown_text=markdown_text,
-    )
+    if not args.audit_only:
+        _publish_report_files(
+            json_path,
+            markdown_path,
+            json_text=json.dumps(report, ensure_ascii=False, indent=2, default=str),
+            markdown_text=_summary_markdown(report),
+        )
 
     print(
         json.dumps(
             {
                 "strategy": report["strategy"],
                 "strategy_version": report["strategy_version"],
+                "kernel_version": report.get("kernel_version"),
                 "required_margin": report["required_margin"],
                 "target_trade_date": report["target_trade_date"],
+                "coverage": report.get("coverage"),
+                "governance_as_of": report.get("governance_as_of"),
+                "research_only": report.get("research_only"),
+                "pit_verified": report.get("pit_verified"),
+                "execution_eligible": report.get("execution_eligible"),
                 "universe_count": report["universe_count"],
+                "blocked_count": report.get("blocked_count"),
+                "excluded_count": report.get("excluded_count"),
                 "qualified_count": report["qualified_count"],
                 "shortlist_count": report["shortlist_count"],
                 "active_shortlist_count": report.get(
@@ -454,6 +489,8 @@ def main(argv: list[str] | None = None) -> int:
                     for row in report.get("active_shortlist", report.get("shortlist", []))
                 ],
                 "qualified_symbols": report["qualified_symbols"],
+                "growth_path_count": report.get("growth_path_count"),
+                "growth_path_audit": report.get("growth_path_audit"),
                 "min_roe_3y": report.get("params", {}).get("min_roe_3y"),
                 "price_gate_only_count": report.get("price_gate_only", {}).get(
                     "qualified_count"
@@ -462,8 +499,8 @@ def main(argv: list[str] | None = None) -> int:
                     "removed_by_quality_gate"
                 ),
                 "snapshot_hash": report["snapshot_hash"],
-                "output": str(json_path),
-                "markdown": str(markdown_path),
+                "output": None if args.audit_only else str(json_path),
+                "markdown": None if args.audit_only else str(markdown_path),
             },
             ensure_ascii=False,
             indent=2,

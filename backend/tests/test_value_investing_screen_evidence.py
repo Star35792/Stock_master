@@ -8,6 +8,7 @@ import pytest
 
 from app.services.value_investing_screen import ValueInvestingScreenService, _cagr_3y
 from app.strategies.value_investing import ValueInvestingParams, evaluate
+from scripts.research.screen_value_investing import _summary_markdown
 
 TARGET = date(2026, 12, 10)
 PARAMS = ValueInvestingParams(
@@ -92,6 +93,9 @@ def test_exact_boundaries_and_governance_are_distinct(market, monkeypatch):
     assert report["snapshot_hash"] == service.run(as_of=TARGET)["snapshot_hash"]
     assert report["growth_path_audit"]["shortlist_count"] == 1
     assert report["growth_path_audit"]["active_shortlist_count"] == 0
+    markdown = _summary_markdown(report)
+    assert "治理否决后保留 0 只" in markdown
+    assert "治理后优先名单为空" in markdown
 
 
 @pytest.mark.parametrize(

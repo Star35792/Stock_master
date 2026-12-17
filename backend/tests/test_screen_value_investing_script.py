@@ -132,7 +132,9 @@ def test_report_paths_reject_markdown_as_the_json_target(tmp_path: Path) -> None
         script._report_paths(tmp_path / "screen.md")
 
 
+@pytest.mark.parametrize("audit_only", [False, True])
 def test_main_publishes_matching_report_files_and_prints_paths(
+    audit_only: bool,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -149,6 +151,8 @@ def test_main_publishes_matching_report_files_and_prints_paths(
         "snapshot_hash": "snapshot-test",
         "params": {},
         "price_gate_only": {},
+        "growth_path_count": 1,
+        "growth_path_audit": {"qualified_count": 0},
     }
 
     class StubService:
@@ -156,18 +160,26 @@ def test_main_publishes_matching_report_files_and_prints_paths(
             assert as_of == date(2026, 11, 10)
             return report
 
-    monkeypatch.setattr(script, "_ensure_registered", lambda: None)
+    registered = []
+    monkeypatch.setattr(script, "_ensure_registered", lambda: registered.append(True))
     monkeypatch.setattr(script, "ValueInvestingScreenService", StubService)
     monkeypatch.setattr(script, "_summary_markdown", lambda value: "# matching summary")
     output = tmp_path / "screen.json"
+    monkeypatch.chdir(tmp_path)
 
-    assert (
-        script.main(["--as-of", "2026-11-10", "--output", str(output)]) == 0
-    )
+    mode = ["--audit-only"] if audit_only else ["--output", str(output)]
+    assert script.main(["--as-of", "2026-11-10", *mode]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["growth_path_audit"] == report["growth_path_audit"]
+    if audit_only:
+        assert registered == []
+        assert summary["output"] is None and summary["markdown"] is None
+        assert not list(tmp_path.iterdir())
+        return
 
+    assert registered == [True]
     assert json.loads(output.read_text(encoding="utf-8")) == report
     assert output.with_suffix(".md").read_text(encoding="utf-8") == "# matching summary"
-    summary = json.loads(capsys.readouterr().out)
     assert summary["output"] == str(output)
     assert summary["markdown"] == str(output.with_suffix(".md"))
     assert _temporary_files(tmp_path) == []
