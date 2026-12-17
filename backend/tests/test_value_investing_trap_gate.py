@@ -17,6 +17,7 @@ The point of these tests is the semantics, not the arithmetic:
   test.
 """
 
+from dataclasses import replace
 from decimal import Decimal
 
 import duckdb
@@ -221,6 +222,58 @@ def test_the_growth_path_is_unavailable_without_a_positive_base():
     )
     assert result["metrics"]["growth_path"] == "unavailable"
     assert result["status"] == "excluded"
+
+
+@pytest.mark.parametrize(
+    ("field", "reason"),
+    [
+        ("roe_3y", "roe_3y_missing"),
+        ("equity_periods_present", "roe_3y_missing"),
+        ("annual_periods_present", "three_year_window_incomplete"),
+        ("trend_periods_present", "trend_window_incomplete"),
+        ("net_profit_decline_streak", "decline_streak_missing"),
+        ("revenue_decline_streak", "decline_streak_missing"),
+        ("debt_ratio_change_3y", "debt_ratio_change_missing"),
+    ],
+)
+def test_growth_never_substitutes_for_missing_evidence(field, reason):
+    row = evaluate(_evidence(**{field: None}), V3_PARAMS)
+    assert row["status"] == "blocked"
+    assert row["blocking_reasons"] == [reason]
+
+
+def test_growth_audit_matches_a_screen_with_growth_disabled():
+    low = _evidence(roe_3y=Decimal("0.05"))
+    pool = [
+        _evidence(symbol="dual"),
+        replace(low, symbol="incremental"),
+        replace(low, symbol="unknown", roe_3y=None),
+        replace(low, symbol="trap", net_profit_decline_streak=2),
+        replace(low, symbol="pe_only", ttm_net_profit=Decimal("10000000"), pe_fair=Decimal("50")),
+        replace(low, symbol="multiple", close=Decimal("30")),
+    ]
+    report = screen(pool, V3_PARAMS)
+    no_growth = screen(
+        pool, replace(V3_PARAMS, min_revenue_cagr_3y=None, min_net_profit_cagr_3y=None)
+    )
+    added = set(report["qualified_symbols"]) - set(no_growth["qualified_symbols"])
+    assert added == {"incremental"}
+    assert no_growth["growth_path_count"] == 0
+    assert report["growth_path_count"] == 5
+    assert report["growth_path_audit"] == {
+        "missing_roe_count": 1,
+        "blocked_count": 1,
+        "excluded_count": 3,
+        "margin_met_count": 4,
+        "pe_above_ceiling_count": 2,
+        "pe_only_count": 1,
+        "qualified_count": 1,
+        "qualified_symbols": sorted(added),
+        "shortlist_count": 1,
+    }
+    limited = screen(pool, replace(V3_PARAMS, top_n=1))
+    assert limited["growth_path_audit"]["qualified_count"] == 1
+    assert limited["growth_path_audit"]["shortlist_count"] == 0
 
 
 def test_the_growth_path_is_off_when_no_threshold_is_set():

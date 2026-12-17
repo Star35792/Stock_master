@@ -9,8 +9,8 @@ Where the evidence comes from
   as a trusted consumption layer.
 * ``market.daily_bar`` / ``market.security`` (trusted layer) — the price on
   the screen date, the tradability and lifecycle facts, the industry label.
-* ``fundamental.financial_statement`` (warm Parquet plus the control-plane
-  hot window) — net profit, operating cash flow and shareholders' equity.
+* ``ctrl.fundamental.financial_statement`` — disclosed net profit, operating
+  cash flow and shareholders' equity from the complete control-plane series.
 
 Why the price and the valuation history come from different places
 ------------------------------------------------------------------
@@ -28,9 +28,11 @@ Both dates are reported explicitly (``price_as_of`` /
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from hashlib import sha256
+from statistics import median
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -39,7 +41,6 @@ from app.repositories.warm_layer import WarmLayerStore
 from app.services.financial_sector import is_financial_industry
 from app.services.price_value_shortlist import PARAMETERS as SHORTLIST_PARAMETERS
 from app.services.value_trap_trend import (
-    DEBT_RATIO_CHANGE_SQL,
     NET_PROFIT_DECLINE_STREAK_SQL,
     REVENUE_DECLINE_STREAK_SQL,
 )
@@ -175,6 +176,7 @@ class ValueInvestingScreenService:
             date(year - 2, 12, 31),
             date(year - 1, 12, 31),
         )
+        annual_dates = ", ".join(f"DATE '{period}'" for period in annual_periods)
         cumulative_periods = (
             date(year, 3, 31),
             date(year, 6, 30),
@@ -186,25 +188,26 @@ class ValueInvestingScreenService:
         sql = f"""
         WITH
         bars AS (
-            SELECT symbol, close, amount, volume, is_suspended
+            SELECT symbol, close, is_suspended
             FROM market.daily_bar
             WHERE trade_date = DATE '{target}'
               AND adjust_type = 'none'
               AND quality_status IN ('trusted', 'manual_fixed')
               AND NOT is_suspect
+            QUALIFY count(*) OVER (PARTITION BY symbol) = 1
         ),
         recent_dates AS (
             SELECT DISTINCT trade_date
-            FROM market.daily_bar
+            FROM market.trading_calendar
             WHERE trade_date > DATE '{liquidity_start}'
               AND trade_date <= DATE '{target}'
-              AND adjust_type = 'none'
-              AND quality_status IN ('trusted', 'manual_fixed')
+              AND is_open
             ORDER BY trade_date DESC
             LIMIT {LIQUIDITY_WINDOW}
         ),
         liquidity AS (
-            SELECT d.symbol, avg(d.amount) AS amount_20d, count(*) AS observations
+            SELECT d.symbol, sum(d.amount) AS amount_sum,
+                   count(DISTINCT d.trade_date) AS observations
             FROM market.daily_bar d
             JOIN recent_dates r ON r.trade_date = d.trade_date
             WHERE d.adjust_type = 'none'
@@ -212,6 +215,8 @@ class ValueInvestingScreenService:
               AND NOT d.is_suspect
               AND d.amount > 0
             GROUP BY d.symbol
+            HAVING count(*) = count(DISTINCT d.trade_date)
+               AND max(d.trade_date) = DATE '{target}'
         ),
         valuation_history AS (
             SELECT symbol,
@@ -239,15 +244,15 @@ class ValueInvestingScreenService:
         statements AS (
             SELECT symbol, period_end, statement_type, report_date,
                    try_cast(json_extract_string(metrics,
-                       '$.parent_holder_net_profit') AS DOUBLE) AS net_profit,
+                       '$.parent_holder_net_profit') AS DECIMAL(28,6)) AS net_profit,
                    try_cast(json_extract_string(metrics,
-                       '$.operating_income') AS DOUBLE) AS revenue,
+                       '$.operating_income') AS DECIMAL(28,6)) AS revenue,
                    try_cast(json_extract_string(metrics,
-                       '$.act_cash_flow_net') AS DOUBLE) AS operating_cash_flow,
+                       '$.act_cash_flow_net') AS DECIMAL(28,6)) AS operating_cash_flow,
                    try_cast(json_extract_string(metrics,
-                       '$.holder_equity_total') AS DOUBLE) AS equity,
+                       '$.holder_equity_total') AS DECIMAL(28,6)) AS equity,
                    try_cast(json_extract_string(metrics,
-                       '$.assets_total') AS DOUBLE) AS assets_total
+                       '$.assets_total') AS DECIMAL(28,6)) AS assets_total
             -- Read the control plane directly, not the warm-layer view.
             -- The warm view for this table is Parquet history plus the
             -- control-plane hot window, and the Parquet snapshot of the
@@ -270,34 +275,31 @@ class ValueInvestingScreenService:
             -- A statement with an unknown disclosure date is excluded rather
             -- than assumed to be old.
             WHERE report_date <= DATE '{target}'
+              AND period_end <= DATE '{target}'
             QUALIFY row_number() OVER (
                 PARTITION BY symbol, statement_type, period_end
-                ORDER BY report_date DESC NULLS LAST
+                ORDER BY report_date DESC, id DESC
             ) = 1
         ),
         annual AS (
             SELECT symbol,
-                   sum(net_profit) FILTER (
-                       WHERE statement_type = 'income'
-                         AND period_end IN (
-                             DATE '{annual_periods[0]}', DATE '{annual_periods[1]}',
-                             DATE '{annual_periods[2]}')
-                   ) AS net_profit_3y,
-                   sum(operating_cash_flow) FILTER (
-                       WHERE statement_type = 'cash_flow'
-                         AND period_end IN (
-                             DATE '{annual_periods[0]}', DATE '{annual_periods[1]}',
-                             DATE '{annual_periods[2]}')
-                   ) AS ocf_3y,
-                   count(*) FILTER (
-                       WHERE statement_type = 'income'
-                         AND period_end IN (
-                             DATE '{annual_periods[0]}', DATE '{annual_periods[1]}',
-                             DATE '{annual_periods[2]}')
-                   ) AS annual_periods_present
+                   count(net_profit) FILTER (WHERE statement_type = 'income')
+                       AS annual_periods_present,
+                   CASE WHEN annual_periods_present = 3
+                        THEN sum(net_profit) FILTER (WHERE statement_type = 'income')
+                   END AS net_profit_3y,
+                   CASE WHEN count(operating_cash_flow) FILTER (
+                            WHERE statement_type = 'cash_flow') = 3
+                        THEN sum(operating_cash_flow) FILTER (WHERE statement_type = 'cash_flow')
+                   END AS ocf_3y,
+                   count(equity) FILTER (WHERE statement_type = 'balance')
+                       AS equity_periods_present,
+                   sum(equity) FILTER (WHERE statement_type = 'balance') AS equity_sum
             FROM statements
+            WHERE period_end IN ({annual_dates})
             GROUP BY symbol
-        ),        cumulative AS (
+        ),
+        cumulative AS (
             SELECT symbol,
                    sum(net_profit) FILTER (
                        WHERE statement_type = 'income'
@@ -417,53 +419,18 @@ class ValueInvestingScreenService:
             SELECT ar.symbol,
                    least(ar.revenue_periods_present, ap.profit_periods_present)
                        AS trend_periods_present,
-                   CASE WHEN ar.rev_base > 0 AND ar.rev_last > 0
-                        THEN power(ar.rev_last / ar.rev_base, 1.0 / 3.0) - 1
-                   END AS revenue_cagr_3y,
-                   CASE WHEN ap.np_base > 0 AND ap.np_last > 0
-                        THEN power(ap.np_last / ap.np_base, 1.0 / 3.0) - 1
-                   END AS net_profit_cagr_3y,
+                   ar.rev_base, ar.rev_last, ap.np_base, ap.np_last,
+                   ab.assets_base, ab.equity_base, ab.assets_last, ab.equity_last,
                    -- The streak counts *observed* consecutive declines
                    -- backwards from the latest period; see
                    -- app.services.value_trap_trend for the semantics.
                    {REVENUE_DECLINE_STREAK_SQL} AS revenue_decline_streak,
-                   {NET_PROFIT_DECLINE_STREAK_SQL} AS net_profit_decline_streak,
-                   {DEBT_RATIO_CHANGE_SQL} AS debt_ratio_change_3y
+                   {NET_PROFIT_DECLINE_STREAK_SQL} AS net_profit_decline_streak
             FROM annual_revenue ar
             JOIN annual_profit_trend ap ON ap.symbol = ar.symbol
             LEFT JOIN annual_balance_trend ab ON ab.symbol = ar.symbol
         ),
         -- ------------------------------------------------ business quality
-        annual_equity AS (
-            -- Shareholders' equity at each of the three annual period ends,
-            -- used as the denominator of the return-on-equity measure.
-            SELECT symbol,
-                   count(*) AS equity_periods_present,
-                   avg(equity) AS equity_avg_3y
-            FROM statements
-            WHERE statement_type = 'balance'
-              AND period_end IN (
-                  DATE '{annual_periods[0]}', DATE '{annual_periods[1]}',
-                  DATE '{annual_periods[2]}')
-              AND equity IS NOT NULL
-            GROUP BY symbol
-        ),
-        roe_3y AS (
-            -- Annualised three-year return on equity:
-            -- sum(net profit) / average(equity) / 3.  The window is exactly
-            -- the one the cash-conversion gate uses, so both quality gates
-            -- read the same three annual reports.
-            SELECT a.symbol,
-                   ae.equity_periods_present,
-                   CASE WHEN ae.equity_avg_3y IS NOT NULL
-                             AND ae.equity_avg_3y > 0
-                             AND ae.equity_periods_present = 3
-                             AND a.annual_periods_present = 3
-                        THEN a.net_profit_3y / ae.equity_avg_3y / 3
-                   END AS roe_3y
-            FROM annual a
-            LEFT JOIN annual_equity ae ON ae.symbol = a.symbol
-        ),
         statement_disclosure AS (
             SELECT symbol, period_end, min(report_date) AS report_date
             FROM statements
@@ -492,6 +459,8 @@ class ValueInvestingScreenService:
               ON sd.symbol = fi.symbol
              AND sd.period_end = CAST(ip.period_end AS DATE)
             WHERE sd.report_date <= DATE '{target}'
+              AND fi.indicator_name IN ('sale_gross_margin', 'assets_debt_ratio',
+                  'calculate_parent_holder_net_profit_yoy_growth_ratio')
         ),
         indicator_pick AS (
             -- The window is per *indicator*: partitioning by symbol alone
@@ -517,9 +486,8 @@ class ValueInvestingScreenService:
             GROUP BY symbol
         ),
         quality_base AS (
-            SELECT s.symbol, s.industry, r.roe_3y, il.profit_yoy
+            SELECT s.symbol, s.industry, il.profit_yoy
             FROM market.security s
-            LEFT JOIN roe_3y r ON r.symbol = s.symbol
             LEFT JOIN indicator_latest il ON il.symbol = s.symbol
             WHERE s.security_type = 'stock'
         ),
@@ -528,7 +496,6 @@ class ValueInvestingScreenService:
             -- on equity and median profit growth.  A relative position, not
             -- an industry forecast.
             SELECT industry,
-                   median(roe_3y) AS industry_roe_median,
                    median(profit_yoy) FILTER (
                        WHERE profit_yoy IS NOT NULL AND abs(profit_yoy) < 500
                    ) AS industry_profit_yoy_median
@@ -550,8 +517,8 @@ class ValueInvestingScreenService:
         )
         SELECT s.symbol, s.name, s.industry, s.list_date, s.delist_date,
                s.is_active, s.special_treatment_status AS security_treatment,
-               b.close AS bar_close, b.is_suspended, b.amount AS bar_amount,
-               l.amount_20d, l.observations AS liquidity_observations,
+               b.close AS bar_close, b.is_suspended,
+               l.amount_sum, l.observations AS liquidity_observations,
                vl.close AS valuation_close, vl.pe_ttm AS vendor_pe_ttm,
                vl.pb_mrq AS vendor_pb_mrq, vl.total_shares,
                vl.trade_date AS valuation_trade_date,
@@ -560,12 +527,13 @@ class ValueInvestingScreenService:
                t.ttm_profit_value, t.current_period_end AS ttm_period_end,
                a.net_profit_3y, a.ocf_3y, a.annual_periods_present,
                e.equity, e.equity_period_end,
-               q.roe_3y, q.equity_periods_present, il.gross_margin, il.debt_ratio,
-               iq.industry_roe_median, iq.industry_profit_yoy_median,
+               a.equity_sum, a.equity_periods_present, il.gross_margin, il.debt_ratio,
+               iq.industry_profit_yoy_median,
                d.dividend_years_5y,
-               tr.revenue_cagr_3y, tr.net_profit_cagr_3y,
+               tr.rev_base, tr.rev_last, tr.np_base, tr.np_last,
+               tr.assets_base, tr.equity_base, tr.assets_last, tr.equity_last,
                tr.revenue_decline_streak, tr.net_profit_decline_streak,
-               tr.debt_ratio_change_3y, tr.trend_periods_present
+               tr.trend_periods_present
         FROM market.security s
         LEFT JOIN bars b ON b.symbol = s.symbol
         LEFT JOIN liquidity l ON l.symbol = s.symbol
@@ -574,16 +542,34 @@ class ValueInvestingScreenService:
         LEFT JOIN ttm_profit t ON t.symbol = s.symbol
         LEFT JOIN annual a ON a.symbol = s.symbol
         LEFT JOIN equity_latest e ON e.symbol = s.symbol
-        LEFT JOIN roe_3y q ON q.symbol = s.symbol
         LEFT JOIN indicator_latest il ON il.symbol = s.symbol
         LEFT JOIN industry_quality iq ON iq.industry = s.industry
         LEFT JOIN dividends d ON d.symbol = s.symbol
         LEFT JOIN trend tr ON tr.symbol = s.symbol
         WHERE s.security_type = 'stock'
+        ORDER BY s.symbol
         """
         rows = connection.execute(sql).fetchall()
         columns = [description[0] for description in connection.description]
         records = [dict(zip(columns, row, strict=True)) for row in rows]
+
+        # DuckDB division and POWER return DOUBLE even for a DECIMAL input.
+        # Use the same Decimal ROE for the gate and its peer comparison.
+        peer_roes: dict[str, list[Decimal]] = defaultdict(list)
+        for record in records:
+            profit, equity = record["net_profit_3y"], record["equity_sum"]
+            roe = None
+            if (
+                profit is not None
+                and record["equity_periods_present"] == 3
+                and equity is not None
+                and equity > 0
+            ):
+                roe = profit / equity  # sum(profit) / mean(equity) / 3
+                if record["industry"]:
+                    peer_roes[record["industry"]].append(roe)
+            record["roe_3y"] = roe
+        peer_medians = {industry: median(values) for industry, values in peer_roes.items()}
 
         evidence: list[ValueInvestingEvidence] = []
         for record in records:
@@ -613,7 +599,10 @@ class ValueInvestingScreenService:
                     vendor_pe_ttm=_decimal(record.get("vendor_pe_ttm")),
                     vendor_pb_mrq=_decimal(record.get("vendor_pb_mrq")),
                     listed_days=listed_days,
-                    amount_20d=_decimal(record.get("amount_20d")),
+                    amount_20d=(
+                        record["amount_sum"] / LIQUIDITY_WINDOW
+                        if record["liquidity_observations"] == LIQUIDITY_WINDOW else None
+                    ),
                     is_suspended=record.get("is_suspended"),
                     special_treatment_status=(
                         record.get("security_treatment")
@@ -621,10 +610,10 @@ class ValueInvestingScreenService:
                     ),
                     is_financial_sector=is_financial_industry(industry_text),
                     is_cyclic_industry=_is_cyclic(industry_text),
-                    roe_3y=_decimal(record.get("roe_3y")),
+                    roe_3y=record["roe_3y"],
                     gross_margin=_decimal(record.get("gross_margin")),
                     debt_ratio=_decimal(record.get("debt_ratio")),
-                    industry_roe_median=_decimal(record.get("industry_roe_median")),
+                    industry_roe_median=peer_medians.get(industry_text),
                     industry_profit_yoy_median=_decimal(
                         record.get("industry_profit_yoy_median")
                     ),
@@ -643,8 +632,14 @@ class ValueInvestingScreenService:
                         if record.get("equity_periods_present") is None
                         else int(record["equity_periods_present"])
                     ),
-                    revenue_cagr_3y=_decimal(record.get("revenue_cagr_3y")),
-                    net_profit_cagr_3y=_decimal(record.get("net_profit_cagr_3y")),
+                    revenue_cagr_3y=(
+                        _cagr_3y(record["rev_base"], record["rev_last"])
+                        if record["trend_periods_present"] == 4 else None
+                    ),
+                    net_profit_cagr_3y=(
+                        _cagr_3y(record["np_base"], record["np_last"])
+                        if record["trend_periods_present"] == 4 else None
+                    ),
                     revenue_decline_streak=(
                         None
                         if record.get("revenue_decline_streak") is None
@@ -655,8 +650,9 @@ class ValueInvestingScreenService:
                         if record.get("net_profit_decline_streak") is None
                         else int(record["net_profit_decline_streak"])
                     ),
-                    debt_ratio_change_3y=_decimal(
-                        record.get("debt_ratio_change_3y")
+                    debt_ratio_change_3y=_debt_ratio_change(
+                        record["assets_base"], record["equity_base"],
+                        record["assets_last"], record["equity_last"],
                     ),
                     trend_periods_present=(
                         None
@@ -705,6 +701,11 @@ class ValueInvestingScreenService:
         # and the veto is recorded separately so both facts stay visible.
         governance_as_of = datetime.now(SHANGHAI).date() if as_of is None else as_of
         result = apply_governance_vetoes(result, as_of_date=governance_as_of)
+        if audit := result.get("growth_path_audit"):
+            growth_symbols = set(audit["qualified_symbols"])
+            audit["active_shortlist_count"] = sum(
+                row["symbol"] in growth_symbols for row in result["active_shortlist"]
+            )
 
         report = {
             **result,
@@ -725,6 +726,34 @@ class ValueInvestingScreenService:
             ).encode()
         ).hexdigest()
         return report
+
+
+def _cagr_3y(base: Decimal | None, last: Decimal | None) -> Decimal | None:
+    if base is None or last is None or base <= 0 or last <= 0:
+        return None
+    # Guard digits keep exact cubes at the inclusive 12% and 15% boundaries.
+    with localcontext() as ctx:
+        ctx.prec = 64
+        rate = (last / base) ** (Decimal(1) / 3) - 1
+        ctx.prec = 40
+        return +rate
+
+
+def _debt_ratio_change(
+    assets_base: Decimal | None, equity_base: Decimal | None,
+    assets_last: Decimal | None, equity_last: Decimal | None,
+) -> Decimal | None:
+    if (
+        assets_base is None or assets_last is None or assets_base <= 0 or assets_last <= 0
+        or equity_base is None or equity_last is None
+    ):
+        return None
+    # Change in (1 - equity / assets), with one division after exact products.
+    with localcontext() as ctx:
+        ctx.prec = 64
+        return (equity_base * assets_last - equity_last * assets_base) / (
+            assets_base * assets_last
+        )
 
 
 def _decimal(value: object) -> Decimal | None:

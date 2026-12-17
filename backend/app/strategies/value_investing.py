@@ -86,7 +86,8 @@ from decimal import ROUND_CEILING, Decimal, localcontext
 #: *behaviour* changes, so that a report can be traced back to the exact
 #: rules that produced it -- two materially different kernels must never
 #: share one version string.
-KERNEL_VERSION = "value_investing_margin_v3"
+# v3.1 requires complete evidence even when growth replaces a low ROE.
+KERNEL_VERSION = "value_investing_margin_v3_1"
 
 #: Backwards-compatible alias.
 VERSION = KERNEL_VERSION
@@ -419,7 +420,7 @@ def quality_profile(params: ValueInvestingParams) -> dict[str, object]:
                     "+ 三年经营现金流转化率 + 净利连跌年数（价值陷阱信号）。"
                     + (
                         f"硬闸门：3 年年化 ROE >= {params.min_roe_3y}"
-                        f"（或走成长路径：3 年营收复合增速 >= "
+                        f"（ROE 已知且偏低时可走成长路径，3 年营收复合增速 >= "
                         f"{params.min_revenue_cagr_3y} 且净利复合增速 >= "
                         f"{params.min_net_profit_cagr_3y}）。"
                         if params.min_roe_3y is not None
@@ -558,9 +559,12 @@ def evaluate(
     # window.  Summing whatever happens to be present silently converts a
     # three-year test into a two-year one, so an incomplete window blocks
     # the row rather than passing it on shorter evidence.
-    if evidence.annual_periods_present is not None:
+    trap_enabled = params.decline_streak_years is not None or (
+        params.max_debt_ratio_rise_3y is not None
+    )
+    if trap_enabled or evidence.annual_periods_present is not None:
         metrics["annual_periods_present"] = evidence.annual_periods_present
-        if evidence.annual_periods_present < 3:
+        if evidence.annual_periods_present != 3:
             blocked.append("three_year_window_incomplete")
     if evidence.ttm_net_profit is None:
         blocked.append("ttm_net_profit_missing")
@@ -627,11 +631,11 @@ def evaluate(
 
     if params.min_roe_3y is not None:
         metrics["min_roe_3y"] = params.min_roe_3y
-        if evidence.roe_3y is None:
+        if evidence.roe_3y is None or (trap_enabled and evidence.equity_periods_present != 3):
             # A negative equity base makes the ratio undefined by
             # construction; that case is already an exclusion, not a gap in
             # the evidence, so it must not be blocked as well.
-            if not equity_invalid and not growth_qualifies:
+            if not equity_invalid:
                 blocked.append("roe_3y_missing")
         elif evidence.roe_3y < params.min_roe_3y and not growth_qualifies:
             reasons.append("roe_3y_below_threshold")
@@ -656,17 +660,15 @@ def evaluate(
     }
     metrics["trend"] = trend
 
-    if evidence.trend_periods_present is not None:
-        metrics["trend_periods_present"] = evidence.trend_periods_present
-        if evidence.trend_periods_present < 4:
-            # The trend window needs four annual reports to observe three
-            # year-on-year changes.  A shorter window would turn a
-            # three-year test into a one- or two-year one.
-            blocked.append("trend_window_incomplete")
+    metrics["trend_periods_present"] = evidence.trend_periods_present
+    if trap_enabled and evidence.trend_periods_present != 4:
+        blocked.append("trend_window_incomplete")
 
     if params.decline_streak_years is not None:
         metrics["decline_streak_years"] = params.decline_streak_years
         streak = params.decline_streak_years
+        if evidence.net_profit_decline_streak is None or evidence.revenue_decline_streak is None:
+            blocked.append("decline_streak_missing")
         if (
             evidence.net_profit_decline_streak is not None
             and evidence.net_profit_decline_streak >= streak
@@ -679,10 +681,9 @@ def evaluate(
             reasons.append("revenue_declining")
     if params.max_debt_ratio_rise_3y is not None:
         metrics["max_debt_ratio_rise_3y"] = params.max_debt_ratio_rise_3y
-        if (
-            evidence.debt_ratio_change_3y is not None
-            and evidence.debt_ratio_change_3y > params.max_debt_ratio_rise_3y
-        ):
+        if evidence.debt_ratio_change_3y is None:
+            blocked.append("debt_ratio_change_missing")
+        elif evidence.debt_ratio_change_3y > params.max_debt_ratio_rise_3y:
             reasons.append("leverage_rising")
 
     # ---------------------------------------------------------- valuation
@@ -825,8 +826,7 @@ def evaluate(
 
 
 #: Reason codes that belong to the business-quality gate and nothing else.
-#: Stripping them reconstructs the price-only screen, which is the first
-#: published version of this strategy.
+#: The comparison preserves all the other gates of the current definition.
 QUALITY_GATE_REASON_CODES = frozenset({"roe_3y_below_threshold", "roe_3y_missing"})
 
 #: Reason codes that belong to the value-trap gate.  They are reported
@@ -838,6 +838,8 @@ VALUE_TRAP_REASON_CODES = frozenset(
         "revenue_declining",
         "leverage_rising",
         "trend_window_incomplete",
+        "decline_streak_missing",
+        "debt_ratio_change_missing",
     }
 )
 
@@ -845,14 +847,8 @@ VALUE_TRAP_REASON_CODES = frozenset(
 def _without_quality_gate(rows: list[dict]) -> list[dict]:
     """Return the rows as they would look with the quality gate disabled.
 
-    The business-quality gate is the only difference between the two
-    published versions, so removing its reason codes and re-deriving the
-    status reproduces the earlier screen exactly -- no second pass over the
-    database and no chance of the two versions drifting apart.
-
-    The value-trap gate is *not* stripped: a falling business is a trap
-    under every version of this strategy, so the price-only comparison keeps
-    it.
+    Keep the value-trap gate and its evidence requirements. This is a
+    within-version comparison, not a replay of an older definition.
     """
     rebuilt: list[dict] = []
     for row in rows:
@@ -937,10 +933,7 @@ def screen(
 
     shortlist, deferred = _select(qualified)
 
-    # The same screen with the business-quality gate switched off.  This is
-    # the price gate alone, i.e. the first published version of the
-    # strategy.  Reporting it makes the cost of the quality gate visible
-    # instead of hiding it behind a shorter list.
+    # Isolate the incremental effect of the ROE / growth condition.
     price_only_rows = _without_quality_gate(rows)
     price_only_qualified = [
         row for row in price_only_rows if row["status"] == STATUS_QUALIFIED
@@ -952,22 +945,20 @@ def screen(
         for code in row["reason_codes"]:
             reason_counts[code] = reason_counts.get(code, 0) + 1
 
-    # How many securities the growth path actually rescued -- that is, the
-    # ones that would have failed the return-on-equity gate and qualified on
-    # growth instead.  Counting every security that merely meets the growth
-    # thresholds would overstate the path's effect: a business with a high
-    # return on equity qualified on that ground anyway.
-    growth_path_count = 0
-    for row in rows:
-        metrics = row["metrics"]
-        if metrics.get("growth_path") != "qualified":
-            continue
-        roe = (metrics.get("quality") or {}).get("roe_3y")
-        threshold = params.min_roe_3y
-        if threshold is None:
-            continue
-        if roe is None or roe < threshold:
-            growth_path_count += 1
+    # Keep the historical candidate count, including missing ROE. Only
+    # qualified members of this group actually depend on the growth path.
+    growth_candidates = [
+        row for row in rows
+        if params.min_roe_3y is not None
+        and row["metrics"].get("growth_path") == "qualified"
+        and (
+            (roe := row["metrics"]["quality"]["roe_3y"]) is None
+            or roe < params.min_roe_3y
+        )
+    ]
+    growth_qualified = {
+        row["symbol"] for row in growth_candidates if row["status"] == STATUS_QUALIFIED
+    }
     trap_removed = [
         row["symbol"]
         for row in rows
@@ -1020,13 +1011,29 @@ def screen(
         "qualified_symbols": [row["symbol"] for row in qualified],
         "shortlist": shortlist,
         "deferred": deferred,
-        "growth_path_count": growth_path_count,
+        "growth_path_count": len(growth_candidates),
+        "growth_path_audit": {
+            "missing_roe_count": sum(
+                row["metrics"]["quality"]["roe_3y"] is None for row in growth_candidates
+            ),
+            "blocked_count": sum(row["status"] == STATUS_BLOCKED for row in growth_candidates),
+            "excluded_count": sum(row["status"] == STATUS_EXCLUDED for row in growth_candidates),
+            "margin_met_count": sum(row["price_condition_met"] for row in growth_candidates),
+            "pe_above_ceiling_count": sum(
+                "pe_above_ceiling" in row["reason_codes"] for row in growth_candidates
+            ),
+            "pe_only_count": sum(
+                row["reason_codes"] == ["pe_above_ceiling"] for row in growth_candidates
+            ),
+            "qualified_count": len(growth_qualified),
+            "qualified_symbols": sorted(growth_qualified),
+            "shortlist_count": sum(row["symbol"] in growth_qualified for row in shortlist),
+        },
         "value_trap_removed_count": len(trap_removed),
         "value_trap_removed_symbols": trap_removed,
         "price_gate_only": {
             "note": (
-                "同一份证据下关闭企业质地闸门的结果（等价于 value_investing_margin@v1），"
-                "用于显示质地闸门到底剔除了谁"
+                "仅关闭 ROE 与成长准入条件，保留原定义的价值陷阱和其他闸门。"
             ),
             "qualified_count": len(price_only_qualified),
             "qualified_symbols": [row["symbol"] for row in price_only_qualified],
