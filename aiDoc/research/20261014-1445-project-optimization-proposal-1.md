@@ -2,8 +2,11 @@
 doc_type: analysis
 status: partially_superseded
 as_of: 2026-10-14
+superseded_by:
+  - plans/20261217-1454-quant-dimension-expansion-plan.md
 note: >-
   提案为当时切片，其中存储与备份建议已被撤销或改写。
+  项目级实盘范围以 2026-12-17 的 P6 计划为准。
 ---
 # 项目现状优化方案 #1：从「能跑闭环」到「有证据支撑」
 

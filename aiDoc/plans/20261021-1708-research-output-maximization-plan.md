@@ -5,8 +5,10 @@ as_of: 2026-10-21
 superseded_by:
   - plans/20261025-2340-data-backfill-review-brief.md
   - data/20261125-1025-stock-price-limit-lineage.md
+  - plans/20261217-1454-quant-dimension-expansion-plan.md
 note: >-
   优先级与工作量估算为计划快照。P2-1 的历史回填推导口径已改为原始双边价带恢复，旧覆盖率仅描述旧规则运行。
+  项目级实盘范围以 2026-12-17 的 P6 计划为准。
 ---
 # 研究产出最大化行动计划
 

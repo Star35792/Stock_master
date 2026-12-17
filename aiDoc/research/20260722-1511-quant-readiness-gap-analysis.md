@@ -2,8 +2,11 @@
 doc_type: analysis
 status: partially_superseded
 as_of: 2026-07-22
+superseded_by:
+  - plans/20261217-1454-quant-dimension-expansion-plan.md
 note: >-
   缺口清单大量条目已在后续 ADR 中关闭，引用前先核对当前 roadmap 现状章节。
+  项目级实盘范围以 2026-12-17 的 P6 计划为准。
 ---
 # 量化平台"跑起来"差距分析
 

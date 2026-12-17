@@ -314,7 +314,7 @@ A 股特殊交易约束：
 
 ### 明确不做
 
-- 不引入券商可交易性或交易所级别的可交易性规则；当前以 `AShareTradabilityPolicy` 单一策略为准。本项目不连接券商，该约束为永久约束。
+- 本研究切片沿用 `AShareTradabilityPolicy`。券商层的可交易性、订单和撮合语义由 P6 独立评审。
 - 不修改 `a_share_cost_v1` 费用模型参数；本次仅在可交易性层面提升。
 - 不开放历史 paper 重放（replay only handles current approval 哈希，不重放已执行 / 已拒绝批次）。
 - 不修改 V5.1 / V5.2 已交付的 readiness、ADV、风险政策哈希链路。

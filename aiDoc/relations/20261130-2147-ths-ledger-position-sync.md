@@ -1,10 +1,13 @@
 ---
 doc_type: decision
-status: current
+status: partially_superseded
 as_of: 2026-11-30
+superseded_by:
+  - plans/20261217-1454-quant-dimension-expansion-plan.md
 note: >-
   接入同花顺投资账本 MCP，把用户自己的记账账本流水同步进本机持仓账本。
   不连券商、不下单；只读的是用户手工记的账本，不是券商账户。
+  2026-12-17 项目级券商边界更新，本账本接口继续只读且无交易权限。
 ---
 # 决策：同花顺投资账本 MCP 接入与持仓同步口径
 

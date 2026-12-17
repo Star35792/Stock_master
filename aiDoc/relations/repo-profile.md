@@ -1,6 +1,6 @@
 # 仓库概览 Reference
 
-Stock Master 是 Python 3.13 + FastAPI + SQLAlchemy 2.x + DuckDB 的个人量化平台（只做选股研究与持仓管理，不接券商、不发真实订单），前端为 Vue 3 + TypeScript + Vite + Bun 工作台。跨模块 AI 协作规则真源是根 `AGENTS.md`，模块命令与边界写在各目录自己的 `AGENTS.md`。
+Stock Master 是 Python 3.13 + FastAPI + SQLAlchemy 2.x + DuckDB 的个人量化平台（目标是从投研到交易执行、对账与熔断的全链路自动化，当前仅执行本地模拟订单），前端为 Vue 3 + TypeScript + Vite + Bun 工作台。跨模块 AI 协作规则真源是根 `AGENTS.md`，模块命令与边界写在各目录自己的 `AGENTS.md`。
 
 ## 主要目录
 
