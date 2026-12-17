@@ -27,6 +27,7 @@ from app.models.strategy import (
 )
 from app.models.system import DataQualityIssue, DataSource, JobLog
 from app.models.trade import (
+    OrderStateTransition,
     PaperAccount,
     PaperAccountEquityComponent,
     PaperAccountEquitySnapshot,
@@ -36,6 +37,7 @@ from app.models.trade import (
     PaperOrder,
     PaperPosition,
     TradingCircuit,
+    TradingOrder,
 )
 
 __all__ = [
@@ -61,6 +63,7 @@ __all__ = [
     "IndexConstituentSnapshot",
     "JobLog",
     "ManualCorrection",
+    "OrderStateTransition",
     "PaperAccount",
     "PaperAccountEquityComponent",
     "PaperAccountEquitySnapshot",
@@ -82,5 +85,6 @@ __all__ = [
     "TrainingArtifact",
     "TradingCalendar",
     "TradingCircuit",
+    "TradingOrder",
     "ValuationSnapshot",
 ]

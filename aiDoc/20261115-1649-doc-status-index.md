@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（141 份）
+## 现行有效 `status: current`（142 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -173,6 +173,7 @@ note: >-
 | [`research/20261217-2056-trading-kill-switch.md`](research/20261217-2056-trading-kill-switch.md) | decision | 2026-12-17 | — | P6 自动交易执行链路第一步：风险熔断（kill switch）。盘点模拟盘现状后确认 风控→审批→执行→权益→台账链路已完备，唯一明确缺失的安全件是全局熔断； 本决定定义熔断模型、服务、接入点与验收，其余 P6 件（BrokerAdapter 扩展、 拆单、真实券商适配）按依赖顺序保留。 |
 | [`research/20261217-2118-broker-adapter-extension.md`](research/20261217-2118-broker-adapter-extension.md) | decision | 2026-12-17 | — | — |
 | [`research/20261217-2132-execution-algo-slicing.md`](research/20261217-2132-execution-algo-slicing.md) | decision | 2026-12-17 | — | — |
+| [`research/20261217-2145-oms-matching-and-live-adapters.md`](research/20261217-2145-oms-matching-and-live-adapters.md) | decision | 2026-12-17 | — | P6 交易执行链路收尾三件套：OMS 订单状态机、模拟撮合器、券商适配层。 与既有 kill switch（20261217-2056）、BrokerAdapter 五接口（20261217-2118）、 执行算法拆单（20261217-2132）共同构成「像实盘一样自动交易」的完整链路。 真实订单默认关闭，需显式开关与逐单人工确认。 |
 
 ## 一次性快照 `status: snapshot`（9 份）
 
@@ -237,4 +238,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 189 份带时间戳文档。
+合计 190 份带时间戳文档。

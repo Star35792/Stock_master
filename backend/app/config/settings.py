@@ -125,6 +125,13 @@ class Settings(BaseSettings):
     xueqiu_cookie: str | None = Field(default=None, repr=False)
     xueqiu_timeout_seconds: int = 15
 
+    # ------------------------------------------------------------------
+    # Live trading gate. Real broker orders stay disabled unless the
+    # operator flips this and confirms each live order explicitly. See
+    # app/trade/adapters/live_gate.py and the P6 plan.
+    # ------------------------------------------------------------------
+    trade_live_enabled: bool = False
+
     @cached_property
     def database_url(self) -> str:
         return f"duckdb:///{self.metadata_db_path}"
