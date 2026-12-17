@@ -1,0 +1,51 @@
+{
+  "dividends": [
+    {
+      "symbol": "601006.SH",
+      "market_source": "hithink_finance_dump",
+      "disclosure_date": "2026-10-13",
+      "record_date": "2026-10-16",
+      "ex_date": "2026-10-19",
+      "payment_date": "2026-10-19",
+      "cash_per_share": "0.08008",
+      "notice": "2026-058",
+      "raw_snapshot_id": 11732,
+      "notice_pdf_sha256": "78f2ff590e3783a5f939fce6f160722e57a78e91c232132577c14ca35cb30f82"
+    },
+    {
+      "symbol": "601288.SH",
+      "market_source": "hithink_finance_dump",
+      "disclosure_date": "2026-10-14",
+      "record_date": "2026-10-20",
+      "ex_date": "2026-10-21",
+      "payment_date": "2026-10-21",
+      "cash_per_share": "0.1297",
+      "notice": "2026-039",
+      "raw_snapshot_id": 11733,
+      "notice_pdf_sha256": "22102a8ad0fe0c5846998bda163f5976be42e5dd6b9a4eb0df6b04280f8b9038"
+    },
+    {
+      "symbol": "600017.SH",
+      "market_source": "hithink_finance_dump",
+      "disclosure_date": "2026-10-20",
+      "record_date": "2026-10-26",
+      "ex_date": "2026-10-27",
+      "payment_date": "2026-10-27",
+      "cash_per_share": "0.033",
+      "notice": "2026-050",
+      "raw_snapshot_id": 11594,
+      "notice_pdf_sha256": "30329cc8a9427c023a18515c32cba510c2020c3d95067acc58822fcc0bf01a33"
+    }
+  ],
+  "suspensions": [
+    {
+      "symbol": "601326.SH",
+      "first_suspended_date": "2026-10-21",
+      "resume_date": "2026-11-04",
+      "suspension_raw_snapshot_id": 11595,
+      "resumption_raw_snapshot_id": 11596,
+      "suspension_pdf_sha256": "51dcd10ba0a11e4d10db81429c1338063293f148c961844d13386cef6c99bb90",
+      "resumption_pdf_sha256": "38289f0172537b7c8b2171097128344678b420b86f838079809478cfed01296b"
+    }
+  ]
+}
