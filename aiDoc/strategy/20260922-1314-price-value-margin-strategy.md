@@ -1,9 +1,11 @@
 ---
 doc_type: decision
-status: current
+status: partially_superseded
 as_of: 2026-11-16
+superseded_by:
+  - research/20261217-1022-value-investing-growth-audit.md
 note: >-
-  活合同文档，正文按最新版本维护（@v1/@v2 已 retired，@v3 生效），as_of 取最近一次口径核实日。
+  策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。
 ---
 # 价格与价值匹配策略：没有坏股票，只有不合适的价格
 

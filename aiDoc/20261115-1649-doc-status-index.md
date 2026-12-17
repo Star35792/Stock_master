@@ -131,7 +131,7 @@ note: >-
 | [`research/20261129-1129-stock-single-slot-entry.md`](research/20261129-1129-stock-single-slot-entry.md) | evidence | 2026-11-29 | — | — |
 | [`research/20261129-1136-stock-forward-single-slot-tenure.md`](research/20261129-1136-stock-forward-single-slot-tenure.md) | plan | 2026-11-29 | — | — |
 | [`research/20261129-1144-stock-archive-cohort-coverage.md`](research/20261129-1144-stock-archive-cohort-coverage.md) | evidence | 2026-11-29 | — | — |
-| [`strategy/20260922-1314-price-value-margin-strategy.md`](strategy/20260922-1314-price-value-margin-strategy.md) | decision | 2026-11-16 | — | 活合同文档，正文按最新版本维护（@v1/@v2 已 retired，@v3 生效），as_of 取最近一次口径核实日。 |
+| [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | decision | 2026-12-17 | — | 价值选股 @v3 的锁定阈值不变。内核 v3_1 修复证据缺口和阈值精度，四个研究截面只用于核对判定与归因。 |
 
 ## 一次性快照 `status: snapshot`（9 份）
 
@@ -147,7 +147,7 @@ note: >-
 | [`research/20261116-2207-backtest-comparison-acceptance.md`](research/20261116-2207-backtest-comparison-acceptance.md) | evidence | 2026-11-16 | — | — |
 | [`research/20261117-0310-portfolio-plan-discovery-acceptance.md`](research/20261117-0310-portfolio-plan-discovery-acceptance.md) | evidence | 2026-11-17 | — | — |
 
-## 部分被取代 `status: partially_superseded`（35 份）
+## 部分被取代 `status: partially_superseded`（36 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -186,6 +186,7 @@ note: >-
 | [`research/20261128-1110-stock-exit-auction-acceptance.md`](research/20261128-1110-stock-exit-auction-acceptance.md) | evidence | 2026-11-28 | [`research/20261128-1158-stock-price-tick-replay-audit.md`](research/20261128-1158-stock-price-tick-replay-audit.md) | 合成持仓、受理故障表与失败预算保留。整数档位的跌停价取整顺序已修正，受影响的回撤值以复核记录为准。 |
 | [`research/20261128-1226-stock-auction-continuous-cutoff-observation.md`](research/20261128-1226-stock-auction-continuous-cutoff-observation.md) | decision | 2026-11-28 | [`research/20261128-1558-stock-forward-quote-read-witness.md`](research/20261128-1558-stock-forward-quote-read-witness.md) | 冻结参数和两个截止仍在用。实读现在可经独立凭证回看，取代只标注当次读取时间的显示方式。 |
 | [`research/20261128-2310-stock-signal-lookback-forward-cohort.md`](research/20261128-2310-stock-signal-lookback-forward-cohort.md) | plan | 2026-11-28 | [`research/20261129-1136-stock-forward-single-slot-tenure.md`](research/20261129-1136-stock-forward-single-slot-tenure.md) | 盘前冻结、四个目标和第五日主价格指标继续沿用。第三日单委托补充标签使用新计划。 |
+| [`strategy/20260922-1314-price-value-margin-strategy.md`](strategy/20260922-1314-price-value-margin-strategy.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
 
 ## 已撤销 `status: withdrawn`（1 份）
 
@@ -193,4 +194,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 145 份带时间戳文档。
+合计 146 份带时间戳文档。

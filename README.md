@@ -31,6 +31,8 @@
 
 ## 常用入口
 
+- 价值投资选股可调用 `POST /api/v1/strategy-research/value-investing/screen`。响应的 `growth_path_count` 统计成长达标且 ROE 偏低或缺失的候选，`growth_path_audit` 分列证据阻断、仅因 PE 超限排除、实际新增达标及治理后入围数。在 `backend/` 运行 `uv run python -m scripts.research.screen_value_investing --audit-only --as-of 2026-12-10` 可用已登记策略只读复查。[口径和限制](aiDoc/research/20261217-1022-value-investing-growth-audit.md)
+
 - 查行情、看缺口或排查同步失败。[行情](http://127.0.0.1:5173/market) · [数据质量](http://127.0.0.1:5173/quality) · [运维](http://127.0.0.1:5173/operations)
 - 选股、查回测或管理持仓。[研究](http://127.0.0.1:5173/research) · [回测](http://127.0.0.1:5173/backtests) · [持仓](http://127.0.0.1:5173/positions)
 - 在[因子工作区](http://127.0.0.1:5173/factors)确认因子方向后，可多选交易板块，使用资金预设或输入自定义金额，再预检或发起回测。回测详情会显示当次设置。
