@@ -5,6 +5,8 @@ import { onMounted } from "vue";
 import { createPositionBookWorkspace } from "../composables/positionBook";
 import { formatNumber, formatPercent } from "../components/operations/formatters";
 
+const tradeSideLabels = { buy: "买入", sell: "卖出", transfer_in: "转入" };
+
 const {
   books,
   selectedBookId,
@@ -138,16 +140,53 @@ onMounted(start);
     </div>
 
     <div v-if="holdings" class="summary-grid">
-      <div class="metric-card"><span>总权益</span><strong>{{ formatNumber(holdings.total_equity) }}</strong><small>现金 {{ formatNumber(holdings.cash) }} + 持仓 {{ formatNumber(holdings.positions_market_value) }}</small><small v-if="quoteCoverage.missing">含 {{ quoteCoverage.missing }} 只成本替代估值，非完整市价权益</small></div>
+      <div class="metric-card"><span>{{ quoteCoverage.estimated ? "总权益（估算）" : "总权益" }}</span><strong>{{ formatNumber(holdings.total_equity) }}</strong><small>现金 {{ formatNumber(holdings.cash) }} + 持仓 {{ formatNumber(holdings.positions_market_value) }}</small><small v-if="quoteCoverage.estimated">估值依据见下方复核项</small></div>
       <div class="metric-card"><span>已实现盈亏</span><strong :class="pnlTone(holdings.realized_pnl)">{{ formatNumber(holdings.realized_pnl) }}</strong><small>流水重放推导</small></div>
-      <div class="metric-card"><span>集中度 HHI</span><strong>{{ formatPercent(holdings.concentration.hhi) }}</strong><small>Top5 {{ formatPercent(holdings.concentration.top5_weight) }} · 最大单票 {{ formatPercent(holdings.concentration.max_symbol_weight) }}</small></div>
+      <div class="metric-card"><span>{{ quoteCoverage.estimated ? "集中度 HHI（估算）" : "集中度 HHI" }}</span><strong>{{ formatPercent(holdings.concentration.hhi) }}</strong><small>Top5 {{ formatPercent(holdings.concentration.top5_weight) }} · 最大单票 {{ formatPercent(holdings.concentration.max_symbol_weight) }}</small></div>
       <div class="metric-card" :class="{ warning: holdings.price_stale }">
         <span>最新报价日</span>
         <strong>{{ holdings.price_as_of ?? "无可信价" }}</strong>
         <small>可信未复权收盘；仅是持仓中最晚日期</small>
       </div>
-      <div class="metric-card" :class="{ warning: quoteCoverage.missing || quoteCoverage.earlier }"><span>逐仓报价覆盖</span><strong>{{ quoteCoverage.priced }} / {{ quoteCoverage.total }}</strong><small>缺可信价 {{ quoteCoverage.missing }} 只 · 报价早于最晚日 {{ quoteCoverage.earlier }} 只</small></div>
+      <div class="metric-card" :class="{ warning: quoteCoverage.missing || quoteCoverage.dateIssues.length }"><span>有日期的可信报价</span><strong>{{ quoteCoverage.priced }} / {{ quoteCoverage.total }}</strong><small>缺可信价 {{ quoteCoverage.missing }} 只 · 报价早于最晚日 {{ quoteCoverage.earlier }} 只</small></div>
     </div>
+
+    <section
+      v-if="quoteCoverage.estimated || quoteCoverage.dateIssues.length"
+      class="exposure-panel valuation-review"
+      aria-labelledby="valuation-review-title"
+    >
+      <h3 id="valuation-review-title"><CircleAlert :size="15" />估值待复核</h3>
+      <div v-if="quoteCoverage.repoPositions.length">
+        <h4>回购资金待对账</h4>
+        <p class="section-note">回购报价按年化收益口径申报。请核对本金、到期回款及回款是否已计入账本现金。</p>
+        <ul>
+          <li v-for="row in quoteCoverage.repoPositions" :key="row.symbol">{{ row.symbol }} {{ row.name }}</li>
+        </ul>
+      </div>
+      <div v-if="quoteCoverage.missingQuotes.length">
+        <h4>缺少可信收盘价</h4>
+        <p class="section-note">按账本成本从高到低列出。组合权重、集中度和总权益均含成本替代估值。</p>
+        <ul>
+          <li v-for="row in quoteCoverage.missingQuotes" :key="row.symbol">
+            <span>{{ row.symbol }} {{ row.name }}</span>
+            <span>账本成本 {{ formatNumber(row.cost_basis) }} 元</span>
+          </li>
+        </ul>
+      </div>
+      <div v-if="quoteCoverage.dateIssues.length">
+        <h4>报价日期待核对</h4>
+        <p class="section-note">报价早于该标的最近流水时，当前数量使用的是变动前的收盘价。</p>
+        <ul>
+          <li v-for="{ row, laterTrade, earlierQuote } in quoteCoverage.dateIssues" :key="row.symbol">
+            <span>{{ row.symbol }} {{ row.name }}</span>
+            <span v-if="laterTrade">报价 {{ row.price_as_of }} · 最近流水 {{ laterTrade }}</span>
+            <span v-else-if="earlierQuote">报价 {{ row.price_as_of }} · 早于最晚报价</span>
+            <span v-else>报价日未记录</span>
+          </li>
+        </ul>
+      </div>
+    </section>
 
     <div v-if="holdings && holdings.holdings.length > 0" class="table-panel full">
       <div class="table-toolbar">
@@ -165,7 +204,7 @@ onMounted(start);
           <tr>
             <th>代码</th><th>名称</th><th>行业</th><th>数量</th><th>成本</th>
             <th>现价 / 报价日</th>
-            <th class="sortable" @click="toggleSort('market_value')">市值 {{ sortKey === "market_value" ? (sortAsc ? "↑" : "↓") : "" }}</th>
+            <th class="sortable" @click="toggleSort('market_value')">估值金额 {{ sortKey === "market_value" ? (sortAsc ? "↑" : "↓") : "" }}</th>
             <th>浮盈</th>
             <th class="sortable" @click="toggleSort('unrealized_pnl_pct')">收益率 {{ sortKey === "unrealized_pnl_pct" ? (sortAsc ? "↑" : "↓") : "" }}</th>
             <th class="sortable" @click="toggleSort('weight')">权重 {{ sortKey === "weight" ? (sortAsc ? "↑" : "↓") : "" }}</th>
@@ -185,7 +224,11 @@ onMounted(start);
               <small v-else class="stale-tag">报价日未记录</small>
               <small v-if="row.sequence_anomaly" class="stale-tag">乱序</small>
             </td>
-            <td>{{ formatNumber(row.market_value) }}<small v-if="row.price_stale" class="stale-tag">成本替代，非市价</small></td>
+            <td>
+              {{ formatNumber(row.market_value) }}
+              <small v-if="quoteCoverage.repoSymbols.has(row.symbol)" class="stale-tag">回放值，待对账</small>
+              <small v-else-if="row.price_stale" class="stale-tag">成本替代，非市价</small>
+            </td>
             <td :class="pnlTone(row.unrealized_pnl)">{{ row.unrealized_pnl === null ? "-" : formatNumber(row.unrealized_pnl) }}</td>
             <td :class="pnlTone(row.unrealized_pnl_pct)">{{ row.unrealized_pnl_pct === null ? "-" : formatPercent(row.unrealized_pnl_pct) }}</td>
             <td>{{ formatPercent(row.weight) }}<small v-if="row.price_stale" class="stale-tag">估算</small></td>
@@ -197,9 +240,9 @@ onMounted(start);
 
     <div v-if="holdings && holdings.industry_exposure.length > 0" class="exposure-panel">
       <h3><BookOpen :size="15" />行业暴露</h3>
-      <p v-if="quoteCoverage.missing" class="section-note">行业权重含缺价持仓的成本替代估值，仅供定位敞口。</p>
+      <p v-if="quoteCoverage.estimated" class="section-note">行业权重含待复核估值，仅供定位敞口。</p>
       <div v-for="row in holdings.industry_exposure" :key="row.industry" class="exposure-row">
-        <span class="exposure-label">{{ row.industry }}（{{ row.symbol_count }} 只）</span>
+        <span class="exposure-label">{{ row.industry === "unclassified" ? "未分类" : row.industry }}（{{ row.symbol_count }} 只）</span>
         <div class="exposure-bar">
           <div
             class="exposure-fill"
@@ -239,7 +282,7 @@ onMounted(start);
         <tbody>
           <tr v-for="trade in trades" :key="trade.id">
             <td>{{ trade.trade_date }}</td>
-            <td :class="trade.side === 'buy' ? 'positive' : 'negative'">{{ trade.side === "buy" ? "买入" : "卖出" }}</td>
+            <td :class="{ positive: trade.side === 'buy', negative: trade.side === 'sell' }">{{ tradeSideLabels[trade.side] }}</td>
             <td>{{ trade.symbol }}</td>
             <td>{{ formatNumber(trade.quantity) }}</td>
             <td>{{ formatNumber(trade.price) }}</td>
@@ -401,6 +444,26 @@ onMounted(start);
   gap: 6px;
   font-size: 14px;
   margin: 0;
+}
+
+.valuation-review h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.valuation-review ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: 13px;
+}
+
+.valuation-review li + li {
+  margin-top: 4px;
+}
+
+.valuation-review li span + span {
+  margin-left: 10px;
+  color: var(--text-muted, #64748b);
 }
 
 .drift-lookup {

@@ -728,19 +728,41 @@ test('missing trusted prices clear old drift and show the affected symbols', asy
   );
 });
 
-test('position quote coverage distinguishes missing prices from older trusted quotes', () => {
+test('position valuation review prioritizes missing quotes and compares dates by symbol', () => {
   const page = bookPage();
+  page.trades.value = [
+    { symbol: 'A', trade_date: '2026-11-18' },
+    { symbol: 'A', trade_date: '2026-11-12' },
+    { symbol: 'B', trade_date: '2026-11-13' },
+    { symbol: 'F', trade_date: '2026-11-16' },
+  ];
   page.holdings.value = {
     price_as_of: '2026-11-16',
     holdings: [
       { symbol: 'A', price: '10', price_as_of: '2026-11-16', price_stale: false },
       { symbol: 'B', price: '12', price_as_of: '2026-11-13', price_stale: false },
-      { symbol: 'C', price: null, price_as_of: null, price_stale: true },
+      { symbol: 'C', price: null, price_as_of: null, price_stale: true, cost_basis: '800' },
+      { symbol: 'D', price: null, price_as_of: null, price_stale: true, cost_basis: '1200' },
+      { symbol: 'E', price: '10', price_as_of: null, price_stale: false },
+      { symbol: 'F', price: '10', price_as_of: '2026-11-16', price_stale: false },
+      { symbol: '131800.SZ', price: null, price_as_of: null, price_stale: true, cost_basis: '9000' },
+      { symbol: '204001.SH', price: '1.5', price_as_of: '2026-11-16', price_stale: false },
     ],
   };
-  assert.deepEqual(page.quoteCoverage.value, { total: 3, priced: 2, missing: 1, earlier: 1 });
-  page.holdings.value = null;
-  assert.deepEqual(page.quoteCoverage.value, { total: 0, priced: 0, missing: 0, earlier: 0 });
+  const { total, priced, earlier, missing, missingQuotes, dateIssues, repoPositions, estimated } = page.quoteCoverage.value;
+  assert.deepEqual([total, priced, earlier, missing, estimated], [8, 4, 1, 3, true]);
+  assert.deepEqual(missingQuotes.map(row => row.symbol), ['D', 'C']);
+  assert.deepEqual(repoPositions.map(row => row.symbol), ['131800.SZ', '204001.SH']);
+  assert.deepEqual(dateIssues.map(({ row, laterTrade, earlierQuote }) => [row.symbol, laterTrade, earlierQuote]), [
+    ['A', '2026-11-18', false],
+    ['B', null, true],
+    ['E', null, false],
+  ]);
+  page.selectedBookId.value = 2;
+  assert.deepEqual(page.quoteCoverage.value, {
+    total: 0, priced: 0, earlier: 0, missing: 0, missingQuotes: [], dateIssues: [],
+    repoPositions: [], repoSymbols: new Set(), estimated: false,
+  });
 });
 
 test('drift highlights holdings outside the plan and older quote dates', () => {

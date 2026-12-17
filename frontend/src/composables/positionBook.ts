@@ -448,11 +448,35 @@ export function createPositionBookWorkspace(
   const quoteCoverage = computed(() => {
     const rows = holdings.value?.holdings ?? [];
     const latest = holdings.value?.price_as_of ?? null;
+    // 沪深交易所的通用质押式回购证券代码。
+    const repoPositions = rows.filter(row => /^(?:1318\d{2}\.SZ|204\d{3}\.SH)$/.test(row.symbol));
+    const repoSymbols = new Set(repoPositions.map(row => row.symbol));
+    const latestTrades = new Map<string, string>();
+    for (const trade of trades.value) {
+      const previous = latestTrades.get(trade.symbol);
+      if (!previous || trade.trade_date > previous) latestTrades.set(trade.symbol, trade.trade_date);
+    }
+    const missing = rows.filter(row => row.price_stale || row.price === null);
+    const datedQuotes = rows.filter(row => !row.price_stale && row.price !== null && row.price_as_of !== null);
+    const dateIssues = rows.flatMap(row => {
+      if (row.price_stale || row.price === null) return [];
+      const quoteDate = row.price_as_of;
+      const tradeDate = latestTrades.get(row.symbol);
+      const laterTrade = quoteDate && tradeDate && tradeDate > quoteDate ? tradeDate : null;
+      const earlierQuote = quoteDate !== null && latest !== null && quoteDate < latest;
+      return laterTrade || earlierQuote || quoteDate === null ? [{ row, laterTrade, earlierQuote }] : [];
+    });
     return {
       total: rows.length,
-      priced: rows.filter(row => row.price !== null && row.price_as_of !== null && !row.price_stale).length,
-      missing: rows.filter(row => row.price_stale || row.price === null).length,
-      earlier: rows.filter(row => row.price_as_of !== null && latest !== null && row.price_as_of < latest).length,
+      priced: datedQuotes.length,
+      earlier: dateIssues.filter(issue => issue.earlierQuote).length,
+      missing: missing.length,
+      missingQuotes: missing.filter(row => !repoSymbols.has(row.symbol))
+        .sort((left, right) => Number(right.cost_basis) - Number(left.cost_basis)),
+      dateIssues,
+      repoPositions,
+      repoSymbols,
+      estimated: missing.length > 0 || repoPositions.length > 0,
     };
   });
 
