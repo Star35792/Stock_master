@@ -31,6 +31,11 @@ os.environ["RESEARCH_DB_PATH"] = str(_test_db_root / "research.duckdb")
 os.environ["RESEARCH_READ_SOURCE"] = "control"
 # API tests must never launch vendor downloads using a developer's .env key.
 os.environ["AUTO_DATA_SYNC_ENABLED"] = "false"
+# Startup catch-up runs against the empty test catalog. Never publish its
+# no-calendar snapshot over the user's latest report or prune their cohort.
+os.environ["PRICE_VALUE_SCREEN_ENABLED"] = "false"
+os.environ["PRICE_VALUE_INPUT_PREP_ENABLED"] = "false"
+os.environ["PRICE_VALUE_SCREEN_DIR"] = str(_test_db_root / "price_value_screens")
 os.environ["AGENT_DATA_MAINTENANCE_ENABLED"] = "false"
 # 同花顺账本同步会打真实 MCP 端点并写 positions.db；测试默认关闭，
 # 由需要的用例显式注入 collector 打开。

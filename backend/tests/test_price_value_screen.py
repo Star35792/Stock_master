@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import create_engine, delete, func, select
 from sqlalchemy.orm import Session
 
+from app.config.settings import settings
 from app.data_sources.eastmoney import EastmoneyDataError
 from app.database.research_session import initialize_research_database
 from app.database.session import initialize_database
@@ -204,6 +205,16 @@ def _database(tmp_path):
         )
         db.commit()
     return engine
+
+
+def test_default_screen_artifacts_and_workers_are_isolated_from_live_data():
+    from pathlib import Path
+
+    root = Path(settings.metadata_db_path).resolve().parent
+    assert root != Path("data").resolve()
+    assert PriceValueScreenService().output_dir.resolve() == root / "price_value_screens"
+    assert not settings.price_value_input_prep_enabled
+    assert not settings.price_value_screen_enabled
 
 
 def test_midnight_schedule_uses_shanghai_date():

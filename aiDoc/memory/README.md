@@ -4,6 +4,8 @@
 
 ## 稳定事实
 
+- 价值筛选测试的隔离范围包括数据库、报告目录和启动时补跑。默认报告目录的清理逻辑会淘汰旧报告与跟踪文件。测试启动应用前由 `backend/tests/conftest.py` 将 `PRICE_VALUE_SCREEN_DIR` 指向测试库同一临时根，并关闭筛选与输入准备两个后台任务。排查“缺日历”时先按主库 `metadata.job_log` 的任务编号、产物名和快照哈希确认来源，空测试库也能生成同类报告。
+
 - 2026-11-19 用户要求停止跟踪 Gitee，项目唯一 Git 远程改为 `origin=https://github.com/Star35792/Stock_master.git`，主线为 `main`；要求选择约束较强的开源许可证，原创代码采用 `AGPL-3.0-only`，见根目录 `LICENSE` 与 `README.md` 的许可证说明。`libs/hithink_sdk/` 保持上游 `Proprietary` 声明，不纳入原创代码的 AGPL 授权。
 
 - 2026-11-19 用户要求按整体需求分阶段建设 DeepSeek 业务智能体，明确选择独立 SQLite `data/agent.db` 保存产品会话、计划检查点与用户显式记忆。开发协作的项目记忆仍放本目录；两者不互作事实源。整体需求清单与后续阶段见 `aiDoc/plans/20261119-1049-agent-overall-plan-and-sqlite.md`；第一阶段不代表已交付规划、权限或全流程执行。
