@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（100 份）
+## 现行有效 `status: current`（101 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -132,6 +132,7 @@ note: >-
 | [`research/20261129-1136-stock-forward-single-slot-tenure.md`](research/20261129-1136-stock-forward-single-slot-tenure.md) | plan | 2026-11-29 | — | — |
 | [`research/20261129-1144-stock-archive-cohort-coverage.md`](research/20261129-1144-stock-archive-cohort-coverage.md) | evidence | 2026-11-29 | — | — |
 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | decision | 2026-12-17 | — | 价值选股 @v3 的锁定阈值不变。内核 v3_1 修复证据缺口和阈值精度，四个研究截面只用于核对判定与归因。 |
+| [`research/20261217-1430-value-investing-quarterly-review.md`](research/20261217-1430-value-investing-quarterly-review.md) | decision | 2026-12-17 | — | 价值选股报告新增行情时效及季度盈利复核。沿用已登记的第三版参数，风险提示不改变闸门和名单。数字为当日核查快照。 |
 
 ## 一次性快照 `status: snapshot`（9 份）
 
@@ -194,4 +195,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 146 份带时间戳文档。
+合计 147 份带时间戳文档。
