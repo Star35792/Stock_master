@@ -16,16 +16,15 @@ class FakeFactorValueRepository:
         self.source_rows = source_rows
         self.size_rows = size_rows
         self.values: list[dict] = []
+        self.batch_sizes: list[int] = []
 
     def list_for_cross_section(self, db: object, **kwargs: object) -> list[SimpleNamespace]:
         if kwargs["factor_name"] == "size":
             return self.size_rows
         return self.source_rows
 
-    def upsert_value(self, db: object, **kwargs: object) -> None:
-        self.values.append(kwargs)
-
     def upsert_values(self, db: object, rows: list[dict]) -> int:
+        self.batch_sizes.append(len(rows))
         self.values.extend(rows)
         return len(rows)
 
@@ -218,6 +217,7 @@ def test_cross_section_service_transforms_and_profiles_factor() -> None:
         "industry_size_neutral": 4,
     }
     assert result.total_rows == 20
+    assert value_repository.batch_sizes == [4] * 5
     assert profile_repository.profiles[0]["coverage_rate"] == Decimal("0.8000000000")
     assert profile_repository.profiles[0]["missing_rate"] == Decimal("0.2000000000")
     assert profile_repository.profiles[0]["ic_1d"] > Decimal("0")
@@ -252,6 +252,31 @@ def test_cross_section_service_transforms_and_profiles_factor() -> None:
     assert values[("ret_1d__industry_neutral", "B")] == Decimal("0.5000000000")
     assert values[("ret_1d__industry_size_neutral", "A")] == Decimal("24.0000000000")
     assert values[("ret_1d__industry_size_neutral", "B")] == Decimal("-24.0000000000")
+
+
+def test_write_values_batches_each_nonempty_cross_section() -> None:
+    repository = FakeFactorValueRepository([], [])
+    service = FactorCrossSectionService(value_repository=repository)
+    first, last = date(2026, 7, 1), date(2026, 7, 3)
+    written = service._write_values(
+        object(),
+        values_by_date={
+            first: {"A": Decimal("0"), "B": Decimal("1")},
+            date(2026, 7, 2): {},
+            last: {"A": Decimal("0.5")},
+        },
+        factor_name="ret_1d__rank",
+        factor_version="v1",
+        run_id=7,
+    )
+
+    assert written == 3
+    assert repository.batch_sizes == [2, 1]
+    assert [(row["trade_date"], row["symbol"], row["run_id"]) for row in repository.values] == [
+        (first, "A", 7),
+        (first, "B", 7),
+        (last, "A", 7),
+    ]
 
 
 def test_write_profiles_skips_days_without_observations() -> None:

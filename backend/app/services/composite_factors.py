@@ -220,20 +220,23 @@ class CompositeFactorService:
         rows_written = 0
         factor_count = len(factor_specs)
         for trade_date in sorted(scores_by_date):
+            daily_values = []
             for symbol in sorted(scores_by_date[trade_date]):
                 if coverage_by_date[trade_date][symbol] != factor_count:
                     continue
                 value = scores_by_date[trade_date][symbol] / total_weight
-                self.value_repository.upsert_value(
-                    db,
-                    symbol=symbol,
-                    trade_date=trade_date,
-                    factor_name=factor_name,
-                    factor_version=factor_version,
-                    value=value.quantize(VALUE_QUANT),
-                    run_id=run_id,
+                daily_values.append(
+                    {
+                        "symbol": symbol,
+                        "trade_date": trade_date,
+                        "factor_name": factor_name,
+                        "factor_version": factor_version,
+                        "value": value.quantize(VALUE_QUANT),
+                        "run_id": run_id,
+                    }
                 )
-                rows_written += 1
+            if daily_values:
+                rows_written += self.value_repository.upsert_values(db, daily_values)
         return rows_written
 
     @staticmethod

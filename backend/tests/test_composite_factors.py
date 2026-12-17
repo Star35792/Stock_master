@@ -14,16 +14,15 @@ class FakeFactorValueRepository:
         self.rows_by_factor = rows_by_factor
         self.queries: list[dict] = []
         self.values: list[dict] = []
+        self.batch_sizes: list[int] = []
 
     def list_for_cross_section(self, db: object, **kwargs: object) -> list[SimpleNamespace]:
         self.queries.append(kwargs)
         key = (str(kwargs["factor_name"]), str(kwargs["factor_version"]))
         return self.rows_by_factor.get(key, [])
 
-    def upsert_value(self, db: object, **kwargs: object) -> None:
-        self.values.append(kwargs)
-
     def upsert_values(self, db: object, rows: list[dict]) -> int:
+        self.batch_sizes.append(len(rows))
         self.values.extend(rows)
         return len(rows)
 
@@ -121,6 +120,7 @@ def test_composite_factor_service_persists_weighted_complete_scores() -> None:
 
     assert result.input_rows == 6
     assert result.rows_written == 3
+    assert value_repository.batch_sizes == [3]
     assert result.run_id == 1
     assert result.factor_version == FACTOR_VERSION
     assert definition_repository.definitions[0].name == "decision_score"
@@ -185,10 +185,13 @@ def test_composite_factor_service_requires_complete_coverage_and_filters_types()
                 _row("A", date(2026, 7, 1), "1"),
                 _row("B", date(2026, 7, 1), "2"),
                 _row("ETF", date(2026, 7, 1), "3"),
+                _row("B", date(2026, 7, 2), "4"),
+                _row("A", date(2026, 7, 3), "5"),
             ],
             ("quality", "v1"): [
                 _row("A", date(2026, 7, 1), "2"),
                 _row("ETF", date(2026, 7, 1), "3"),
+                _row("A", date(2026, 7, 3), "6"),
             ],
         }
     )
@@ -208,12 +211,16 @@ def test_composite_factor_service_requires_complete_coverage_and_filters_types()
             FactorScoreSpec("quality", "v1"),
         ],
         start_date=date(2026, 7, 1),
-        end_date=date(2026, 7, 1),
+        end_date=date(2026, 7, 3),
         allowed_security_types={"stock"},
     )
 
-    assert result.rows_written == 1
-    assert value_repository.values[0]["symbol"] == "A"
+    assert result.rows_written == 2
+    assert value_repository.batch_sizes == [1, 1]
+    assert [(row["trade_date"], row["symbol"]) for row in value_repository.values] == [
+        (date(2026, 7, 1), "A"),
+        (date(2026, 7, 3), "A"),
+    ]
 
 
 def test_composite_factor_service_validates_inputs() -> None:
