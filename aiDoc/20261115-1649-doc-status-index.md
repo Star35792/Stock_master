@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（101 份）
+## 现行有效 `status: current`（141 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -38,6 +38,8 @@ note: >-
 | [`data/20261125-1025-stock-price-limit-lineage.md`](data/20261125-1025-stock-price-limit-lineage.md) | evidence | 2026-11-25 | — | — |
 | [`data/20261128-1048-stock-daily-recovery-and-band-capture.md`](data/20261128-1048-stock-daily-recovery-and-band-capture.md) | evidence | 2026-11-28 | — | — |
 | [`data/20261128-1303-stock-daily-revision-timestamps.md`](data/20261128-1303-stock-daily-revision-timestamps.md) | evidence | 2026-11-28 | — | — |
+| [`data/20261203-0605-etf-518880-historical-publication.md`](data/20261203-0605-etf-518880-historical-publication.md) | evidence | 2026-12-03 | — | — |
+| [`data/20261210-0213-cv20-forward-daily-data-recovery.md`](data/20261210-0213-cv20-forward-daily-data-recovery.md) | evidence | 2026-12-10 | — | — |
 | [`plans/20261024-1522-training-window-selection-plan.md`](plans/20261024-1522-training-window-selection-plan.md) | plan | 2026-10-24 | — | — |
 | [`plans/20261119-1014-operations-recovery-and-index-consistency.md`](plans/20261119-1014-operations-recovery-and-index-consistency.md) | decision | 2026-11-19 | — | — |
 | [`plans/20261119-1448-agent-recovery-and-evidence.md`](plans/20261119-1448-agent-recovery-and-evidence.md) | decision | 2026-11-19 | — | 智能体第四阶段：有限只读重试、精确确认身份查询、原产物绑定及受控恢复。 已整合第二/第三阶段稳定源；默认写关闭，生产全流程仍留到第五阶段。 |
@@ -54,7 +56,6 @@ note: >-
 | [`relations/20261111-2050-alternative-history-backfill.md`](relations/20261111-2050-alternative-history-backfill.md) | decision | 2026-11-11 | — | — |
 | [`relations/20261112-1005-tencent-quote-day-roll.md`](relations/20261112-1005-tencent-quote-day-roll.md) | decision | 2026-11-12 | — | — |
 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | decision | 2026-11-12 | — | 保留边界、清理清单与验收口径仍是当前依据；文中「项目级 AI 规则以 AGENT.MD 为准」的指针已过时，规则真源现为仓库根 AGENTS.md（AGENT.MD 只作兼容入口）。 文中因执行环境拒绝而留下的空目录 `backups/wal-fix-20261026/` 已于 2026-11-15 成功移除；`backups/` 下 16,852,538 字节的三份历史修复输入仍在位，仍按本文口径保留。 |
-| [`relations/20261130-2147-ths-ledger-position-sync.md`](relations/20261130-2147-ths-ledger-position-sync.md) | decision | 2026-11-30 | — | 接入同花顺投资账本 MCP，把用户自己的记账账本流水同步进本机持仓账本。 不连券商、不下单；只读的是用户手工记的账本，不是券商账户。 |
 | [`research/20261020-2222-deducted-earnings-factor-optimization.md`](research/20261020-2222-deducted-earnings-factor-optimization.md) | decision | 2026-10-20 | — | — |
 | [`research/20261024-1205-rebalance-frequency-net-return.md`](research/20261024-1205-rebalance-frequency-net-return.md) | evidence | 2026-10-24 | — | 调仓频率与净收益口径仍是当前结论；文中 P2 偏差源之「行业时点缺失」已于 2026-11-11 关闭，因子资格输入见 20261027-2122。 |
 | [`research/20261024-1800-quantile-and-rolling-curve.md`](research/20261024-1800-quantile-and-rolling-curve.md) | decision | 2026-10-24 | — | — |
@@ -131,8 +132,47 @@ note: >-
 | [`research/20261129-1129-stock-single-slot-entry.md`](research/20261129-1129-stock-single-slot-entry.md) | evidence | 2026-11-29 | — | — |
 | [`research/20261129-1136-stock-forward-single-slot-tenure.md`](research/20261129-1136-stock-forward-single-slot-tenure.md) | plan | 2026-11-29 | — | — |
 | [`research/20261129-1144-stock-archive-cohort-coverage.md`](research/20261129-1144-stock-archive-cohort-coverage.md) | evidence | 2026-11-29 | — | — |
+| [`research/20261203-0158-volume-drawdown-comparison.md`](research/20261203-0158-volume-drawdown-comparison.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0221-volume-stability-turnover-sensitivity.md`](research/20261203-0221-volume-stability-turnover-sensitivity.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0233-volume-stability-breadth-guard.md`](research/20261203-0233-volume-stability-breadth-guard.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0243-volume-stability-breadth-rotation.md`](research/20261203-0243-volume-stability-breadth-rotation.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0254-volume-stability-industry-cap.md`](research/20261203-0254-volume-stability-industry-cap.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0307-volume-stability-staggered-calendars.md`](research/20261203-0307-volume-stability-staggered-calendars.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0323-volume-stability-staggered-evidence.md`](research/20261203-0323-volume-stability-staggered-evidence.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0337-volume-stability-inverse-volatility.md`](research/20261203-0337-volume-stability-inverse-volatility.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0349-volume-stability-covariance-comparison.md`](research/20261203-0349-volume-stability-covariance-comparison.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0404-volume-stability-short-reversal.md`](research/20261203-0404-volume-stability-short-reversal.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0412-volume-stability-market-trend.md`](research/20261203-0412-volume-stability-market-trend.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0425-volume-stability-basket-width.md`](research/20261203-0425-volume-stability-basket-width.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0439-volume-stability-treasury-sleeve.md`](research/20261203-0439-volume-stability-treasury-sleeve.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0455-volume-stability-rebalance-interval.md`](research/20261203-0455-volume-stability-rebalance-interval.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0508-volume-stability-downside-sensitivity.md`](research/20261203-0508-volume-stability-downside-sensitivity.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0521-volume-stability-cost-aware-retention.md`](research/20261203-0521-volume-stability-cost-aware-retention.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0532-volume-stability-volatility-sizing.md`](research/20261203-0532-volume-stability-volatility-sizing.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0549-volume-stability-medium-relative-strength.md`](research/20261203-0549-volume-stability-medium-relative-strength.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0608-volume-stability-gold-treasury-diversification.md`](research/20261203-0608-volume-stability-gold-treasury-diversification.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0634-volume-stability-lookback-comparison.md`](research/20261203-0634-volume-stability-lookback-comparison.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0657-volume-stability-opening-band-and-risk-weight.md`](research/20261203-0657-volume-stability-opening-band-and-risk-weight.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0708-volume-stability-rebalance-tolerance.md`](research/20261203-0708-volume-stability-rebalance-tolerance.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0720-volume-stability-score-margin-retention.md`](research/20261203-0720-volume-stability-score-margin-retention.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0736-volume-stability-stock-exposure-attribution.md`](research/20261203-0736-volume-stability-stock-exposure-attribution.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0759-volume-stability-drawdown-signal-mix.md`](research/20261203-0759-volume-stability-drawdown-signal-mix.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0815-volume-stability-breadth-weighted-allocation.md`](research/20261203-0815-volume-stability-breadth-weighted-allocation.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0835-volume-stability-staged-rotation-headroom.md`](research/20261203-0835-volume-stability-staged-rotation-headroom.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0855-volume-stability-treasury-cash-sweep.md`](research/20261203-0855-volume-stability-treasury-cash-sweep.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0910-volume-stability-opening-buy-price-cap.md`](research/20261203-0910-volume-stability-opening-buy-price-cap.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261203-0925-volume-stability-holding-period-trailing-exit.md`](research/20261203-0925-volume-stability-holding-period-trailing-exit.md) | evidence | 2026-12-03 | — | — |
+| [`research/20261210-0130-volume-stability-delayed-opening-buy.md`](research/20261210-0130-volume-stability-delayed-opening-buy.md) | evidence | 2026-12-10 | — | — |
+| [`research/20261210-0142-volume-stability-opening-cap-forward.md`](research/20261210-0142-volume-stability-opening-cap-forward.md) | plan | 2026-12-10 | — | — |
+| [`research/20261210-0158-volume-stability-opening-cap-signal-receipt.md`](research/20261210-0158-volume-stability-opening-cap-signal-receipt.md) | evidence | 2026-12-10 | — | — |
 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | decision | 2026-12-17 | — | 价值选股 @v3 的锁定阈值不变。内核 v3_1 修复证据缺口和阈值精度，四个研究截面只用于核对判定与归因。 |
 | [`research/20261217-1430-value-investing-quarterly-review.md`](research/20261217-1430-value-investing-quarterly-review.md) | decision | 2026-12-17 | — | 价值选股报告新增行情时效及季度盈利复核。沿用已登记的第三版参数，风险提示不改变闸门和名单。数字为当日核查快照。 |
+| [`research/20261217-1630-research-monitoring-and-execution-boundaries.md`](research/20261217-1630-research-monitoring-and-execution-boundaries.md) | decision | 2026-12-17 | — | P0、P1 只读研究口径和验收。明确 P4 成本版本与 P6 实盘授权边界。 |
+| [`research/20261217-2019-portfolio-and-industry-monitoring.md`](research/20261217-2019-portfolio-and-industry-monitoring.md) | decision | 2026-12-17 | — | 组合监控和行业拥挤度读时研究，区分历史行业映射、流通市值、估算换手与严格口径。 |
+| [`research/20261217-2047-backtest-impact-cost-and-attribution.md`](research/20261217-2047-backtest-impact-cost-and-attribution.md) | decision | 2026-12-17 | — | P4 冲击成本模型与 P5 Brinson 行业归因的只读实现口径、验收与边界。 仅诊断已完成成功回测的固定成交路径，不改变回测引擎、费用合同或策略参数。 |
+| [`research/20261217-2056-trading-kill-switch.md`](research/20261217-2056-trading-kill-switch.md) | decision | 2026-12-17 | — | P6 自动交易执行链路第一步：风险熔断（kill switch）。盘点模拟盘现状后确认 风控→审批→执行→权益→台账链路已完备，唯一明确缺失的安全件是全局熔断； 本决定定义熔断模型、服务、接入点与验收，其余 P6 件（BrokerAdapter 扩展、 拆单、真实券商适配）按依赖顺序保留。 |
+| [`research/20261217-2118-broker-adapter-extension.md`](research/20261217-2118-broker-adapter-extension.md) | decision | 2026-12-17 | — | — |
+| [`research/20261217-2132-execution-algo-slicing.md`](research/20261217-2132-execution-algo-slicing.md) | decision | 2026-12-17 | — | — |
 
 ## 一次性快照 `status: snapshot`（9 份）
 
@@ -148,33 +188,35 @@ note: >-
 | [`research/20261116-2207-backtest-comparison-acceptance.md`](research/20261116-2207-backtest-comparison-acceptance.md) | evidence | 2026-11-16 | — | — |
 | [`research/20261117-0310-portfolio-plan-discovery-acceptance.md`](research/20261117-0310-portfolio-plan-discovery-acceptance.md) | evidence | 2026-11-17 | — | — |
 
-## 部分被取代 `status: partially_superseded`（36 份）
+## 部分被取代 `status: partially_superseded`（38 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
 | [`data/20261015-0254-historical-attribute-gaps.md`](data/20261015-0254-historical-attribute-gaps.md) | analysis | 2026-10-15 | [`data/20261016-0024-low-price-oversold-screen.md`](data/20261016-0024-low-price-oversold-screen.md)、[`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | 本文所列「行业时点」缺口已于 2026-11-11 由申万生效区间交付关闭；ST 与退市时点缺口继续挂账。 |
 | [`data/20261023-0247-warm-factor-ic-evidence.md`](data/20261023-0247-warm-factor-ic-evidence.md) | evidence | 2026-10-23 | [`research/20261027-2122-strategy-readiness-audit.md`](research/20261027-2122-strategy-readiness-audit.md) | IC 数字是 v2-qfq-2y 旧口径下的日级快照，因子池资格以 2026-10-27 审计为准。 |
-| [`data/20261026-valuation-history-backfill.md`](data/20261026-valuation-history-backfill.md) | evidence | 2026-10-26 | [`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | §7「行业时点不可得」只否证东财 BOARD_NAME 这一条路径，已被 2026-11-11 申万区间交付取代；估值字段级 PIT 判定与偏差登记继续有效。 |
+| [`data/20261026-valuation-history-backfill.md`](data/20261026-valuation-history-backfill.md) | evidence | 2026-10-26 | [`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md)、[`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | §7「行业时点不可得」只否证东财 BOARD_NAME 这一条路径，已被 2026-11-11 申万区间交付取代；估值字段级 PIT 判定与偏差登记继续有效。 项目级实盘范围以 2026-12-17 的 P6 计划为准。 |
 | [`data/20261027-0118-daily-data-factor-closure.md`](data/20261027-0118-daily-data-factor-closure.md) | evidence | 2026-10-27 | [`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | 数据→因子闭环链路继续有效；其中行业族按当前标签口径的部分已被时点区间交付取代。 |
-| [`plans/20261021-1708-research-output-maximization-plan.md`](plans/20261021-1708-research-output-maximization-plan.md) | plan | 2026-10-21 | [`plans/20261025-2340-data-backfill-review-brief.md`](plans/20261025-2340-data-backfill-review-brief.md)、[`data/20261125-1025-stock-price-limit-lineage.md`](data/20261125-1025-stock-price-limit-lineage.md) | 优先级与工作量估算为计划快照。P2-1 的历史回填推导口径已改为原始双边价带恢复，旧覆盖率仅描述旧规则运行。 |
+| [`plans/20261021-1708-research-output-maximization-plan.md`](plans/20261021-1708-research-output-maximization-plan.md) | plan | 2026-10-21 | [`plans/20261025-2340-data-backfill-review-brief.md`](plans/20261025-2340-data-backfill-review-brief.md)、[`data/20261125-1025-stock-price-limit-lineage.md`](data/20261125-1025-stock-price-limit-lineage.md)、[`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | 优先级与工作量估算为计划快照。P2-1 的历史回填推导口径已改为原始双边价带恢复，旧覆盖率仅描述旧规则运行。 项目级实盘范围以 2026-12-17 的 P6 计划为准。 |
 | [`plans/20261025-2340-data-backfill-review-brief.md`](plans/20261025-2340-data-backfill-review-brief.md) | plan | 2026-10-25 | [`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | 方案 C 的行业时点部分已于 2026-11-11 落地；ST 历史与指数成分历史序列仍为待决选项。 |
 | [`plans/20261118-1711-external-project-absorption-plan.md`](plans/20261118-1711-external-project-absorption-plan.md) | plan | 2026-11-18 | — | Hikyuu、New Tea Quant、TickFlow 两轮本地源码扫描的吸收方案与证据快照。A1、A2、B 首片及 C 训练窗统计诊断首片已交付；当前状态见取代文档及其引用。其余候选、准入条件和来源证据继续有效，不改变事实源或策略资格。真实公司行为仍 reject，候选内部顺序不替代 roadmap 的正式近期优先级。 |
 | [`plans/20261119-1049-agent-overall-plan-and-sqlite.md`](plans/20261119-1049-agent-overall-plan-and-sqlite.md) | plan | 2026-11-19 | — | 整体需求、存储决定和阶段4—5继续适用；阶段2—3“未交付”的状态由后续决定取代。 正文保留第一阶段落定时的事实与验证记录，当前阶段见living docs和取代文档。 |
 | [`plans/20261119-1405-agent-reviewable-plans.md`](plans/20261119-1405-agent-reviewable-plans.md) | decision | 2026-11-19 | — | 冻结计划、输入来源和审批合同继续适用；执行尚未交付的阶段描述由第三阶段取代。 正文保留第二阶段落定时的事实与验证，恢复与跨库核验继续留在第四阶段。 默认先规划入口由 plans/20261120-1424-agent-streaming-and-query-default.md 取代为默认查询；原计划合同继续适用。 |
 | [`plans/20261119-1457-agent-permissions-and-execution.md`](plans/20261119-1457-agent-permissions-and-execution.md) | decision | 2026-11-19 | — | 第三阶段权限与执行合同继续适用；恢复待交付状态已由第四阶段决定取代。 正文保留第三阶段落定时的实施边界与验证记录；默认写关闭，未知写结果不重放。 |
+| [`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | plan | 2026-12-17 | [`research/20261217-1630-research-monitoring-and-execution-boundaries.md`](research/20261217-1630-research-monitoring-and-execution-boundaries.md) | 量化维度补全计划，源自 2026-12-17 与 ima 订阅知识库（H-Skill 量化研究员链路、 卖方金工择时/轮动/配置体系）的对照缺口分析。六个维度按「不依赖新数据优先」排序， P0/P1 阶段实施与验收口径、P4 版本名和 P6 授权以同日后续决定为准。各阶段进度见 roadmap.md。 |
 | [`relations/20260722-1519-autonomous-agent-team.md`](relations/20260722-1519-autonomous-agent-team.md) | config | 2026-07-22 | [`../AGENTS.md`](../AGENTS.md) | 文中引用的规则真源 AGENT.MD 已降级为兼容入口，协作规则与长期小组口径以仓库根 AGENTS.md 为准；本文保留为历史小组配置。 |
 | [`relations/20260722-1721-tiered-storage-architecture.md`](relations/20260722-1721-tiered-storage-architecture.md) | decision | 2026-07-22 | [`relations/20261023-1925-position-ledger-sqlite.md`](relations/20261023-1925-position-ledger-sqlite.md)、[`relations/20261024-1427-research-database-split.md`](relations/20261024-1427-research-database-split.md)、[`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md)、[`plans/20261119-1049-agent-overall-plan-and-sqlite.md`](plans/20261119-1049-agent-overall-plan-and-sqlite.md) | 分层思路仍在位；具体库划分与清理策略由后续决策扩展或取代，新增独立智能体 SQLite 状态库。 |
 | [`relations/20261021-1045-storage-split-phase1.md`](relations/20261021-1045-storage-split-phase1.md) | decision | 2026-10-21 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 决策在位，文中的容量与行数数字是当日执行快照。 |
 | [`relations/20261021-1150-storage-split-phase2-warm-layer.md`](relations/20261021-1150-storage-split-phase2-warm-layer.md) | decision | 2026-10-21 | [`relations/20261109-1648-control-plane-compaction-and-index-recovery.md`](relations/20261109-1648-control-plane-compaction-and-index-recovery.md)、[`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 决策在位，文中的容量与行数数字是当日执行快照。 |
 | [`relations/20261021-1424-storage-split-phase3-warm-layer-extension.md`](relations/20261021-1424-storage-split-phase3-warm-layer-extension.md) | decision | 2026-10-21 | [`relations/20261109-1648-control-plane-compaction-and-index-recovery.md`](relations/20261109-1648-control-plane-compaction-and-index-recovery.md) | 决策在位，文中的容量与行数数字是当日执行快照。 |
-| [`relations/20261023-1925-position-ledger-sqlite.md`](relations/20261023-1925-position-ledger-sqlite.md) | decision | 2026-10-23 | [`relations/20261024-1427-research-database-split.md`](relations/20261024-1427-research-database-split.md)、[`plans/20261119-1049-agent-overall-plan-and-sqlite.md`](plans/20261119-1049-agent-overall-plan-and-sqlite.md)、[`relations/20261130-2147-ths-ledger-position-sync.md`](relations/20261130-2147-ths-ledger-position-sync.md) | 持仓账本使用独立 SQLite 的决定继续有效；其余域均在单 DuckDB、SQLite 为唯一例外的全局表述， 已由研究分库和后续智能体 SQLite 状态库决定扩展。第 5 条「不引入真实账户只读适配器」的 「券商账户」边界不变，但 2026-11-30 起新增同花顺投资账本（用户手工记账账本）作为输入通道， schema 与写入口径见 relations/20261130-2147-ths-ledger-position-sync.md。 |
+| [`relations/20261023-1925-position-ledger-sqlite.md`](relations/20261023-1925-position-ledger-sqlite.md) | decision | 2026-10-23 | [`relations/20261024-1427-research-database-split.md`](relations/20261024-1427-research-database-split.md)、[`plans/20261119-1049-agent-overall-plan-and-sqlite.md`](plans/20261119-1049-agent-overall-plan-and-sqlite.md)、[`relations/20261130-2147-ths-ledger-position-sync.md`](relations/20261130-2147-ths-ledger-position-sync.md)、[`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | 保留持仓账本独立 SQLite 决定。研究分库和智能体状态库取代单 DuckDB、SQLite 唯一例外的表述。 2026-11-30 增加同花顺手工账本输入。第 5 条项目级券商边界由 P6 更新，账本本身不承担交易执行。 |
 | [`relations/20261106-1442-duckdb-unreplayable-wal-recovery.md`](relations/20261106-1442-duckdb-unreplayable-wal-recovery.md) | decision | 2026-11-06 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | ATTACH 无损恢复手法仍在用；WAL 处置与备份口径以本地存储保留与清理决策为准。 |
 | [`relations/20261109-1648-control-plane-compaction-and-index-recovery.md`](relations/20261109-1648-control-plane-compaction-and-index-recovery.md) | decision | 2026-11-09 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | CTAS 压缩与序列/索引恢复流程仍在位；文中测试基线与空间数字是当日快照。 |
 | [`relations/20261111-1415-a-stock-data-integration-assessment.md`](relations/20261111-1415-a-stock-data-integration-assessment.md) | analysis | 2026-11-11 | [`relations/20261111-1458-multi-source-reconciliation-activation.md`](relations/20261111-1458-multi-source-reconciliation-activation.md)、[`relations/20261111-1531-tencent-valuation-source.md`](relations/20261111-1531-tencent-valuation-source.md)、[`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | 评估结论中的 P0/P1 已由同日两份决策落地，P3 行业时点历史已由 20261111-1810 交付；其余分期建议仍未执行。 |
 | [`relations/20261111-1531-tencent-valuation-source.md`](relations/20261111-1531-tencent-valuation-source.md) | decision | 2026-11-11 | [`relations/20261112-1005-tencent-quote-day-roll.md`](relations/20261112-1005-tencent-quote-day-roll.md) | 接入决策在位；取哪一天收盘的判定被行情日滚动决策修正。 |
-| [`research/20260722-1511-quant-readiness-gap-analysis.md`](research/20260722-1511-quant-readiness-gap-analysis.md) | analysis | 2026-07-22 | — | 缺口清单大量条目已在后续 ADR 中关闭，引用前先核对当前 roadmap 现状章节。 |
+| [`relations/20261130-2147-ths-ledger-position-sync.md`](relations/20261130-2147-ths-ledger-position-sync.md) | decision | 2026-11-30 | [`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | 接入同花顺投资账本 MCP，把用户自己的记账账本流水同步进本机持仓账本。 不连券商、不下单；只读的是用户手工记的账本，不是券商账户。 2026-12-17 项目级券商边界更新，本账本接口继续只读且无交易权限。 |
+| [`research/20260722-1511-quant-readiness-gap-analysis.md`](research/20260722-1511-quant-readiness-gap-analysis.md) | analysis | 2026-07-22 | [`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | 缺口清单大量条目已在后续 ADR 中关闭，引用前先核对当前 roadmap 现状章节。 项目级实盘范围以 2026-12-17 的 P6 计划为准。 |
 | [`research/20261013-2021-strategy-optimization-review.md`](research/20261013-2021-strategy-optimization-review.md) | analysis | 2026-10-13 | — | 评审建议为当时切片，落地情况以 roadmap 与各 ADR 为准。 |
-| [`research/20261014-1445-project-optimization-proposal-1.md`](research/20261014-1445-project-optimization-proposal-1.md) | analysis | 2026-10-14 | — | 提案为当时切片，其中存储与备份建议已被撤销或改写。 |
+| [`research/20261014-1445-project-optimization-proposal-1.md`](research/20261014-1445-project-optimization-proposal-1.md) | analysis | 2026-10-14 | [`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | 提案为当时切片，其中存储与备份建议已被撤销或改写。 项目级实盘范围以 2026-12-17 的 P6 计划为准。 |
 | [`research/20261116-1440-backtest-sharpe-visibility.md`](research/20261116-1440-backtest-sharpe-visibility.md) | decision | 2026-11-16 | — | — |
 | [`research/20261116-1546-backtest-run-discovery.md`](research/20261116-1546-backtest-run-discovery.md) | decision | 2026-11-16 | — | — |
 | [`research/20261116-1734-backtest-comparison-curves.md`](research/20261116-1734-backtest-comparison-curves.md) | decision | 2026-11-16 | — | — |
@@ -195,4 +237,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 147 份带时间戳文档。
+合计 189 份带时间戳文档。
