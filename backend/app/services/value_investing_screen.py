@@ -39,6 +39,7 @@ from zoneinfo import ZoneInfo
 from app.config.settings import settings
 from app.repositories.warm_layer import WarmLayerStore
 from app.services.financial_sector import is_financial_industry
+from app.services.price_value_freshness import report_freshness
 from app.services.price_value_shortlist import PARAMETERS as SHORTLIST_PARAMETERS
 from app.services.value_trap_trend import (
     NET_PROFIT_DECLINE_STREAK_SQL,
@@ -126,6 +127,7 @@ class ValueInvestingScreenService:
             parameters = json.loads(parameters) if parameters else {}
         params = params_from_values(margin, parameters)
         return name, version, params
+
     def _target_date(self, connection, *, as_of: date | None) -> date:
         """Return the last **completed** trading day of the screen.
 
@@ -141,16 +143,54 @@ class ValueInvestingScreenService:
                 )
             return as_of
         row = connection.execute(
-            "SELECT max(trade_date) FROM market.trading_calendar "
-            "WHERE trade_date < ? AND trade_date IN "
-            "(SELECT DISTINCT trade_date FROM market.daily_bar "
-            " WHERE adjust_type = 'none' AND quality_status IN "
-            "('trusted', 'manual_fixed'))",
+            """
+            SELECT max(trade_date) FROM (
+                SELECT trade_date FROM market.trading_calendar
+                WHERE trade_date < ? AND exchange IN ('SH', 'SZ', 'BJ')
+                GROUP BY trade_date
+                HAVING count(DISTINCT exchange) = 3 AND bool_and(is_open IS TRUE)
+            ) sessions
+            WHERE trade_date IN (
+                SELECT trade_date FROM market.daily_bar
+                WHERE security_type = 'stock' AND adjust_type = 'none'
+                  AND quality_status IN ('trusted', 'manual_fixed')
+                  AND NOT is_suspect AND close > 0
+            )
+            """,
             [today],
         ).fetchone()
         if row is None or row[0] is None:
             raise ValueError("no completed trading day is available for the screen")
         return row[0]
+
+    def _price_freshness(self, connection, *, target: date, now: datetime) -> dict:
+        """Compare the latest available stock date with the session due at midnight."""
+        today = now.astimezone(SHANGHAI).date()
+        rows = connection.execute(
+            """SELECT exchange, trade_date, is_open FROM market.trading_calendar
+               WHERE trade_date BETWEEN ? AND ?""",
+            [min(target, today - timedelta(days=32)), today],
+        ).fetchall()
+        calendar = [
+            {"exchange": exchange, "trade_date": day, "is_open": opened}
+            for exchange, day, opened in rows
+        ]
+        check = report_freshness(target_trade_date=target.isoformat(), now=now, calendar=calendar)
+        # Only enumerate dates when the three exchanges agree. A partial
+        # calendar cannot establish that there are no gaps.
+        sessions: dict[date, set[str]] = defaultdict(set)
+        invalid = set()
+        for exchange, day, opened in rows:
+            if target < day < today and exchange in REQUIRED_EXCHANGES:
+                if opened is True:
+                    sessions[day].add(exchange)
+                else:
+                    invalid.add(day)
+        check["later_open_dates"] = sorted(
+            day.isoformat() for day, venues in sessions.items()
+            if len(venues) == len(REQUIRED_EXCHANGES) and day not in invalid
+        )
+        return check
 
     # ---------------------------------------------------------- evidence
 
@@ -191,6 +231,7 @@ class ValueInvestingScreenService:
             SELECT symbol, close, is_suspended
             FROM market.daily_bar
             WHERE trade_date = DATE '{target}'
+              AND security_type = 'stock'
               AND adjust_type = 'none'
               AND quality_status IN ('trusted', 'manual_fixed')
               AND NOT is_suspect
@@ -211,6 +252,7 @@ class ValueInvestingScreenService:
             FROM market.daily_bar d
             JOIN recent_dates r ON r.trade_date = d.trade_date
             WHERE d.adjust_type = 'none'
+              AND d.security_type = 'stock'
               AND d.quality_status IN ('trusted', 'manual_fixed')
               AND NOT d.is_suspect
               AND d.amount > 0
@@ -297,6 +339,19 @@ class ValueInvestingScreenService:
                    sum(equity) FILTER (WHERE statement_type = 'balance') AS equity_sum
             FROM statements
             WHERE period_end IN ({annual_dates})
+            GROUP BY symbol
+        ),
+        profit_history AS (
+            -- At most twelve calendar quarters. Keep the latest disclosed
+            -- income even if its TTM calculation lacks a prior-year input.
+            SELECT symbol, list(struct_pack(
+                       period_end := period_end, report_date := report_date, profit := net_profit
+                   ) ORDER BY period_end DESC) AS periods
+            FROM statements
+            WHERE statement_type = 'income'
+              AND period_end >= DATE '{year - 2}-01-01'
+              AND month(period_end) IN (3, 6, 9, 12)
+              AND period_end = last_day(period_end)
             GROUP BY symbol
         ),
         cumulative AS (
@@ -524,7 +579,7 @@ class ValueInvestingScreenService:
                vl.trade_date AS valuation_trade_date,
                vh.pe_observations, vh.pb_observations, vh.pe_fair, vh.pb_fair,
                vh.window_start, vh.window_end,
-               t.ttm_profit_value, t.current_period_end AS ttm_period_end,
+               t.ttm_profit_value, t.current_period_end AS ttm_period_end, ph.periods,
                a.net_profit_3y, a.ocf_3y, a.annual_periods_present,
                e.equity, e.equity_period_end,
                a.equity_sum, a.equity_periods_present, il.gross_margin, il.debt_ratio,
@@ -540,6 +595,7 @@ class ValueInvestingScreenService:
         LEFT JOIN valuation_history vh ON vh.symbol = s.symbol
         LEFT JOIN valuation_latest vl ON vl.symbol = s.symbol
         LEFT JOIN ttm_profit t ON t.symbol = s.symbol
+        LEFT JOIN profit_history ph ON ph.symbol = s.symbol
         LEFT JOIN annual a ON a.symbol = s.symbol
         LEFT JOIN equity_latest e ON e.symbol = s.symbol
         LEFT JOIN indicator_latest il ON il.symbol = s.symbol
@@ -598,6 +654,8 @@ class ValueInvestingScreenService:
                     pb_observations=int(record.get("pb_observations") or 0),
                     vendor_pe_ttm=_decimal(record.get("vendor_pe_ttm")),
                     vendor_pb_mrq=_decimal(record.get("vendor_pb_mrq")),
+                    valuation_as_of=record["valuation_trade_date"],
+                    quarterly_profit=_quarterly_profit(record["periods"]),
                     listed_days=listed_days,
                     amount_20d=(
                         record["amount_sum"] / LIQUIDITY_WINDOW
@@ -664,6 +722,14 @@ class ValueInvestingScreenService:
             )
 
         coverage = {
+            "stock_close_count": sum(
+                item.close is not None and item.close > 0 for item in evidence
+            ),
+            "valuation_older_count": sum(
+                item.valuation_as_of is not None and item.valuation_as_of < target
+                for item in evidence
+            ),
+            "valuation_missing_count": sum(item.valuation_as_of is None for item in evidence),
             "valuation_window_start": min(
                 (record["window_start"] for record in records
                  if record.get("window_start")),
@@ -692,7 +758,15 @@ class ValueInvestingScreenService:
             evidence, coverage = self._build_evidence(
                 connection, target=target, params=params
             )
+            # The fast date lookup only checks existence. The evidence query
+            # also rejects duplicate bars and symbols outside the stock pool.
+            if as_of is None and coverage.get("stock_close_count") == 0:
+                raise ValueError(f"no unique trusted stock close on {target}")
             result = screen(evidence, params)
+            freshness = (
+                self._price_freshness(connection, target=target, now=datetime.now(SHANGHAI))
+                if as_of is None else {"status": "historical"}
+            )
         finally:
             connection.close()
 
@@ -718,6 +792,7 @@ class ValueInvestingScreenService:
             "code_version": settings.app_code_version,
             "generated_at": datetime.now(SHANGHAI).isoformat(),
             "coverage": coverage,
+            "quarterly_review": _quarterly_review(evidence),
         }
         stable = {key: value for key, value in report.items() if key != "generated_at"}
         report["snapshot_hash"] = sha256(
@@ -725,7 +800,79 @@ class ValueInvestingScreenService:
                 stable, ensure_ascii=False, sort_keys=True, default=str
             ).encode()
         ).hexdigest()
+        # This is a read-time check. It must not change the snapshot identity.
+        report["price_freshness"] = freshness
         return report
+
+
+def _quarterly_review(evidence: list[ValueInvestingEvidence]) -> dict:
+    """Report counts across each issuer's latest disclosed period, grouped by date."""
+    periods: dict[str, dict] = {}
+    missing = 0
+    for item in evidence:
+        profit = item.quarterly_profit
+        if not profit:
+            missing += 1
+            continue
+        stats = periods.setdefault(profit["period_end"], {
+            "count": 0, "quarter_declined": 0, "quarter_unavailable": 0,
+            "cumulative_declined": 0, "cumulative_unavailable": 0,
+            "quarter_declined_only": 0,
+        })
+        stats["count"] += 1
+        for key in ("quarter", "cumulative"):
+            stats[f"{key}_declined"] += profit[key]["declined"] is True
+            stats[f"{key}_unavailable"] += profit[key]["declined"] is None
+        stats["quarter_declined_only"] += (
+            profit["quarter"]["declined"] is True and profit["cumulative"]["declined"] is False
+        )
+    return {
+        "periods": dict(sorted(periods.items())),
+        "latest_period_end": max(periods, default=None),
+        "missing_period_count": missing,
+    }
+
+
+def _profit_comparison(current: Decimal | None, prior: Decimal | None) -> dict:
+    known = current is not None and prior is not None
+    return {
+        "current": current,
+        "prior": prior,
+        "yoy": (current - prior) / prior if known and prior > 0 else None,
+        "declined": current < prior if known else None,
+        "reason": "missing" if not known else "nonpositive_base" if prior <= 0 else None,
+    }
+
+
+def _quarterly_profit(periods: list[dict] | None) -> dict | None:
+    """Separate year-to-date profit from the latest standalone calendar quarter."""
+    if not periods:
+        return None
+    by_end = {entry["period_end"]: entry for entry in periods}
+    latest = max(by_end)
+    previous = {6: (3, 31), 9: (6, 30), 12: (9, 30)}.get(latest.month)
+    sources = {}
+
+    def profit(day: date) -> Decimal | None:
+        row = by_end.get(day)
+        sources[day.isoformat()] = row["report_date"].isoformat() if row else None
+        return row["profit"] if row else None
+
+    def amounts(year: int) -> tuple[Decimal | None, Decimal | None]:
+        total = profit(latest.replace(year=year))
+        if previous is None:  # Q1 has no preceding year-to-date figure.
+            return total, total
+        prior = profit(date(year, *previous))
+        return total, total - prior if total is not None and prior is not None else None
+
+    ytd, quarter = amounts(latest.year)
+    prior_ytd, prior_quarter = amounts(latest.year - 1)
+    return {
+        "period_end": latest.isoformat(),
+        "report_dates": sources,
+        "cumulative": _profit_comparison(ytd, prior_ytd),
+        "quarter": _profit_comparison(quarter, prior_quarter),
+    }
 
 
 def _cagr_3y(base: Decimal | None, last: Decimal | None) -> Decimal | None:

@@ -120,6 +120,11 @@ def test_explicit_historical_service_report_keeps_veto_out(monkeypatch) -> None:
     monkeypatch.setattr(ValueInvestingScreenService, "_connect", lambda self: Connection())
     monkeypatch.setattr(
         ValueInvestingScreenService,
+        "_price_freshness",
+        lambda self, connection, *, target, now: {"status": "current"},
+    )
+    monkeypatch.setattr(
+        ValueInvestingScreenService,
         "_definition",
         lambda self, connection: ("value_investing_margin", "v3", None),
     )
@@ -138,6 +143,7 @@ def test_explicit_historical_service_report_keeps_veto_out(monkeypatch) -> None:
     service = ValueInvestingScreenService.__new__(ValueInvestingScreenService)
     report = service.run(as_of=date(2026, 11, 15))
     assert report["governance_as_of"] == "2026-11-15"
+    assert report["price_freshness"] == {"status": "historical"}
     assert report["vetoed_count"] == 0
     assert report["active_shortlist_count"] == 1
 

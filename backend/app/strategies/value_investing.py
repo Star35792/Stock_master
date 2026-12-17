@@ -313,6 +313,9 @@ class ValueInvestingEvidence:
     #: How many of the three annual balance sheets were available.
     equity_periods_present: int | None = None
     notes: tuple[str, ...] = field(default_factory=tuple)
+    # Report-only information. Neither field participates in any gate or rank.
+    valuation_as_of: date | None = None
+    quarterly_profit: dict | None = None
 
 
 def conservative_quantile(
@@ -509,6 +512,10 @@ def evaluate(
         ),
         "vendor_pe_ttm": evidence.vendor_pe_ttm,
         "vendor_pb_mrq": evidence.vendor_pb_mrq,
+        "valuation_as_of": (
+            evidence.valuation_as_of.isoformat() if evidence.valuation_as_of else None
+        ),
+        "quarterly_profit": evidence.quarterly_profit,
         "net_profit_3y": evidence.net_profit_3y,
         "ocf_3y": evidence.ocf_3y,
         "ttm_net_profit": evidence.ttm_net_profit,
