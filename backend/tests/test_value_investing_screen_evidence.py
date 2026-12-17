@@ -13,7 +13,7 @@ from app.services.value_investing_screen import (
     _quarterly_review,
 )
 from app.strategies.value_investing import ValueInvestingParams, evaluate
-from scripts.research.screen_value_investing import _summary_markdown
+from scripts.research.screen_value_investing import _review_rows, _summary_markdown
 
 TARGET = date(2026, 12, 10)
 PARAMS = ValueInvestingParams(
@@ -101,6 +101,10 @@ def test_exact_boundaries_and_governance_are_distinct(market, monkeypatch):
     markdown = _summary_markdown(report)
     assert "治理否决后保留 0 只" in markdown
     assert "治理后优先名单为空" in markdown
+    assert "单季缺证据" in markdown
+    review = _review_rows(report, ["outside"])
+    assert review["601799.SH"]["vetoed_in_report"]
+    assert review["outside"]["status"] == "outside_universe"
 
 
 @pytest.mark.parametrize(
@@ -185,6 +189,7 @@ def test_quarter_uses_only_disclosed_matching_periods_without_changing_gates(mar
     row = _row(market)
     assert "ttm_net_profit_missing" in row["blocking_reasons"]
     assert row["metrics"]["quarterly_profit"] == data
+    assert _review_rows({"rows": [row]}, ["601799.SH"])["601799.SH"]["quarterly_profit"] == data
     earlier, _ = service._build_evidence(market, target=date(2026, 10, 1), params=PARAMS)
     assert earlier[0].quarterly_profit["period_end"] == "2026-06-30"
 
@@ -269,3 +274,4 @@ def test_latest_stock_session_ignores_partial_calendar_etf_and_suspect(market, m
     report = service.run()
     assert report["price_freshness"]["status"] == "stale"
     assert report["coverage"]["stock_close_count"] == 1
+    assert "行情滞后" in _summary_markdown(report)

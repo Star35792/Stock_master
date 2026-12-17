@@ -324,10 +324,85 @@ def _veto_markdown(report: dict) -> list[str]:
     return lines
 
 
+def _review_rows(report: dict, extra_symbols: list[str]) -> dict:
+    """Include the quantitative shortlist before veto and any explicit watch names."""
+    symbols = [row["symbol"] for row in report.get("shortlist", [])]
+    by_symbol = {row["symbol"]: row for row in report.get("rows", [])}
+    vetoed = {row["symbol"] for row in report.get("governance_vetoes", [])}
+    latest_period = report.get("quarterly_review", {}).get("latest_period_end")
+    reviews = {}
+    for symbol in dict.fromkeys([*symbols, *extra_symbols]):
+        row = by_symbol.get(symbol)
+        if row is None:
+            reviews[symbol] = {"status": "outside_universe"}
+            continue
+        profit = row["metrics"]["quarterly_profit"]
+        reviews[symbol] = {
+            "status": row["status"],
+            "reason_codes": row["reason_codes"],
+            "vetoed_in_report": symbol in vetoed,
+            "valuation_as_of": row["metrics"]["valuation_as_of"],
+            "quarterly_profit": profit,
+            "older_than_latest_period": (
+                profit["period_end"] < latest_period if profit and latest_period else None
+            ),
+        }
+    return reviews
+
+
+def _profit_markdown(report: dict) -> list[str]:
+    lines = [
+        "", "## 归母净利复核", "",
+        "以下为治理否决前的优先名单。单季由本期和上一季累计值相减得到，"
+        "一季度直接取累计值。同比下降只提示复核，不改变入选或否决结果。", "",
+        "| 代码 | 估值日期 | 报告期 | 累计同比 | 单季同比 | 提示 |",
+        "|---|---|---|---:|---:|---|",
+    ]
+    for symbol, row in _review_rows(report, []).items():
+        profit = row["quarterly_profit"]
+        warnings = []
+        rates = []
+        for key, label in (("cumulative", "累计"), ("quarter", "单季")):
+            comparison = profit[key] if profit else {}
+            rates.append(_format_ratio(comparison.get("yoy")))
+            if comparison.get("declined"):
+                warnings.append(label + "下降")
+            if comparison.get("reason") == "nonpositive_base":
+                warnings.append(label + "基数非正")
+            elif comparison.get("declined") is None:
+                warnings.append(label + "缺证据")
+        if row["vetoed_in_report"]:
+            warnings.append("治理否决")
+        if row["older_than_latest_period"]:
+            warnings.append("报告期早于全池最新期")
+        lines.append(
+            f"| {symbol} | {row['valuation_as_of'] or '-'} | "
+            f"{profit['period_end'] if profit else '-'} | {rates[0]} | {rates[1]} | "
+            f"{'、'.join(warnings) or '-'} |"
+        )
+    return lines if report.get("shortlist") else []
+
+
 def _summary_markdown(report: dict) -> str:
+    freshness = report.get("price_freshness") or {}
+    warnings = []
+    if freshness.get("status") == "stale":
+        warnings.append(
+            f"> **行情滞后**。应有行情日 {freshness['expected_trade_date']}，"
+            f"实际使用 {report['target_trade_date']}。"
+        )
+    elif freshness.get("status") in {"unknown", "future"}:
+        warnings.append("> **行情时点待核查**。交易日历无法确认本次行情为最近已完成交易日。")
+    if report["coverage"].get("valuation_older_count"):
+        warnings.append(
+            f"> {report['coverage']['valuation_older_count']} 只股票的估值与股本快照早于行情日。"
+        )
+    if report["coverage"].get("valuation_missing_count"):
+        warnings.append(f"> {report['coverage']['valuation_missing_count']} 只股票缺估值快照。")
     lines = [
         "# 价值投资安全边际选股报告",
         "",
+        *warnings,
         f"- 策略：`{report['strategy']}@{report['strategy_version']}`"
         f"（内核 `{report.get('kernel_version')}`）",
         f"- 锁定安全边际：`{report['required_margin']}`",
@@ -388,6 +463,7 @@ def _summary_markdown(report: dict) -> str:
             "| - | - | - | - | - | - | - | - | - | 治理后优先名单为空 | - | - | - | - |"
         )
 
+    lines += _profit_markdown(report)
     lines += _veto_markdown(report)
 
     lines += [
@@ -436,6 +512,10 @@ def main(argv: list[str] | None = None) -> int:
         help="Completed trading day (ISO). Defaults to the latest one before today.",
     )
     mode = parser.add_mutually_exclusive_group()
+    parser.add_argument(
+        "--review-symbol", action="append", default=[], type=str.upper,
+        help="Include a symbol in the console review even if excluded. Repeat for more symbols.",
+    )
     mode.add_argument(
         "--audit-only",
         action="store_true",
@@ -471,6 +551,9 @@ def main(argv: list[str] | None = None) -> int:
                 "required_margin": report["required_margin"],
                 "target_trade_date": report["target_trade_date"],
                 "coverage": report.get("coverage"),
+                "price_freshness": report.get("price_freshness"),
+                "quarterly_review": report.get("quarterly_review"),
+                "review": _review_rows(report, args.review_symbol),
                 "governance_as_of": report.get("governance_as_of"),
                 "research_only": report.get("research_only"),
                 "pit_verified": report.get("pit_verified"),
