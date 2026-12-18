@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（142 份）
+## 现行有效 `status: current`（143 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -174,14 +174,16 @@ note: >-
 | [`research/20261217-2132-execution-algo-slicing.md`](research/20261217-2132-execution-algo-slicing.md) | decision | 2026-12-17 | — | — |
 | [`research/20261217-2145-oms-matching-and-live-adapters.md`](research/20261217-2145-oms-matching-and-live-adapters.md) | decision | 2026-12-17 | — | P6 交易执行链路收尾三件套：OMS 订单状态机、模拟撮合器、券商适配层。 与既有 kill switch（20261217-2056）、BrokerAdapter 五接口（20261217-2118）、 执行算法拆单（20261217-2132）共同构成「像实盘一样自动交易」的完整链路。 真实订单默认关闭，需显式开关与逐单人工确认。 |
 | [`research/20261218-0937-stock-training-universe-and-factor-dedup.md`](research/20261218-0937-stock-training-universe-and-factor-dedup.md) | decision | 2026-12-18 | — | 滚动训练按允许证券类型和板块过滤。自动选参在决定方向后归并同版本五日动量与反转的等价信号。六窗回放仅用于研究对照。 |
+| [`research/20261218-1000-strategy-update-from-ima-quant-libraries.md`](research/20261218-1000-strategy-update-from-ima-quant-libraries.md) | analysis | 2026-12-18 | — | 对 Stock Master 与用户 IMA 订阅的 7 个量化知识库做逐层深度对比。上一份 `20261218-1000-strategy-update-from-ima-quant-libraries.md` 是概览性对照， 本文在其基础上按「因子体系 / 数据与防穿越 / 检验与准入 / 组合与风控 / 执行与容量 / 研究纪律」六层逐条比对，给出每层的「谁更深、缺什么、可借鉴什么」。 |
 
-## 一次性快照 `status: snapshot`（9 份）
+## 一次性快照 `status: snapshot`（10 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
 | [`data/20261016-0024-low-price-oversold-screen.md`](data/20261016-0024-low-price-oversold-screen.md) | evidence | 2026-10-16 | — | — |
 | [`data/20261019-low-price-rebound-backtest.md`](data/20261019-low-price-rebound-backtest.md) | evidence | 2026-10-19 | — | — |
 | [`plans/20261118-1435-frontend-backend-capability-gap-analysis.md`](plans/20261118-1435-frontend-backend-capability-gap-analysis.md) | analysis | 2026-11-18 | — | — |
+| [`plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md`](plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md) | plan | 2026-12-18 | — | PBO（回测过拟合概率）诊断脚本的详细落地方案，已实施并验证。 实现：`app/services/backtest_overfit.py`（CSCV-PBO + block bootstrap 纯函数）、 `scripts/factors/backtest_overfit_probability.py`（CLI 只读入口）、 `tests/test_backtest_overfit.py`（9 项单测）。冒烟：volume_stability_20 版本间 PBO=0、difference 模式 p=0.4689 不显著，均只读不写库。 |
 | [`research/20261024-1706-training-window-selection-first-run.md`](research/20261024-1706-training-window-selection-first-run.md) | evidence | 2026-10-24 | — | — |
 | [`research/20261024-1822-pool-expansion-price-volume-ext.md`](research/20261024-1822-pool-expansion-price-volume-ext.md) | evidence | 2026-10-24 | — | — |
 | [`research/20261027-2003-single-factor-stability-review.md`](research/20261027-2003-single-factor-stability-review.md) | evidence | 2026-10-27 | — | 文中「历史行业时点不足」的偏差已被 2026-11-11 交付关闭，其余偏差声明仍是本次快照的一部分。 |
@@ -239,4 +241,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 191 份带时间戳文档。
+合计 193 份带时间戳文档。
