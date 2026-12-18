@@ -2,7 +2,6 @@
 doc_type: analysis
 status: current
 as_of: 2026-12-18
-superseded_by: []
 note: >-
   对 Stock Master 与用户 IMA 订阅的 7 个量化知识库做逐层深度对比。上一份
   `20261218-1000-strategy-update-from-ima-quant-libraries.md` 是概览性对照，

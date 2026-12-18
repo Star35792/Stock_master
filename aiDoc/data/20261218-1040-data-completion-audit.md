@@ -1,12 +1,16 @@
 ---
 doc_type: analysis
-status: current
+status: snapshot
 as_of: 2026-12-18
-superseded_by: []
+superseded_by:
+  - data/20261218-1417-factor-ic-evidence-backfill-complete.md
 note: >-
   数据补全盘点：精确核查 daily_bar / 估值温层 / 调整因子 / 因子 IC 证据的当前
   覆盖状态，产出可执行的补数据清单。源自「优化方向」判断——项目方法论已远超
   数据可支撑程度，第一杠杆是把证据地基喂饱，而非引入新算法。
+  其中 §0/§4「10 个因子有 IC 证据、其余 9 域 0 证据」的结论已因
+  2026-12-18 的 IC 证据全量补跑而过时（现已 51 个因子有证据），
+  见取代文档；本文其余数据面（daily_bar/估值/调整因子）结论仍有效。
 ---
 
 # 数据补全盘点（截至 2026-12-18）
