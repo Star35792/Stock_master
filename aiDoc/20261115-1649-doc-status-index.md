@@ -40,7 +40,6 @@ note: >-
 | [`data/20261128-1303-stock-daily-revision-timestamps.md`](data/20261128-1303-stock-daily-revision-timestamps.md) | evidence | 2026-11-28 | — | — |
 | [`data/20261203-0605-etf-518880-historical-publication.md`](data/20261203-0605-etf-518880-historical-publication.md) | evidence | 2026-12-03 | — | — |
 | [`data/20261210-0213-cv20-forward-daily-data-recovery.md`](data/20261210-0213-cv20-forward-daily-data-recovery.md) | evidence | 2026-12-10 | — | — |
-| [`plans/20261024-1522-training-window-selection-plan.md`](plans/20261024-1522-training-window-selection-plan.md) | plan | 2026-10-24 | — | — |
 | [`plans/20261119-1014-operations-recovery-and-index-consistency.md`](plans/20261119-1014-operations-recovery-and-index-consistency.md) | decision | 2026-11-19 | — | — |
 | [`plans/20261119-1448-agent-recovery-and-evidence.md`](plans/20261119-1448-agent-recovery-and-evidence.md) | decision | 2026-11-19 | — | 智能体第四阶段：有限只读重试、精确确认身份查询、原产物绑定及受控恢复。 已整合第二/第三阶段稳定源；默认写关闭，生产全流程仍留到第五阶段。 |
 | [`plans/20261120-0748-agent-result-evidence-and-full-flow.md`](plans/20261120-0748-agent-result-evidence-and-full-flow.md) | decision | 2026-11-20 | — | 智能体第五阶段：写后复查实际产物、事实/缺失/推断三分离、执行观察注入解释上下文， 以及前端结果证据面板与原页面详情入口。默认写关闭；真实模型与浏览器全流程验收留待最后执行。 |
@@ -174,6 +173,7 @@ note: >-
 | [`research/20261217-2118-broker-adapter-extension.md`](research/20261217-2118-broker-adapter-extension.md) | decision | 2026-12-17 | — | — |
 | [`research/20261217-2132-execution-algo-slicing.md`](research/20261217-2132-execution-algo-slicing.md) | decision | 2026-12-17 | — | — |
 | [`research/20261217-2145-oms-matching-and-live-adapters.md`](research/20261217-2145-oms-matching-and-live-adapters.md) | decision | 2026-12-17 | — | P6 交易执行链路收尾三件套：OMS 订单状态机、模拟撮合器、券商适配层。 与既有 kill switch（20261217-2056）、BrokerAdapter 五接口（20261217-2118）、 执行算法拆单（20261217-2132）共同构成「像实盘一样自动交易」的完整链路。 真实订单默认关闭，需显式开关与逐单人工确认。 |
+| [`research/20261218-0937-stock-training-universe-and-factor-dedup.md`](research/20261218-0937-stock-training-universe-and-factor-dedup.md) | decision | 2026-12-18 | — | 滚动训练按允许证券类型和板块过滤。自动选参在决定方向后归并同版本五日动量与反转的等价信号。六窗回放仅用于研究对照。 |
 
 ## 一次性快照 `status: snapshot`（9 份）
 
@@ -189,7 +189,7 @@ note: >-
 | [`research/20261116-2207-backtest-comparison-acceptance.md`](research/20261116-2207-backtest-comparison-acceptance.md) | evidence | 2026-11-16 | — | — |
 | [`research/20261117-0310-portfolio-plan-discovery-acceptance.md`](research/20261117-0310-portfolio-plan-discovery-acceptance.md) | evidence | 2026-11-17 | — | — |
 
-## 部分被取代 `status: partially_superseded`（38 份）
+## 部分被取代 `status: partially_superseded`（39 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -198,6 +198,7 @@ note: >-
 | [`data/20261026-valuation-history-backfill.md`](data/20261026-valuation-history-backfill.md) | evidence | 2026-10-26 | [`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md)、[`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | §7「行业时点不可得」只否证东财 BOARD_NAME 这一条路径，已被 2026-11-11 申万区间交付取代；估值字段级 PIT 判定与偏差登记继续有效。 项目级实盘范围以 2026-12-17 的 P6 计划为准。 |
 | [`data/20261027-0118-daily-data-factor-closure.md`](data/20261027-0118-daily-data-factor-closure.md) | evidence | 2026-10-27 | [`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | 数据→因子闭环链路继续有效；其中行业族按当前标签口径的部分已被时点区间交付取代。 |
 | [`plans/20261021-1708-research-output-maximization-plan.md`](plans/20261021-1708-research-output-maximization-plan.md) | plan | 2026-10-21 | [`plans/20261025-2340-data-backfill-review-brief.md`](plans/20261025-2340-data-backfill-review-brief.md)、[`data/20261125-1025-stock-price-limit-lineage.md`](data/20261125-1025-stock-price-limit-lineage.md)、[`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | 优先级与工作量估算为计划快照。P2-1 的历史回填推导口径已改为原始双边价带恢复，旧覆盖率仅描述旧规则运行。 项目级实盘范围以 2026-12-17 的 P6 计划为准。 |
+| [`plans/20261024-1522-training-window-selection-plan.md`](plans/20261024-1522-training-window-selection-plan.md) | plan | 2026-10-24 | [`research/20261218-0937-stock-training-universe-and-factor-dedup.md`](research/20261218-0937-stock-training-universe-and-factor-dedup.md) | 训练证券类型、选参镜像信号归并、配置哈希和窗口 ID 已更新。原门槛、首跑记录与窗口结构保留。 |
 | [`plans/20261025-2340-data-backfill-review-brief.md`](plans/20261025-2340-data-backfill-review-brief.md) | plan | 2026-10-25 | [`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | 方案 C 的行业时点部分已于 2026-11-11 落地；ST 历史与指数成分历史序列仍为待决选项。 |
 | [`plans/20261118-1711-external-project-absorption-plan.md`](plans/20261118-1711-external-project-absorption-plan.md) | plan | 2026-11-18 | — | Hikyuu、New Tea Quant、TickFlow 两轮本地源码扫描的吸收方案与证据快照。A1、A2、B 首片及 C 训练窗统计诊断首片已交付；当前状态见取代文档及其引用。其余候选、准入条件和来源证据继续有效，不改变事实源或策略资格。真实公司行为仍 reject，候选内部顺序不替代 roadmap 的正式近期优先级。 |
 | [`plans/20261119-1049-agent-overall-plan-and-sqlite.md`](plans/20261119-1049-agent-overall-plan-and-sqlite.md) | plan | 2026-11-19 | — | 整体需求、存储决定和阶段4—5继续适用；阶段2—3“未交付”的状态由后续决定取代。 正文保留第一阶段落定时的事实与验证记录，当前阶段见living docs和取代文档。 |
@@ -238,4 +239,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 190 份带时间戳文档。
+合计 191 份带时间戳文档。

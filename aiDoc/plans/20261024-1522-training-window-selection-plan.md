@@ -1,7 +1,11 @@
 ---
 doc_type: plan
-status: current
+status: partially_superseded
 as_of: 2026-10-24
+superseded_by:
+  - research/20261218-0937-stock-training-universe-and-factor-dedup.md
+note: >-
+  训练证券类型、选参镜像信号归并、配置哈希和窗口 ID 已更新。原门槛、首跑记录与窗口结构保留。
 ---
 # 训练窗自动选参（策略自演进阶段 1）计划
 

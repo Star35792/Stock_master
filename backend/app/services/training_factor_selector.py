@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from types import SimpleNamespace
@@ -74,16 +74,7 @@ class TrainingSelectionPolicy:
         selection, so changing them must not fork a new artifact family.
         """
         payload = {
-            "strategy_id": self.strategy_id,
-            "ic_horizon": self.ic_horizon,
-            "min_abs_mean_rank_ic": str(self.min_abs_mean_rank_ic),
-            "min_abs_ic_ir": str(self.min_abs_ic_ir),
-            "min_positive_rate": str(self.min_positive_rate),
-            "min_ic_observations": self.min_ic_observations,
-            "min_surviving_factors": self.min_surviving_factors,
-            "top_k": self.top_k,
-            "weighting": self.weighting,
-            "allow_flip_min_training_days": self.allow_flip_min_training_days,
+            **self.to_snapshot(),
             "candidates": sorted(
                 {
                     f"{spec.factor_name}@{spec.factor_version}:higher={spec.higher_is_better}"
@@ -97,6 +88,7 @@ class TrainingSelectionPolicy:
     def to_snapshot(self) -> dict[str, object]:
         return {
             "strategy_id": self.strategy_id,
+            "deduplication": "directed_five_day_return_v1",
             "ic_horizon": self.ic_horizon,
             "min_abs_mean_rank_ic": str(self.min_abs_mean_rank_ic),
             "min_abs_ic_ir": str(self.min_abs_ic_ir),
@@ -192,6 +184,37 @@ def _quantize(value: Decimal | None) -> Decimal | None:
     return value.quantize(_QUANT, rounding=ROUND_HALF_UP)
 
 
+def _deduplicate_five_day_return(stats: list[FactorSelectionStats]) -> list[FactorSelectionStats]:
+    """Both registered formulas and the warm backfill define reversal_5 = -momentum_5.
+
+    Opposite selected directions therefore give the same percentile score.
+    Keep the positively oriented representative, independent of candidate order.
+    The other candidate retains its IC statistics and diagnostic evidence.
+    """
+    mirrors = {"momentum_5": "reversal_5", "reversal_5": "momentum_5"}
+    positive = {
+        (stat.factor_name, stat.factor_version)
+        for stat in stats
+        if stat.direction_higher_is_better is True
+    }
+    result = []
+    for stat in stats:
+        mirror = mirrors.get(stat.factor_name)
+        if (
+            mirror is not None
+            and stat.direction_higher_is_better is False
+            and (mirror, stat.factor_version) in positive
+        ):
+            stat = replace(
+                stat,
+                decision="rejected",
+                direction_higher_is_better=None,
+                reason=f"duplicate_signal_of({mirror}@{stat.factor_version})",
+            )
+        result.append(stat)
+    return result
+
+
 def select_training_factors(
     *,
     policy: TrainingSelectionPolicy,
@@ -213,6 +236,8 @@ def select_training_factors(
     """
     if policy.ic_horizon != 1:
         raise ValueError("training_ic_v1 supports ic_horizon=1 only")
+    if len({(spec.factor_name, spec.factor_version) for spec in candidates}) != len(candidates):
+        raise ValueError("training selection requires unique factor name/version candidates")
     horizon_dates = {
         training_open_dates[i]: training_open_dates[i + 1]
         for i in range(len(training_open_dates) - 1)
@@ -335,6 +360,7 @@ def select_training_factors(
             )
         )
 
+    stats = _deduplicate_five_day_return(stats)
     survivors = [stat for stat in stats if stat.decision != "rejected"]
     survivors.sort(
         key=lambda stat: (

@@ -330,9 +330,8 @@ class StrategyResearchService:
         )
         frame_snapshot = frame.snapshot()
         snapshot: dict[str, Any] = {
-            # v2 is reserved for snapshots that carry a per-window training
-            # selection result; the disabled path must stay byte-identical to
-            # v1 so previously created artifacts keep validating.
+            # Preserve both snapshot layouts. The window ID binds the universe,
+            # keeping newly filtered artifacts distinct from historical ones.
             "contract_version": (
                 "rolling_training_input_v2"
                 if selection_summary is not None
@@ -797,16 +796,31 @@ class StrategyResearchService:
             selection: dict[str, Any] | None = None
             effective_specs = normalized_specs
             symbols = {row.symbol for rows in training_rows.values() for row in rows}
-            security_types = self.security_repository.get_security_types(db, symbols)
-            artifact_window_id = window.window_id
+            # Match the test-time universe before ranking, hashing or computing
+            # diagnostics. An unknown symbol must not contribute to training IC.
+            types_by_symbol = filter_security_types_by_board(
+                self.security_repository.get_security_types(db, symbols), allowed_boards
+            )
+            security_types = {
+                symbol: kind for symbol, kind in types_by_symbol.items()
+                if symbol in symbols and kind in allowed_security_types
+            }
+            if not security_types:
+                raise ValueError("no eligible training observations for selected types and boards")
+            training_rows = {
+                spec: [row for row in rows if row.symbol in security_types]
+                for spec, rows in training_rows.items()
+            }
+            if selection_policy is None:
+                for spec, rows in training_rows.items():
+                    if not rows:
+                        raise ValueError(
+                            "no eligible training observations for "
+                            f"{spec.factor_name}@{spec.factor_version}"
+                        )
+            type_key = "+".join(sorted(allowed_security_types))
+            artifact_window_id = f"{window.window_id}|types-{type_key}"
             if allowed_boards is not None:
-                security_types = filter_security_types_by_board(security_types, allowed_boards)
-                if not security_types:
-                    raise ValueError("no eligible training observations for the selected boards")
-                training_rows = {
-                    spec: [row for row in rows if row.symbol in security_types]
-                    for spec, rows in training_rows.items()
-                }
                 artifact_window_id += "|boards-" + "+".join(sorted(allowed_boards))
             if selection_policy is not None:
                 closes, price_source = self._load_qfq_closes(
@@ -814,11 +828,10 @@ class StrategyResearchService:
                     start_date=window.training_start_date,
                     end_date=window.training_end_date,
                 )
-                if allowed_boards is not None:
-                    closes = {
-                        symbol: prices for symbol, prices in closes.items()
-                        if symbol in security_types
-                    }
+                closes = {
+                    symbol: prices for symbol, prices in closes.items()
+                    if symbol in security_types
+                }
                 training_open_dates = self.trading_calendar_repository.list_open_dates(
                     db,
                     exchange=exchange,

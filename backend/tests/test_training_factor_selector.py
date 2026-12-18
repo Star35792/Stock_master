@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.factors import rank_ic
+from app.services.training_diagnostics import TrainingDiagnosticsPolicy
 from app.services.training_factor_selector import (
     TrainingSelectionPolicy,
     build_training_selection_policy,
@@ -223,6 +224,59 @@ def test_gate_boundaries_use_inclusive_thresholds() -> None:
     assert at_threshold.stats[0].decision == "maintained"
     with pytest.raises(ValueError, match="mean_rank_ic_below_threshold\\(0.9000000000\\)"):
         _select(spec, rows, policy=_policy(min_abs_mean_rank_ic=Decimal("0.95")))
+
+
+def test_mirror_signals_count_once_before_top_k_and_minimum() -> None:
+    momentum = FactorScoreSpec("momentum_5", "v1")
+    reversal = FactorScoreSpec("reversal_5", "v1")
+    other = FactorScoreSpec("volume", "v1")
+    inputs = {
+        momentum: _inverted_rows("momentum_5"),
+        reversal: _aligned_rows("reversal_5"),
+        other: _aligned_rows("volume"),
+    }
+
+    def select(candidates, minimum):
+        return select_training_factors(
+            policy=_policy(allow_flip_min_training_days=10, top_k=2, min_surviving_factors=minimum),
+            candidates=candidates,
+            rows_by_spec=inputs,
+            qfq_closes=_closes(),
+            training_open_dates=OPEN_DATES,
+            training_start_date=OPEN_DATES[0],
+            training_end_date=OPEN_DATES[-1],
+            diagnostics_policy=TrainingDiagnosticsPolicy(),
+        )
+
+    for candidates in (list(inputs), list(reversed(inputs))):
+        result = select(candidates, 2)
+        assert result.selected_specs == [reversal, other]
+        assert result.diagnostics["family"]["declared_count"] == 3
+        rejected = next(s for s in result.stats if s.factor_name == "momentum_5")
+        assert rejected.mean_rank_ic < 0
+        assert rejected.decision == "rejected"
+        assert rejected.reason == "duplicate_signal_of(reversal_5@v1)"
+    with pytest.raises(ValueError, match="1 survived"):
+        select([momentum, reversal], 2)
+    with pytest.raises(ValueError, match="unique factor name/version"):
+        select([momentum, momentum], 2)
+
+
+def test_mirror_rule_requires_same_version_and_opposite_selected_directions() -> None:
+    momentum = FactorScoreSpec("momentum_5", "v1")
+    cases = (("v2", _inverted_rows("reversal_5")), ("v1", _aligned_rows("reversal_5")))
+    for version, rows in cases:
+        reversal = FactorScoreSpec("reversal_5", version)
+        result = select_training_factors(
+            policy=_policy(allow_flip_min_training_days=10, min_surviving_factors=2),
+            candidates=[momentum, reversal],
+            rows_by_spec={momentum: _aligned_rows("momentum_5"), reversal: rows},
+            qfq_closes=_closes(),
+            training_open_dates=OPEN_DATES,
+            training_start_date=OPEN_DATES[0],
+            training_end_date=OPEN_DATES[-1],
+        )
+        assert len(result.selected_specs) == 2
 
 
 def test_config_hash_ignores_weights_and_binds_thresholds() -> None:

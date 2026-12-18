@@ -494,7 +494,9 @@ def test_strategy_research_service_runs_rolling_factor_selection() -> None:
     assert "non_tradable" in results.declarations
 
     first_artifact = training_artifact_repository.artifacts[0]
-    assert first_artifact.window_id == ("rolling:SH:2026-01-02:2026-01-06:2026-01-07:2026-01-08")
+    assert first_artifact.window_id == (
+        "rolling:SH:2026-01-02:2026-01-06:2026-01-07:2026-01-08|types-stock"
+    )
     assert first_artifact.training_start_date == date(2026, 1, 2)
     assert first_artifact.test_end_date == date(2026, 1, 8)
     assert first_artifact.artifact_hash is not None
@@ -609,6 +611,73 @@ def test_rolling_board_contract_binds_distinct_training_universes() -> None:
         assert {signal.symbol for signal in backtests.kwargs["signals"]} == {symbol}
     assert len({artifact.window_id for artifact in artifacts.artifacts}) == 2
     assert len({artifact.artifact_hash for artifact in artifacts.artifacts}) == 2
+
+
+def test_training_universe_filters_factors_prices_and_artifact(monkeypatch) -> None:
+    from app.services import strategy_research as module
+    from app.services.training_factor_selector import TrainingSelectionResult
+
+    class MixedSecurities(FakeSecurityRepository):
+        def get_security_types(self, db, symbols):
+            return {"AAA": "stock", "BBB": "index"}
+
+    class MixedFactors(FakeFactorValueRepository):
+        def list_for_cross_section(self, db, **kwargs):
+            rows = super().list_for_cross_section(db, **kwargs)
+            if kwargs["factor_name"] == "quality_20":
+                return [r for r in rows if r.symbol == "BBB"]
+            rows.append(SimpleNamespace(
+                symbol="UNKNOWN", trade_date=kwargs["start_date"], value=Decimal(9)
+            ))
+            return rows
+
+    artifacts = FakeTrainingArtifactRepository()
+    backtests = FakeBacktestService()
+    service = StrategyResearchService(
+        factor_value_repository=MixedFactors(), security_repository=MixedSecurities(),
+        trading_calendar_repository=FakeTradingCalendarRepository(),
+        backtest_service=backtests, training_artifact_repository=artifacts,
+    )
+    spec = FactorScoreSpec("momentum_20", "v1-qfq")
+    prices = {symbol: {} for symbol in ("AAA", "BBB", "UNKNOWN", "UNRELATED")}
+    monkeypatch.setattr(service, "_load_qfq_closes", lambda *a, **kw: (prices, {}))
+
+    def capture(**kwargs):
+        assert set(kwargs["qfq_closes"]) == {expected}
+        assert {r.symbol for r in kwargs["rows_by_spec"][spec]} == {expected}
+        return TrainingSelectionResult(
+            policy=kwargs["policy"], config_hash=kwargs["policy"].config_hash([spec]),
+            training_start_date=kwargs["training_start_date"],
+            training_end_date=kwargs["training_end_date"],
+            training_open_dates=3, selected_specs=[spec],
+        )
+
+    monkeypatch.setattr(module, "select_training_factors", capture)
+
+    def run(kind, automatic=True):
+        return service.run_rolling_factor_selection(
+            object(), exchange="SH", start_date=date(2026, 1, 2), end_date=date(2026, 1, 8),
+            training_days=3, test_days=2, step_days=2, name="types",
+            factor_specs=[spec] if automatic else [spec, FactorScoreSpec("quality_20", "v1-qfq")],
+            top_n=1, allowed_security_types={kind}, adjust_type="qfq",
+            initial_cash=Decimal("50000"), commission_rate=Decimal("0.0003"),
+            slippage_bps=Decimal("2"), lot_size=100, code_version="test", data_version="test",
+            selection_policy=TrainingSelectionPolicy() if automatic else None,
+        )
+
+    for kind, expected in (("stock", "AAA"), ("index", "BBB")):
+        run(kind)
+        snapshot = artifacts.artifacts[-1].training_input_snapshot
+        assert snapshot["symbol_universe"] == [expected]
+        assert snapshot["security_type_map"] == {expected: kind}
+        assert snapshot["factor_frame"]["row_count"] == 3
+        assert {s.symbol for s in backtests.kwargs["signals"]} == {expected}
+    with pytest.raises(ValueError, match="no eligible training observations"):
+        run("etf")
+    with pytest.raises(ValueError, match="no eligible training observations for quality_20"):
+        run("stock", automatic=False)
+    assert len({a.window_id for a in artifacts.artifacts}) == 2
+    assert len(backtests.calls) == 2
 
 
 def test_strategy_research_service_rejects_artifact_hash_mismatch() -> None:
@@ -993,7 +1062,7 @@ def test_rolling_with_selection_binds_artifact_and_selected_specs(
 
     config_hash = policy.config_hash([spec])
     base_id = "rolling:SH:2026-01-02:2026-01-06:2026-01-07:2026-01-08"
-    suffixed_id = f"{base_id}|sel-training_ic_v1-{config_hash}"
+    suffixed_id = f"{base_id}|types-stock|sel-training_ic_v1-{config_hash}"
     assert len(results.windows) == 4
     assert results.windows[0].window.window_id == suffixed_id
     assert results.windows[0].selection_summary is not None

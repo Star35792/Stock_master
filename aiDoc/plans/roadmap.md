@@ -22,6 +22,8 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 
 ## 当前状态
 
+**2026-12-18 滚动回测**　[训练证券范围与重复计权修复](../research/20261218-0937-stock-training-universe-and-factor-dedup.md)使训练池与选股允许的证券类型、板块一致。自动选参先归并同版本同向得分的五日动量与反转，再检查存活数量。新窗口身份与旧研究记录分开，历史全窗剔除偏差仍在。
+
 **2026-12-17 量化研究监控**：[P0 因子衰减与 P1 市场状态](../research/20261217-1630-research-monitoring-and-execution-boundaries.md) 已交付只读 CLI，按实际可用日期输出。CV20 画像仅到 4 月 29 日，可信股票日线仅到 12 月 10 日，成交量活跃度仅作研究代理。[P2 组合风险和 P3 拥挤度](../research/20261217-2019-portfolio-and-industry-monitoring.md) 已交付研究诊断，严格申万一级、自由流通权重和原生换手率仍缺证。[P4 冲击成本与 P5 行业归因](../research/20261217-2047-backtest-impact-cost-and-attribution.md) 已交付只读诊断，按核验成交路径重算成本与归因并逐日对账，冲击成本为固定灵敏度、日线近似。P4 须保留已有费用 v1/v2 默认行为。[P6 自动交易第一步：风险熔断](../research/20261217-2056-trading-kill-switch.md) 已交付全局 kill switch（`trade.trading_circuit` 单行熔断 + 审批/执行两处阻断 + 日亏损自动熔断）；[P6 第二步：BrokerAdapter 扩展](../research/20261217-2118-broker-adapter-extension.md) 已交付五接口抽象（下单/撤单/查询持仓/查询资金/成交回报订阅）与 `PaperBrokerLedger` 模拟券商状态后端；[P6 第三步：执行算法拆单](../research/20261217-2132-execution-algo-slicing.md) 已交付限价切片纯函数（按成交额参与率上限满额切，与 P4 `impact_rate` 共享参与率口径）；[P6 收尾：OMS 状态机、模拟撮合器与券商适配层](../research/20261217-2145-oms-matching-and-live-adapters.md) 已交付通用订单状态机（`trade.trading_order` 六态 + `trade.order_state_transition` 迁移留痕 + `client_order_id` 幂等）、确定性模拟撮合器（限价穿透/涨跌停/停牌/T+1）与券商适配层（`LiveTradingGate` 门禁 + QMT/PTrade/easytrader 骨架，真实订单默认关闭），`SimulatedOrderRouter` 打通「创建 → 撮合 → 成交/拒绝」参考路径。P6 剩余（TWAP/VWAP 二期、真实券商 SDK 实连与回报对账）另评审。
 
 **聊天数据维护闭环（2026-11-20）**：普通聊天写意图可直接提交可审阅计划并承接补参；新增维护专用开关，研究/组合写门独立保持。同步行情与因子调用既有日级生产链，支持原失败因子恢复及现有情绪/资金流补采，画像重建不替代因子计算。确认后自动跟踪原任务并复查，下一项写入仍需确认；刷新会话只观察、不重放。范围在确认和创建锁内核验，部分失败保留产物、日期和原因。范围、权限及验收边界见[维护决定](20261120-1551-agent-chat-data-maintenance.md)。
