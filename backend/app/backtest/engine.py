@@ -17,6 +17,7 @@ from app.backtest.fees import (
     FeeResult,
     build_fee_model,
 )
+from app.backtest.stock_scenario import StockReplayScenario
 from app.backtest.tradability import AShareTradabilityPolicy
 from app.portfolio import PortfolioAsset, PortfolioBuilder, PortfolioConstraints
 
@@ -235,7 +236,13 @@ class DailyEventBacktestEngine:
         assumed_dividend_tax_rate: Decimal = Decimal(0),
         research_opening_orders: ResearchOpeningOrderPolicy | None = None,
         research_observed_through: date | None = None,
+        stock_scenario: StockReplayScenario | None = None,
     ) -> BacktestResult:
+        if stock_scenario is not None:
+            if research_cash_dividends or research_opening_orders:
+                raise ValueError("stock replay cannot mix settlement or opening scenarios")
+            if any(bar.adjust_type != "none" or bar.security_type != "stock" for bar in bars):
+                raise ValueError("stock replay requires unadjusted stock bars")
         if research_cash_dividends and self.portfolio_constraints is not None:
             raise ValueError("research cash dividends require unconstrained target weights")
         if research_opening_orders and self.portfolio_constraints is not None:
@@ -350,6 +357,12 @@ class DailyEventBacktestEngine:
                     f"{trade_date.isoformat()}: {', '.join(missing_held_bars)}"
                 )
             dividend_ledger.accrue_at_open(trade_date)
+            distribution = Decimal()
+            if stock_scenario is not None:
+                distribution = stock_scenario.apply_at_open(
+                    trade_date, quantities,
+                    {s for s, bar in daily_bars.items() if not bar.is_suspended},
+                )
             if research_opening_orders is None:
                 open_prices = {symbol: bar.open for symbol, bar in daily_bars.items()}
                 opening_equity = cash + dividend_ledger.receivable + sum(
@@ -370,6 +383,9 @@ class DailyEventBacktestEngine:
             if self.portfolio_constraints is not None and executable:
                 executable = self._apply_portfolio_constraints(
                     executable=executable,
+                    industries=(
+                        stock_scenario.industries[trade_date] if stock_scenario else None
+                    ),
                     daily_bars=daily_bars,
                     opening_equity=opening_equity,
                     cash=cash,
@@ -537,7 +553,7 @@ class DailyEventBacktestEngine:
                 frozen_orders.pop(symbol, None)
                 retry_sell_only.discard(symbol)
 
-            cash += dividend_ledger.settle_at_close(trade_date, quantities)
+            cash += distribution + dividend_ledger.settle_at_close(trade_date, quantities)
             for symbol, bar in daily_bars.items():
                 last_close[symbol] = bar.close
             market_value = Decimal()
@@ -814,6 +830,7 @@ class DailyEventBacktestEngine:
         cash: Decimal,
         quantities: dict[str, int],
         last_close: dict[str, Decimal],
+        industries: dict[str, str] | None = None,
     ) -> dict[str, tuple[date, Decimal, date]]:
         """Re-weigh one execution day's targets through PortfolioBuilder.
 
@@ -830,6 +847,8 @@ class DailyEventBacktestEngine:
             if price is None or price <= 0:
                 continue
             security_type, industry = self.security_profiles.get(symbol, ("stock", "unknown"))
+            if industries is not None:
+                security_type, industry = "stock", industries.get(symbol, "unknown")
             requested = (
                 executable[symbol][1] if symbol in executable else Decimal()
             )

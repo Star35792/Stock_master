@@ -1,0 +1,226 @@
+"""Point-in-time counterpart of the warm 16-factor release, in memory only.
+
+Use market facts, never the whole-period exclusion set.  Each valid bar joins
+its security lifetime and the session grid.  Missing prices break trailing
+windows but cannot change earlier ranks.  Corporate actions enter on the first
+observed ex session, without a future normalization date.
+"""
+
+from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
+
+import duckdb
+
+from app.services.training_factor_selector import TrainingSelectionPolicy, _select_from_daily_ics
+from app.strategies import FactorScoreSpec, MultiFactorStrategy, StrategyFactorFrame
+from scripts.factors.backfill_warm_factors import KNOWN_FACTORS, _metrics_sql, factor_expressions
+
+VERSION = "pv16-asof-v1"
+# A trailing drawdown takes 20 minima of 20-price peaks. Volatility_20
+# takes 19 returns, and the 60-return regressions need 61 closes.
+HISTORY = {
+    "ret_1d": 2,
+    "volume_chg_1d": 2,
+    "ma_gap_5": 5,
+    "momentum_5": 6,
+    "reversal_5": 6,
+    "volatility_5": 6,
+    "volatility_20": 20,
+    "downside_volatility_20": 20,
+    "liquidity_20": 20,
+    "volume_stability_20": 20,
+    "momentum_20": 21,
+    "abnormal_volume_pressure": 21,
+    "max_drawdown_20": 39,
+    "momentum_60": 61,
+    "beta_60": 61,
+    "residual_volatility_60": 61,
+}
+
+
+def build_history(con: duckdb.DuckDBPyConnection) -> None:
+    """Inputs are market.daily_bar, security, sessions and actions views."""
+    # An incomplete rights record cannot justify a zero adjustment. Only
+    # break the series on that date, never remove the security's past rows.
+    con.execute("""
+        CREATE TEMP VIEW invalid_rights AS
+        SELECT symbol, ex_date FROM actions WHERE action_type='rights_issue'
+          AND (coalesce(rights_issue_ratio, 0)<=0 OR coalesce(rights_issue_price, 0)<=0)
+    """)
+    con.execute("""
+        CREATE TEMP TABLE observed AS
+        SELECT b.symbol, b.trade_date, b.close, b.volume, b.amount, b.security_type,
+               s.seq - row_number() OVER (
+                   PARTITION BY b.symbol ORDER BY b.trade_date
+               ) AS segment
+        FROM market.daily_bar b JOIN sessions s USING (trade_date)
+        JOIN security u USING (symbol)
+        WHERE b.security_type='stock' AND u.security_type='stock'
+          AND b.trade_date >= u.list_date
+          AND (u.delist_date IS NULL OR b.trade_date < u.delist_date)
+          AND b.adjust_type='none' AND b.quality_status='trusted'
+          AND NOT coalesce(b.is_suspect, false) AND b.is_suspended IS FALSE
+          AND b.close>0 AND b.open>0 AND b.volume>0 AND b.amount>0
+          AND NOT EXISTS (SELECT 1 FROM invalid_rights r
+                          WHERE r.symbol=b.symbol AND r.ex_date=b.trade_date)
+    """)
+    if con.execute("""
+        SELECT 1 FROM observed GROUP BY symbol,trade_date HAVING count(*)>1 LIMIT 1
+    """).fetchone():
+        raise ValueError("ambiguous stock bar or security lifetime")
+    # Decimal multipliers only change on ex dates. A missing session resets
+    # the price series, so no return or lookback bridges an unknown price.
+    events = con.execute("""
+        SELECT a.symbol, a.ex_date, b.close, a.cash_dividend, a.bonus_share_ratio,
+               a.transfer_share_ratio, a.rights_issue_ratio, a.rights_issue_price,
+               a.split_ratio, a.action_type
+        FROM actions a JOIN sessions s ON s.trade_date=a.ex_date
+        JOIN sessions p ON p.seq=s.seq-1
+        JOIN observed b ON b.symbol=a.symbol AND b.trade_date=p.trade_date
+        JOIN observed x ON x.symbol=a.symbol AND x.trade_date=a.ex_date
+        ORDER BY 1,2
+    """).fetchall()
+    con.execute("""
+        CREATE TEMP TABLE adjustments (
+            symbol VARCHAR, effective DATE, multiplier DECIMAL(24,14),
+            PRIMARY KEY (symbol, effective)
+        )
+    """)
+    factors = {}
+    changes = []
+    for symbol, day, prev, cash, bonus, transfer, rights, price, split, kind in events:
+        if (
+            kind not in {"cash_dividend", "bonus_share", "mixed", "rights_issue"}
+            or split
+            or (rights and price is None)
+        ):
+            raise ValueError(f"unsupported adjustment for {symbol} on {day}")
+        denominator = prev - (cash or 0) + (rights or 0) * (price or 0)
+        shares = 1 + (bonus or 0) + (transfer or 0) + (rights or 0)
+        if denominator <= 0 or shares <= 0:
+            raise ValueError(f"invalid adjustment for {symbol} on {day}")
+        factors[symbol] = factors.get(symbol, Decimal(1)) * prev * shares / denominator
+        changes.append((symbol, day, factors[symbol]))
+    if changes:
+        con.executemany("INSERT INTO adjustments VALUES (?, ?, ?)", changes)
+    con.execute("""
+        CREATE TEMP TABLE base AS
+        SELECT b.symbol, b.trade_date, b.security_type, b.volume, b.amount, b.segment,
+               CAST(b.close AS DECIMAL(14,4)) * coalesce(a.multiplier, 1) AS close
+        FROM observed b ASOF LEFT JOIN adjustments a
+          ON b.symbol=a.symbol AND b.trade_date>=a.effective
+    """)
+    con.execute("DROP TABLE observed")
+    con.execute(_metrics_sql(list(KNOWN_FACTORS), continuous=True))
+    con.execute("DROP TABLE base")
+    columns = ", ".join(
+        f"CASE WHEN observations >= {HISTORY[name]} THEN "
+        f"CAST({expr} AS DECIMAL(24,10)) END AS {name}"
+        for name, expr in factor_expressions().items()
+    )
+    con.execute(f"""
+        CREATE TEMP TABLE panel AS
+        SELECT symbol, trade_date, close, seq, {columns}
+        FROM metrics JOIN sessions USING (trade_date)
+    """)
+    con.execute("DROP TABLE metrics")
+
+
+def daily_ics(con: duckdb.DuckDBPyConnection, start: date, end: date):
+    """Compute each calendar pair once. Target prices are never a pool filter."""
+    # DuckDB '/' promotes DECIMAL to DOUBLE. Divide once per pair with
+    # the original selector's Decimal arithmetic to preserve return ties.
+    con.create_function(
+        "training_return",
+        lambda target, base: target / base - 1,
+        return_type=duckdb.decimal_type(38, 30),
+    )
+    try:
+        con.execute(
+            """
+            CREATE OR REPLACE TEMP TABLE pairs AS
+            SELECT p.*, training_return(n.close, p.close) AS forward_return
+            FROM panel p JOIN panel n ON n.symbol=p.symbol AND n.seq=p.seq+1
+            WHERE p.trade_date>=? AND n.trade_date<=?
+        """,
+            [start, end],
+        )
+    finally:
+        con.remove_function("training_return")
+    evidence = {}
+    for name in KNOWN_FACTORS:
+        # Twice the demeaned average rank is integral, including ties.
+        rows = con.execute(f"""
+            WITH ranks AS (
+                SELECT trade_date,
+                    2*rank() OVER (PARTITION BY trade_date ORDER BY {name})
+                    + count(*) OVER (PARTITION BY trade_date,{name}) - 2
+                    - count(*) OVER (PARTITION BY trade_date) AS x,
+                    2*rank() OVER (PARTITION BY trade_date ORDER BY forward_return)
+                    + count(*) OVER (PARTITION BY trade_date,forward_return) - 2
+                    - count(*) OVER (PARTITION BY trade_date) AS y
+                FROM pairs WHERE {name} IS NOT NULL
+            )
+            SELECT trade_date, sum(x*y), sum(x*x), sum(y*y)
+            FROM ranks GROUP BY trade_date ORDER BY trade_date
+        """).fetchall()
+        evidence[name] = {
+            day: Decimal(xy) / Decimal(xx * yy).sqrt() for day, xy, xx, yy in rows if xx and yy
+        }
+    con.execute("DROP TABLE pairs")
+    return evidence
+
+
+def select_window(candidates: list[FactorScoreSpec], evidence: dict, days: list[date]):
+    # The last training close can be a target but never the start of a pair.
+    return _select_from_daily_ics(
+        policy=TrainingSelectionPolicy(),
+        candidates=candidates,
+        ics_by_spec={
+            spec: [
+                evidence[spec.factor_name][d] for d in days[:-1] if d in evidence[spec.factor_name]
+            ]
+            for spec in candidates
+        },
+        training_start_date=days[0],
+        training_end_date=days[-1],
+        training_days=len(days),
+        price_source={"version": VERSION},
+    )
+
+
+def decisions(con, specs: list[FactorScoreSpec], dates: list[date], top_n: int):
+    strategy = MultiFactorStrategy(top_n=top_n, allowed_security_types={"stock"})
+    names = [s.factor_name for s in specs]
+    if not names or not set(names).issubset(KNOWN_FACTORS):
+        raise ValueError("invalid historical factor specification")
+    signals, sizes = [], []
+    previous = set()
+    for day in dates:
+        rows = con.execute(
+            f"SELECT symbol, {', '.join(names)} FROM panel WHERE trade_date=? ORDER BY symbol",
+            [day],
+        ).fetchall()
+        frame = StrategyFactorFrame.from_rows(
+            as_of_date=day,
+            rows_by_factor={
+                spec: [
+                    SimpleNamespace(symbol=r[0], trade_date=day, value=r[i])
+                    for r in rows
+                    if r[i] is not None
+                ]
+                for i, spec in enumerate(specs, 1)
+            },
+        )
+        decision = strategy.decide(
+            frame=frame,
+            security_types={r[0]: "stock" for r in rows},
+            previous_symbols=previous,
+        )
+        if not decision.scored_symbols:
+            raise ValueError(f"empty decision pool on {day}")
+        sizes.append(decision.scored_symbols)
+        signals.extend(decision.signals)
+        previous = {s.symbol for s in decision.signals if s.target_weight > 0}
+    return signals, sizes

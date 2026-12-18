@@ -253,21 +253,11 @@ def select_training_factors(
             returns[symbol] = target / base - Decimal(1)
         forward_returns_by_date[signal_date] = returns
 
-    stats: list[FactorSelectionStats] = []
-    dropped: list[dict[str, str]] = []
+    ics_by_spec: dict[FactorScoreSpec, list[Decimal]] = {}
     evidence_by_identity: dict[tuple[str, str], list[DailyRankICEvidence]] = {}
-    specs_by_identity: dict[tuple[str, str], FactorScoreSpec] = {}
     for spec in candidates:
-        specs_by_identity[(spec.factor_name, spec.factor_version)] = spec
         rows = rows_by_spec.get(spec)
         if not rows:
-            dropped.append(
-                {
-                    "factor_name": spec.factor_name,
-                    "factor_version": spec.factor_version,
-                    "reason": "no_factor_values_in_training_window",
-                }
-            )
             if diagnostics_policy is not None:
                 evidence_by_identity[(spec.factor_name, spec.factor_version)] = [
                     DailyRankICEvidence(
@@ -313,7 +303,54 @@ def select_training_factors(
 
         if diagnostics_policy is not None:
             evidence_by_identity[(spec.factor_name, spec.factor_version)] = daily_evidence
+        ics_by_spec[spec] = daily_ics
 
+    selection = _select_from_daily_ics(
+        policy=policy, candidates=candidates, ics_by_spec=ics_by_spec,
+        training_start_date=training_start_date, training_end_date=training_end_date,
+        training_days=len(training_open_dates), price_source=price_source,
+    )
+    if diagnostics_policy is None:
+        return selection
+    diagnostics = build_training_diagnostics(
+        policy=diagnostics_policy,
+        candidates=candidates,
+        eligible_dates=[day for day in training_open_dates[:-1] if isinstance(day, date)],
+        price_dates=[day for day in training_open_dates if isinstance(day, date)],
+        evidence_by_identity=evidence_by_identity,
+        qfq_closes=qfq_closes,
+        price_source=dict(price_source or {}),
+    )
+    return replace(selection, diagnostics=diagnostics)
+
+
+def _select_from_daily_ics(
+    *,
+    policy: TrainingSelectionPolicy,
+    candidates: list[FactorScoreSpec],
+    ics_by_spec: dict[FactorScoreSpec, list[Decimal]],
+    training_start_date: object,
+    training_end_date: object,
+    training_days: int,
+    price_source: dict[str, str] | None = None,
+) -> TrainingSelectionResult:
+    """Apply the same gates to row-based and columnar training evidence."""
+    stats: list[FactorSelectionStats] = []
+    dropped: list[dict[str, str]] = []
+    specs_by_identity = {(s.factor_name, s.factor_version): s for s in candidates}
+    if len(specs_by_identity) != len(candidates):
+        raise ValueError("training selection requires unique factor name/version candidates")
+    for spec in candidates:
+        if spec not in ics_by_spec:
+            dropped.append(
+                {
+                    "factor_name": spec.factor_name,
+                    "factor_version": spec.factor_version,
+                    "reason": "no_factor_values_in_training_window",
+                }
+            )
+            continue
+        daily_ics = ics_by_spec[spec]
         mean_ic = _quantize(rank_ic.mean(daily_ics))
         ic_ir = _quantize(
             _ratio(
@@ -343,7 +380,7 @@ def select_training_factors(
             positive_rate=positive_rate,
             observations=len(daily_ics),
             direction_higher=direction_higher,
-            training_days=len(training_open_dates),
+            training_days=training_days,
         )
         stats.append(
             FactorSelectionStats(
@@ -393,32 +430,16 @@ def select_training_factors(
                 higher_is_better=bool(stat.direction_higher_is_better),
             )
         )
-    diagnostics = None
-    if diagnostics_policy is not None:
-        eligible_dates = [
-            value for value in training_open_dates[:-1] if isinstance(value, date)
-        ]
-        price_dates = [value for value in training_open_dates if isinstance(value, date)]
-        diagnostics = build_training_diagnostics(
-            policy=diagnostics_policy,
-            candidates=candidates,
-            eligible_dates=eligible_dates,
-            price_dates=price_dates,
-            evidence_by_identity=evidence_by_identity,
-            qfq_closes=qfq_closes,
-            price_source=dict(price_source or {}),
-        )
     return TrainingSelectionResult(
         policy=policy,
         config_hash=policy.config_hash(candidates),
         training_start_date=training_start_date,
         training_end_date=training_end_date,
-        training_open_dates=len(training_open_dates),
+        training_open_dates=training_days,
         selected_specs=selected_specs,
         stats=stats,
         dropped_candidates=dropped,
         price_source=dict(price_source or {}),
-        diagnostics=diagnostics,
     )
 
 

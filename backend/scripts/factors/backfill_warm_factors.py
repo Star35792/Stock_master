@@ -229,9 +229,13 @@ _MARKET_RETURN_TYPES = "('stock', 'etf')"
 _BETA_WINDOW = 60
 
 
-def _metrics_sql(factors: list[str]) -> str:
+def _metrics_sql(factors: list[str], *, continuous: bool = False) -> str:
     """Build the wide per-symbol metric table for the requested factors."""
     wanted = set(factors)
+    # Only the historical replay supplies contiguous calendar segments.
+    windows = _WINDOW_CLAUSE
+    if continuous:
+        windows = windows.replace("PARTITION BY symbol ", "PARTITION BY symbol, segment ")
 
     def pick(name: str, sql: str, alias: str) -> str:
         return sql if name in wanted else f"{_NULL_DOUBLE} AS {alias}"
@@ -324,7 +328,7 @@ def _metrics_sql(factors: list[str]) -> str:
                 SELECT *,
                 {beta_sums}
                 FROM {source_table}
-                {_WINDOW_CLAUSE}
+                {windows}
             )
             , scored AS (
                 SELECT *, {beta_expr} AS beta_60 FROM sums
@@ -351,6 +355,7 @@ def _metrics_sql(factors: list[str]) -> str:
         WITH lags AS (
             SELECT
                 symbol,
+                {"segment," if continuous else ""}
                 security_type,
                 trade_date,
                 close,
@@ -363,7 +368,7 @@ def _metrics_sql(factors: list[str]) -> str:
                 {volume_prev},
                 MAX(close) OVER trailing_20 AS peak_20
             FROM base
-            {_WINDOW_CLAUSE}
+            {windows}
         ),
         numbered AS (
             SELECT *, close / NULLIF(close_prev, 0) - 1 AS ret
@@ -373,6 +378,7 @@ def _metrics_sql(factors: list[str]) -> str:
         SELECT
             symbol,
             trade_date,
+            {"row_number() OVER symbol_days AS observations," if continuous else ""}
             close,
             volume,
             close_20,
@@ -391,13 +397,13 @@ def _metrics_sql(factors: list[str]) -> str:
             {"beta_60" if "beta_60" in wanted else _NULL_DOUBLE + " AS beta_60"},
             {residual_expr} AS residual_volatility_60
         FROM {"scored" if needs_market else "numbered"}
-        {_WINDOW_CLAUSE}
+        {windows}
     """
 
 
-def _unpivot_sql(factors: list[str]) -> str:
-    """Turn the wide metric table into long ``(symbol, trade_date, name, value)``."""
-    expressions = {
+def factor_expressions() -> dict[str, str]:
+    """Expressions shared by release generation and point-in-time research."""
+    return {
         "momentum_20": "close / NULLIF(close_20, 0) - 1",
         "momentum_60": "close / NULLIF(close_60, 0) - 1",
         "volatility_20": "volatility_20",
@@ -415,6 +421,11 @@ def _unpivot_sql(factors: list[str]) -> str:
         "beta_60": "beta_60",
         "residual_volatility_60": "residual_volatility_60",
     }
+
+
+def _unpivot_sql(factors: list[str]) -> str:
+    """Turn the wide metric table into long ``(symbol, trade_date, name, value)``."""
+    expressions = factor_expressions()
     selects = "\nUNION ALL\n".join(
         f"SELECT symbol, trade_date, '{name}' AS factor_name, "
         f"CAST({expressions[name]} AS DECIMAL(24,10)) AS value FROM metrics"
