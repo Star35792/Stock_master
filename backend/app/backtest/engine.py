@@ -19,7 +19,7 @@ from app.backtest.fees import (
 )
 from app.backtest.stock_scenario import StockReplayScenario
 from app.backtest.tradability import AShareTradabilityPolicy
-from app.portfolio import PortfolioAsset, PortfolioBuilder, PortfolioConstraints
+from app.portfolio import PortfolioAsset, PortfolioBuilder, PortfolioConstraints, PortfolioTarget
 
 ENGINE_VERSION = "daily_event_v4"
 
@@ -238,7 +238,10 @@ class DailyEventBacktestEngine:
         research_observed_through: date | None = None,
         stock_scenario: StockReplayScenario | None = None,
     ) -> BacktestResult:
+        use_plan_quantities = stock_scenario is not None and stock_scenario.use_plan_quantities
         if stock_scenario is not None:
+            if use_plan_quantities and self.portfolio_constraints is None:
+                raise ValueError("plan quantities require portfolio constraints")
             if research_cash_dividends or research_opening_orders:
                 raise ValueError("stock replay cannot mix settlement or opening scenarios")
             if any(bar.adjust_type != "none" or bar.security_type != "stock" for bar in bars):
@@ -380,8 +383,10 @@ class DailyEventBacktestEngine:
                     "missing trusted execution bar on scheduled trade date "
                     f"{trade_date.isoformat()}: {', '.join(missing_execution_bars)}"
                 )
+            plan_targets: dict[str, PortfolioTarget] = {}
             if self.portfolio_constraints is not None and executable:
-                executable = self._apply_portfolio_constraints(
+                requested_symbols = executable.keys()
+                executable, plan_targets = self._apply_portfolio_constraints(
                     executable=executable,
                     industries=(
                         stock_scenario.industries[trade_date] if stock_scenario else None
@@ -392,13 +397,20 @@ class DailyEventBacktestEngine:
                     quantities=quantities,
                     last_close=last_close,
                 )
+                if use_plan_quantities and (missing := requested_symbols - plan_targets.keys()):
+                    raise ValueError(f"missing portfolio targets: {sorted(missing)}")
             orders = []
             for symbol, (signal_date, target_weight, _) in executable.items():
                 reference_price = daily_bars[symbol].open
                 if research_opening_orders is None:
-                    target_quantity = self._round_lot(
-                        opening_equity * target_weight / reference_price
-                    )
+                    if use_plan_quantities:
+                        # The plan already rounded to lots. Inverting its weight
+                        # via a different NAV precision can lose a whole lot.
+                        target_quantity = plan_targets[symbol].target_quantity
+                    else:
+                        target_quantity = self._round_lot(
+                            opening_equity * target_weight / reference_price
+                        )
                     quantity_delta = target_quantity - quantities[symbol]
                 else:
                     quantity_delta = frozen_orders[symbol].quantity_delta
@@ -831,7 +843,7 @@ class DailyEventBacktestEngine:
         quantities: dict[str, int],
         last_close: dict[str, Decimal],
         industries: dict[str, str] | None = None,
-    ) -> dict[str, tuple[date, Decimal, date]]:
+    ) -> tuple[dict[str, tuple[date, Decimal, date]], dict[str, PortfolioTarget]]:
         """Re-weigh one execution day's targets through PortfolioBuilder.
 
         Held symbols not in the day's targets are passed with a zero
@@ -865,28 +877,26 @@ class DailyEventBacktestEngine:
             )
             covered.add(symbol)
         if not assets:
-            return executable
+            return executable, {}
         assert self.portfolio_builder is not None
         plan = self.portfolio_builder.build(
             assets=assets,
             cash=cash,
             constraints=self.portfolio_constraints,
         )
-        final_weights = {target.symbol: target.final_weight for target in plan.targets}
+        targets = {target.symbol: target for target in plan.targets}
         constrained: dict[str, tuple[date, Decimal, date]] = {}
         for symbol, target in executable.items():
-            if symbol not in covered or symbol not in final_weights:
+            if symbol not in covered or symbol not in targets:
                 continue
             signal_date, _, scheduled = target
-            # final_weight is derived from builder quantities; convert back to
-            # a weight against the engine's opening equity so downstream lot
-            # sizing and affordability stay on the engine's own accounting.
+            # Keep the legacy weight for historical sizing and execution events.
             constrained[symbol] = (
                 signal_date,
-                final_weights[symbol] if opening_equity > 0 else Decimal(),
+                targets[symbol].final_weight if opening_equity > 0 else Decimal(),
                 scheduled,
             )
-        return constrained
+        return constrained, targets
 
     def _affordable_quantity(
         self,

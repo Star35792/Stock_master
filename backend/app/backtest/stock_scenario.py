@@ -23,6 +23,7 @@ class StockReplayScenario:
     events: dict[date, dict[str, ExDateEvent]]
     industries: dict[date, dict[str, str]]
     tax_rate: Decimal = Decimal(0)
+    use_plan_quantities: bool = False
 
     def __post_init__(self) -> None:
         if not self.tax_rate.is_finite() or not 0 <= self.tax_rate <= 1:

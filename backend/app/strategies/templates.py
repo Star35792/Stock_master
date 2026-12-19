@@ -294,12 +294,8 @@ class CrossSectionSelectionStrategy:
                 below_minimum_score_count=below_minimum_score_count,
             )
 
-        selected_symbols = [
-            symbol
-            for symbol, _ in sorted(
-                covered.items(), key=lambda item: (-item[1], item[0])
-            )[: self.top_n]
-        ]
+        ranked = sorted(covered, key=lambda symbol: (-covered[symbol], symbol))
+        selected_symbols = self._select_ranked(ranked, prior_selection)
 
         weights = self._target_weights(covered, selected_symbols)
         selected_set = set(selected_symbols)
@@ -325,6 +321,10 @@ class CrossSectionSelectionStrategy:
             minimum_score_policy=self.minimum_score_policy,
             below_minimum_score_count=below_minimum_score_count,
         )
+
+    def _select_ranked(self, ranked: list[str], prior_selection: set[str]) -> list[str]:
+        """Choose among eligible names, before sizing and explicit exit generation."""
+        return ranked[: self.top_n]
 
     def _target_weights(
         self, scores: dict[str, Decimal], selected: list[str]

@@ -190,13 +190,32 @@ def select_window(candidates: list[FactorScoreSpec], evidence: dict, days: list[
     )
 
 
-def decisions(con, specs: list[FactorScoreSpec], dates: list[date], top_n: int):
-    strategy = MultiFactorStrategy(top_n=top_n, allowed_security_types={"stock"})
+class _RankBufferStrategy(MultiFactorStrategy):
+    """Research only. Retain prior targets still in the top 2N, then fill by rank."""
+
+    def _select_ranked(self, ranked: list[str], prior_selection: set[str]) -> list[str]:
+        band = ranked[: 2 * self.top_n]
+        retained = [s for s in band if s in prior_selection]
+        entrants = [s for s in band if s not in prior_selection]
+        return (retained + entrants)[: self.top_n]
+
+
+def decisions(
+    con,
+    specs: list[FactorScoreSpec],
+    dates: list[date],
+    top_n: int,
+    *,
+    previous_symbols: set[str] | None = None,
+    rank_buffer: bool = False,
+):
+    strategy_type = _RankBufferStrategy if rank_buffer else MultiFactorStrategy
+    strategy = strategy_type(top_n=top_n, allowed_security_types={"stock"})
     names = [s.factor_name for s in specs]
     if not names or not set(names).issubset(KNOWN_FACTORS):
         raise ValueError("invalid historical factor specification")
     signals, sizes = [], []
-    previous = set()
+    previous = set(previous_symbols or ())
     for day in dates:
         rows = con.execute(
             f"SELECT symbol, {', '.join(names)} FROM panel WHERE trade_date=? ORDER BY symbol",
