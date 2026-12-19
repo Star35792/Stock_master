@@ -1619,6 +1619,33 @@ test('backtest filters apply before paging and compare only matching windows', a
   } finally { globalThis.fetch = oldFetch; }
 });
 
+test('page switcher searches labels and groups, wraps arrows and ignores IME Enter', () => {
+  const pushes = [];
+  const page = setup('components/operations/PageSwitcher.vue', {
+    useRoute: () => ({ name: 'backtest-run', query: { runs: '7,8' } }),
+    useRouter: () => ({ push: to => pushes.push(to) }),
+  }, { groups: [
+    { label: '研究主线', items: [{ id: 'research', label: '研究首页' }, { id: 'backtests', label: '回测' }] },
+    { label: '运维与监控', items: [{ id: 'overview', label: '总览' }] },
+  ] });
+  const key = (key, extra) => page.navigate({ key, preventDefault() {}, ...extra });
+  page.keyword.value = '研究主线';
+  assert.equal(page.results.value.length, 2);
+  key('ArrowUp');
+  assert.equal(page.active.value, 1);
+  key('Enter', { isComposing: true });
+  key('Enter', { keyCode: 229 });
+  assert.equal(pushes.length, 0);
+  key('Enter');
+  assert.deepEqual(pushes, [{ name: 'backtests', query: { runs: '7,8' } }]);
+  page.keyword.value = ' OVERVIEW ';
+  assert.equal(page.active.value, 0);
+  assert.equal(page.results.value[0].label, '总览');
+  page.keyword.value = '无匹配';
+  key('Enter');
+  assert.equal(pushes.length, 1);
+});
+
 test('backtest comparison changes the baseline and explains gated deltas', () => {
   const page = setup('components/operations/RunTablesSection.vue', {}, {});
   const first = { id: 1, name: 'first', status: 'success' };
