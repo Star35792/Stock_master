@@ -5,6 +5,7 @@ import test from 'node:test';
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc';
 import ts from 'typescript';
 import * as vue from 'vue';
+import * as backtestRunList from '../src/composables/backtestRunList.ts';
 
 import { fetchPortfolioPlanDrift, PortfolioDriftApiError } from '../src/api.ts';
 import { curvePolyline, normalizeEquity, sameEquityDates } from '../src/components/operations/comparisonCurve.ts';
@@ -27,10 +28,12 @@ function setup(relativePath, api = {}, props = {}) {
   const resolve = (name) => {
     if (name === 'vue') return { ...vue, onMounted() {}, onUnmounted() {}, onBeforeUnmount() {} };
     if (name === 'vue-router') return {
+      onBeforeRouteLeave: api.onBeforeRouteLeave ?? (() => {}),
       useRoute: api.useRoute ?? (() => ({ name: 'overview', query: {} })),
       useRouter: api.useRouter ?? (() => ({ replace: async () => {} })),
     };
     if (name.endsWith('/comparisonCurve')) return { curvePolyline, normalizeEquity, sameEquityDates };
+    if (name.endsWith('/backtestRunList')) return backtestRunList;
     if (name.endsWith('/operationsDiagnostics')) return { operationDiagnostics };
     if (name.endsWith('/api')) return dependencies;
     if (name.startsWith('.') || name === '@lucide/vue') return dependencies;
@@ -1356,6 +1359,7 @@ test('bad or stale backtest links keep their error and cannot overwrite a newer 
     assert.match(page.comparisonError.value, /重复/);
     assert.equal(page.selectedRuns.value.length, 0);
     page.clearSelection();
+    assert.equal(page.linkedDetailQuery().runs, undefined);
     await Promise.resolve();
     assert.equal(route.query.runs, undefined);
 
@@ -1363,10 +1367,12 @@ test('bad or stale backtest links keep their error and cannot overwrite a newer 
     await page.restoreSelectionFromRoute();
     assert.match(page.comparisonError.value, /不可用于比较/);
     assert.equal(route.query.runs, '12');
+    assert.equal(page.linkedDetailQuery().runs, '12');
     assert.equal(page.selectedRuns.value.length, 0);
 
     route.query = { runs: '10,13' };
     const stale = page.restoreSelectionFromRoute();
+    assert.equal(page.linkedDetailQuery().runs, '10,13');
     page.toggleSelection({ id: 99, name: 'new choice', status: 'success' });
     resolvePreview({ ok: true, json: async () => [
       { run_id: 10, name: 'old-10' }, { run_id: 13, name: 'old-13' },
@@ -1438,6 +1444,39 @@ test('backtest comparison follows same-page link changes and ignores older resto
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(page.selectedRuns.value, []);
     assert.equal(page.comparison.value.length, 0);
+  } finally { globalThis.fetch = oldFetch; }
+});
+
+test('refresh retries a failed comparison link alongside the list without overwriting local choices', async () => {
+  const oldFetch = globalThis.fetch;
+  const route = vue.reactive({ query: { runs: '69,65' } });
+  let offline = true;
+  let previews = 0;
+  globalThis.fetch = async path => {
+    if (String(path).includes('compare-preview')) {
+      previews++;
+      if (offline) return { ok: false, status: 502, json: async () => null };
+      return { ok: true, json: async () => [69, 65].map(run_id => ({ run_id, name: String(run_id) })) };
+    }
+    return { ok: true, json: async () => ({ items: [], total: 0 }) };
+  };
+  try {
+    const page = setup('components/operations/RunTablesSection.vue', {
+      useRoute: () => route,
+      useRouter: () => ({ replace: async ({ query }) => { route.query = query; } }),
+    }, {});
+    await page.restoreSelectionFromRoute();
+    assert.equal(page.restoreFailed.value, true);
+    assert.equal(page.linkedDetailQuery().runs, '69,65');
+    offline = false;
+    await page.refreshRuns();
+    assert.equal(page.restoreFailed.value, false);
+    assert.deepEqual(page.selectedIds(), [69, 65]);
+    assert.equal(page.loaded.value, true);
+    page.setBaseline(65);
+    await page.refreshRuns();
+    assert.equal(previews, 2);
+    assert.deepEqual(page.selectedIds(), [65, 69]);
   } finally { globalThis.fetch = oldFetch; }
 });
 
@@ -1591,7 +1630,7 @@ test('backtest filters apply before paging and compare only matching windows', a
   const requests = [];
   globalThis.fetch = async path => {
     requests.push(String(path));
-    return { ok: true, json: async () => ({ items: [], total: 0 }) };
+    return { ok: true, json: async () => ({ items: [{ id: 1 }], total: 41 }) };
   };
   try {
     const page = setup('components/operations/RunTablesSection.vue', {}, {});
@@ -1616,6 +1655,74 @@ test('backtest filters apply before paging and compare only matching windows', a
     assert.equal(requests.length, count);
     assert.match(page.filterError.value, /起始日不能晚于结束日/);
     assert.equal(page.validationModeLabel('none'), '探索性（未验证）');
+  } finally { globalThis.fetch = oldFetch; }
+});
+
+test('failed filters retain the last successful page and retry the submitted draft only', async () => {
+  const oldFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async path => {
+    requests.push(String(path));
+    if (requests.length === 2) return { ok: false, status: 503 };
+    return { ok: true, json: async () => ({ items: [{ id: requests.length }], total: 41 }) };
+  };
+  try {
+    const page = backtestRunList.createBacktestRunList();
+    await page.loadRuns(20);
+    page.draftFilters.value.status = 'failed';
+    await page.applyFilters();
+    assert.match(page.runError.value, /503.*上次成功/);
+    assert.equal(page.activeFilters.value.status, '');
+    assert.equal(page.runPage.value[0].id, 1);
+    assert.equal(page.runOffset.value, 20);
+    page.draftFilters.value.status = 'running';
+    await page.retryRuns();
+    assert.equal(requests[2], requests[1]);
+    assert.equal(page.runOffset.value, 0);
+    assert.equal(page.activeFilters.value.status, 'failed');
+    assert.equal(page.draftFilters.value.status, 'running');
+    assert.equal(page.filtersChanged.value, true);
+    assert.equal(page.runError.value, '');
+    assert.equal(page.runPage.value[0].id, 3);
+  } finally { globalThis.fetch = oldFetch; }
+});
+
+test('backtest detail round trip restores only applied filters and reloads a vanished last page', async () => {
+  const oldFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async path => {
+    requests.push(String(path));
+    const gone = requests.length === 3;
+    return { ok: true, json: async () => ({
+      items: gone ? [] : [{ id: 45 }], total: requests.length <= 2 ? 42 : 40,
+    }) };
+  };
+  try {
+    let leave;
+    const page = setup('components/operations/RunTablesSection.vue', {
+      onBeforeRouteLeave: callback => { leave = callback; },
+      useRoute: () => ({ path: '/backtests', query: { runs: '45' } }),
+    });
+    page.draftFilters.value.data_version = ' warm-b ';
+    await page.applyFilters();
+    await page.loadRuns(40);
+    page.draftFilters.value.status = 'failed';
+    const detail = { name: 'backtest-run', params: { runId: '45' }, meta: {} };
+    leave(detail);
+    assert.equal(detail.meta.runList.runId, 45);
+    assert.equal(detail.meta.runList.offset, 40);
+    assert.equal(detail.meta.runList.filters.status, '');
+    assert.equal(detail.meta.runList.filters.data_version, 'warm-b');
+    assert.deepEqual(Object.keys(page.linkedDetailQuery()), ['runs']);
+    const restored = backtestRunList.createBacktestRunList(detail.meta.runList);
+    await restored.restoreList();
+    assert.equal(requests[2], requests[1]);
+    assert.match(requests[3], /offset=20&data_version=warm-b/);
+    assert.equal(restored.runOffset.value, 20);
+    assert.equal(restored.filtersChanged.value, false);
+    const next = { name: 'overview', meta: {} };
+    leave(next);
+    assert.deepEqual(next.meta, {});
   } finally { globalThis.fetch = oldFetch; }
 });
 

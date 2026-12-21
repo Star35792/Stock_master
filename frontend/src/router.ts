@@ -23,5 +23,17 @@ const routes: RouteRecordRaw[] = [
 export const router = createRouter({
   history: createWebHistory("/"),
   routes,
-  scrollBehavior: () => ({ top: 0 }),
+  scrollBehavior(to, from, saved) {
+    // Selecting runs only updates the shareable query. Keep the current row in view.
+    if (to.path === from.path && to.name === "backtests") return false;
+    return saved ?? { top: 0 };
+  },
+});
+
+router.beforeEach((to, from) => {
+  // Route metadata lives for this round trip only. Shared URLs still contain IDs only.
+  if (from.name === "backtest-run" && to.name === "backtests"
+    && from.query.runs === to.query.runs && from.meta.runList) {
+    to.meta.runList = from.meta.runList;
+  }
 });

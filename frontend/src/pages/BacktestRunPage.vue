@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import { statusLabel, strategyLabel } from "../components/operations/formatters";
 import { fetchBacktestFinalHoldingsTyped, stockBoardScopeText } from "../factorSelectionApi";
 import EquityChart from "./components/EquityChart.vue";
 import SignalAuditPanel from "./components/SignalAuditPanel.vue";
@@ -176,7 +177,32 @@ watch(runId, load);
     <p v-if="loading" role="status">正在读取回测…</p>
     <p v-if="error" class="warning" role="alert">{{ error }}</p>
     <template v-if="run">
-      <header class="card"><h2>{{ run.name }} · #{{ run.id }}</h2><p>{{ run.strategy_name }} · {{ run.start_date }} 至 {{ run.end_date }} · {{ run.status }}</p><p v-if="run.status === 'failed'" class="warning">失败原因：{{ run.error_message || '未记录' }}</p></header>
+      <header class="card">
+        <h2>#{{ run.id }} {{ run.name }}</h2>
+        <p>{{ strategyLabel(run.strategy_name) }} · {{ run.start_date }} 至 {{ run.end_date }} · {{ statusLabel(run.status) }}</p>
+        <p v-if="run.status === 'failed'" class="warning">失败原因：{{ run.error_message || '未记录' }}</p>
+        <p class="caveat">单次探索性回测不构成样本外收益认证。历史 ST、行业、退市与公司行为等证据资格以实际研究合同和上游数据为准；缺涨跌停依据时可交易性判断可能放行。</p>
+      </header>
+      <section v-if="run.status === 'success'" class="card performance">
+        <h2>收益与回撤</h2>
+        <div class="grid">
+          <div>期末权益<strong>{{ numberText(run.final_equity) }}</strong></div>
+          <div>全期收益<strong>{{ percent(run.total_return) }}</strong></div>
+          <div>最大回撤<strong>{{ performance ? percent(performance.maximum_drawdown) : loading ? '读取中…' : performanceMissing ? '未保存' : '暂无' }}</strong></div>
+          <div>年化夏普<strong>{{ sharpeDisplay }}</strong></div>
+        </div>
+        <p class="caveat">夏普按日净值收益、252 个交易日年化，无风险利率取 0。波动为零时不可计算。不同回测区间和研究合同不宜直接比较。</p>
+        <p v-if="performance" class="caveat">已保存绩效 · 计算版本 {{ performance.code_version }}</p>
+        <p v-else-if="run.performance_status === 'derived'" class="caveat">净值只读推导 · 计算版本 {{ run.performance_code_version }}。完整绩效尚未保存。</p>
+        <button v-if="performanceMissing && run.performance_status === 'derived'" type="button" :disabled="calculatingPerformance" @click="calculatePerformance">
+          {{ calculatingPerformance ? '正在计算绩效…' : '计算完整绩效' }}
+        </button>
+        <p v-if="calculationError" class="warning" role="alert">{{ calculationError }}</p>
+        <p v-if="equityNote" class="warning">{{ equityNote }}</p>
+        <EquityChart v-else-if="equities.length" :points="equityPoints" :initial-cash="initialCash" :loading="loading" />
+        <p v-else-if="!loading">暂无净值记录。</p>
+        <p v-if="performanceNote" class="warning" role="alert">{{ performanceNote }}</p>
+      </section>
       <section class="card">
         <h2>回测设置</h2>
         <dl class="grid">
@@ -189,15 +215,17 @@ watch(runId, load);
           </div>
         </dl>
       </section>
-      <section class="card"><h2>研究合同与资格</h2><dl class="grid"><div><dt>代码版本</dt><dd>{{ run.code_version }}</dd></div><div><dt>数据版本</dt><dd>{{ run.data_version }}</dd></div><div><dt>因子</dt><dd>{{ contractText(run.parameters.factor_specs) }}</dd></div><div><dt>费用模型</dt><dd>{{ contractText(run.parameters.fee_model_version) }}</dd></div><div><dt>费用参数</dt><dd>佣金率 {{ contractText(run.parameters.commission_rate) }} · 最低佣金 {{ contractText(run.parameters.min_commission) }} · 卖出印花税 {{ contractText(run.parameters.sell_stamp_duty_rate) }} · 过户费 {{ contractText(run.parameters.transfer_fee_rate) }} · 规费 {{ contractText(run.parameters.exchange_fee_rate) }} · 滑点 {{ contractText(run.parameters.slippage_bps) }} bps</dd></div><div><dt>复权与成交</dt><dd>{{ contractText(run.parameters.adjust_type) }} / 未复权执行价</dd></div><div><dt>验证模式</dt><dd>{{ contractText(run.parameters.validation_mode) }}</dd></div><div><dt>数据快照</dt><dd>{{ contractText(run.parameters.data_snapshot) }}</dd></div></dl><p class="caveat">单次探索性回测不构成样本外收益认证。历史 ST、行业、退市与公司行为等证据资格以实际研究合同和上游数据为准；缺涨跌停依据时可交易性判断可能放行。</p></section>
+      <details class="card contract">
+        <summary>研究合同与资格</summary>
+        <dl class="grid"><div><dt>代码版本</dt><dd>{{ run.code_version }}</dd></div><div><dt>数据版本</dt><dd>{{ run.data_version }}</dd></div><div><dt>因子</dt><dd>{{ contractText(run.parameters.factor_specs) }}</dd></div><div><dt>费用模型</dt><dd>{{ contractText(run.parameters.fee_model_version) }}</dd></div><div><dt>费用参数</dt><dd>佣金率 {{ contractText(run.parameters.commission_rate) }} · 最低佣金 {{ contractText(run.parameters.min_commission) }} · 卖出印花税 {{ contractText(run.parameters.sell_stamp_duty_rate) }} · 过户费 {{ contractText(run.parameters.transfer_fee_rate) }} · 规费 {{ contractText(run.parameters.exchange_fee_rate) }} · 滑点 {{ contractText(run.parameters.slippage_bps) }} bps</dd></div><div><dt>复权与成交</dt><dd>{{ contractText(run.parameters.adjust_type) }} / 未复权执行价</dd></div><div><dt>验证模式</dt><dd>{{ contractText(run.parameters.validation_mode) }}</dd></div><div><dt>数据快照</dt><dd>{{ contractText(run.parameters.data_snapshot) }}</dd></div></dl>
+      </details>
       <p v-if="run.parameters.stock_stamp_duty_rule === 'legal_20230828_v1'" class="caveat">股票卖出印花税按成交日期分段；上方 0.0005 是 2023-08-28 起适用的费率。ETF 不收取股票印花税。</p>
       <template v-if="run.status === 'success'">
         <SignalAuditPanel :key="run.id" :run-id="run.id" />
         <TrainingDiagnosticsPanel :key="`training-${run.id}`" :run-id="run.id" />
-        <section class="card"><h2>收益与回撤</h2><div class="grid"><div>期末权益<strong>{{ numberText(run.final_equity) }}</strong></div><div>全期收益<strong>{{ percent(run.total_return) }}</strong></div><div>最大回撤<strong>{{ performance ? percent(performance.maximum_drawdown) : '暂无' }}</strong></div><div>年化夏普<strong>{{ sharpeDisplay }}</strong></div></div><p class="caveat">夏普按日净值收益、252 个交易日年化，无风险利率取 0；波动为零时不可计算。不同回测区间和研究合同不宜直接比较。</p><p v-if="performance" class="caveat">已保存绩效 · 计算版本：{{ performance.code_version }}</p><p v-else-if="run.performance_status === 'derived'" class="caveat">净值只读推导 · 计算版本：{{ run.performance_code_version }}。完整绩效尚未保存。</p><button v-if="performanceMissing && run.performance_status === 'derived'" type="button" :disabled="calculatingPerformance" @click="calculatePerformance">{{ calculatingPerformance ? '正在计算绩效…' : '计算完整绩效' }}</button><p v-if="calculationError" class="warning" role="alert">{{ calculationError }}</p><p v-if="equityNote" class="warning">{{ equityNote }}</p><EquityChart v-if="equities.length && !equityNote" :points="equityPoints" :initial-cash="initialCash" :loading="loading" /><p v-if="!equities.length && !equityNote">暂无净值记录。</p><p v-if="performanceNote" class="warning" role="alert">{{ performanceNote }}</p></section>
         <section class="card"><h2>基准比较</h2><p v-if="benchmark">{{ benchmark.benchmark }} · {{ benchmark.start_date }} 至 {{ benchmark.end_date }}：策略 {{ percent(benchmark.strategy_total_return) }}，基准 {{ percent(benchmark.benchmark_total_return) }}，超额 {{ percent(benchmark.excess_return) }}。{{ benchmark.input_source === 'run_snapshot' ? '使用运行时固定基准快照。' : '旧运行按当前可信行情重算，结果可能随行情修订变化。' }}</p><p v-else class="warning">{{ benchmarkNote || '基准不可比较。' }}</p></section>
         <section class="card"><h2>最终持仓</h2><p v-if="holdingsNote" class="warning">{{ holdingsNote }}</p><p v-else-if="holdings && !holdings.holdings.length">末日无持仓。</p><div v-if="holdings?.holdings.length" class="scroll"><table><thead><tr><th>证券</th><th>名称</th><th>数量</th><th>市值</th><th>权重</th></tr></thead><tbody><tr v-for="item in holdings.holdings" :key="item.symbol"><td>{{ item.symbol }}</td><td>{{ item.name || '—' }}</td><td>{{ item.quantity }}</td><td>{{ numberText(item.market_value) }}</td><td>{{ percent(item.weight) }}</td></tr></tbody></table></div></section>
-        <section class="card"><h2>成交记录</h2><p v-if="tradeError" class="warning" role="alert">{{ tradeError }}</p><p v-else-if="tradeTotal === 0 && !tradeLoading">本次回测无成交；请核对信号和可交易性限制。</p><div class="scroll" v-if="trades.length"><table><thead><tr><th>成交日</th><th>证券</th><th>方向</th><th>数量</th><th>参考价</th><th>成交价</th><th>费用合计</th></tr></thead><tbody><tr v-for="trade in trades" :key="trade.id"><td>{{ trade.trade_date }}</td><td>{{ trade.symbol }}</td><td>{{ trade.side === 'buy' ? '买入' : '卖出' }}</td><td>{{ trade.quantity }}</td><td>{{ numberText(trade.reference_price) }}</td><td>{{ numberText(trade.fill_price) }}</td><td>{{ numberText(trade.commission) }}</td></tr></tbody></table></div><p v-if="tradeTotal">第 {{ tradeOffset + 1 }}–{{ Math.min(tradeOffset + 100, tradeTotal) }} / {{ tradeTotal }} 笔 <button :disabled="tradeOffset === 0 || tradeLoading" @click="changeTradePage(tradeOffset - 100)">上一页</button> <button :disabled="tradeOffset + 100 >= tradeTotal || tradeLoading" @click="changeTradePage(tradeOffset + 100)">下一页</button></p><p class="caveat">费用合计包含显式交易费用；滑点已体现在成交价，不重复计入费用。</p></section>
+        <section class="card"><h2>成交记录</h2><p v-if="tradeError" class="warning" role="alert">{{ tradeError }}</p><p v-else-if="tradeTotal === 0 && !tradeLoading && !loading">本次回测无成交；请核对信号和可交易性限制。</p><div class="scroll" v-if="trades.length"><table><thead><tr><th>成交日</th><th>证券</th><th>方向</th><th>数量</th><th>参考价</th><th>成交价</th><th>费用合计</th></tr></thead><tbody><tr v-for="trade in trades" :key="trade.id"><td>{{ trade.trade_date }}</td><td>{{ trade.symbol }}</td><td>{{ trade.side === 'buy' ? '买入' : '卖出' }}</td><td>{{ trade.quantity }}</td><td>{{ numberText(trade.reference_price) }}</td><td>{{ numberText(trade.fill_price) }}</td><td>{{ numberText(trade.commission) }}</td></tr></tbody></table></div><p v-if="tradeTotal">第 {{ tradeOffset + 1 }}–{{ Math.min(tradeOffset + 100, tradeTotal) }} / {{ tradeTotal }} 笔 <button :disabled="tradeOffset === 0 || tradeLoading" @click="changeTradePage(tradeOffset - 100)">上一页</button> <button :disabled="tradeOffset + 100 >= tradeTotal || tradeLoading" @click="changeTradePage(tradeOffset + 100)">下一页</button></p><p class="caveat">费用合计包含显式交易费用；滑点已体现在成交价，不重复计入费用。</p></section>
         <section v-if="executionEventSummary" class="card">
           <h2>未成交与重试</h2>
           <p>共 {{ executionEventSummary.total }} 条执行事件。<span v-if="executionEventSummary.truncated">仅展示前 100 条。</span></p>
@@ -209,5 +237,32 @@ watch(runId, load);
 </template>
 
 <style scoped>
-.run-page{max-width:1160px;margin:auto;padding:28px 20px 70px;color:#182230}.card{background:white;border:1px solid #dce3ed;border-radius:10px;padding:20px;margin:18px 0}.card h2{margin:0 0 14px;font-size:20px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:15px}.grid>div{overflow-wrap:anywhere}.grid strong{display:block;font-size:22px}.grid dt{font-weight:700;color:#667085}.grid dd{margin:4px 0}.warning{color:#a34700}.caveat{color:#667085;font-size:13px}.scroll{overflow:auto}table{border-collapse:collapse;min-width:750px;width:100%}td,th{padding:9px;text-align:left;border-bottom:1px solid #e5e7eb}svg{height:250px;width:100%;background:#f8fafc;border:1px solid #e5e7eb;margin-top:16px}button{padding:6px 12px;border:1px solid #cbd5e1;border-radius:5px;background:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+.run-page { max-width: 1160px; margin: auto; padding: 0 0 48px; overflow-wrap: anywhere; color: #182230; }
+.card{background:white;border:1px solid #dce3ed;border-radius:10px;padding:20px;margin:18px 0}
+.card h2{margin:0 0 14px;font-size:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:15px}
+.grid>div{overflow-wrap:anywhere}
+.grid strong{display:block;font-size:22px}
+.grid dt{font-weight:700;color:#667085}
+.grid dd{margin:4px 0}
+.warning{color:#a34700}
+.caveat{color:#667085;font-size:13px}
+.scroll{overflow:auto}
+table{border-collapse:collapse;min-width:750px;width:100%}
+td,th{padding:9px;text-align:left;border-bottom:1px solid #e5e7eb}
+svg{height:250px;width:100%;background:#f8fafc;border:1px solid #e5e7eb;margin-top:16px}
+button{padding:6px 12px;border:1px solid #cbd5e1;border-radius:5px;background:white;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+.run-page > p:first-child { margin-bottom: 12px; }
+.run-page a { color: #1d4ed8; font-size: 14px; text-decoration: none; }
+.run-page a:hover { text-decoration: underline; }
+.card p { margin-top: 8px; line-height: 1.65; }
+.contract summary { cursor: pointer; font-size: 18px; font-weight: 650; }
+.performance .grid { font-size: 14px; color: #52637a; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.performance strong { color: #172033; margin-top: 4px; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .performance .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .card { padding: 14px; }
+  .performance strong { font-size: 18px; }
+}
 </style>

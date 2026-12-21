@@ -803,77 +803,6 @@ pre {
   border-bottom: 0;
 }
 
-#backtests .table-panel th:first-child,
-#backtests .table-panel td:first-child {
-  width: 64px;
-  text-align: center;
-}
-
-#backtests .table-panel {
-  overflow-x: auto;
-}
-
-#backtests .table-panel table {
-  min-width: 1120px;
-}
-
-#backtests .table-panel td small {
-  display: block;
-  overflow: hidden;
-  color: #667085;
-  font-size: 11px;
-  text-overflow: ellipsis;
-}
-
-.backtest-filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
-  gap: 10px;
-  align-items: end;
-  margin: 0 0 14px;
-}
-
-.backtest-filters label {
-  display: grid;
-  gap: 4px;
-  font-size: 12px;
-  color: #475467;
-}
-
-.backtest-filters input,
-.backtest-filters select {
-  width: 100%;
-  min-width: 0;
-  padding: 7px 8px;
-  border: 1px solid #d0d5dd;
-  border-radius: 6px;
-  background: #fff;
-  color: #101828;
-}
-
-.backtest-filter-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.comparison-controls {
-  margin-top: 14px;
-}
-
-.comparison-selection {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.comparison-selection span {
-  padding: 5px 8px;
-  border: 1px solid #e3e7ee;
-  border-radius: 6px;
-  background: #fff;
-}
-
 .comparison-preview {
   margin-top: 20px;
 }
@@ -890,16 +819,12 @@ pre {
 .comparison-curve label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .comparison-curve select { width: min(100%, 380px); min-width: 0; }
 .comparison-curve-modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.comparison-curve-modes button[aria-pressed="true"] { background: #eaf1ff; border-color: #1d4ed8; color: #1d4ed8; }
 .comparison-curve-figure { margin: 12px 0 0; }
-.comparison-curve-figure svg { display: block; width: 100%; height: 260px; background: #f8fafc; border: 1px solid #e3e7ee; }
-.comparison-curve-figure svg text { font-size: 12px; fill: #475467; }
 .comparison-curve-dates { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin-top: 6px; font-size: 11px; color: #475467; }
 .comparison-curve-dates span { overflow-wrap: anywhere; }
 .comparison-curve-dates span:last-child { text-align: right; }
 .comparison-curve-figure figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 13px; color: #475467; }
 .comparison-curve-figure figcaption span { display: inline-flex; align-items: center; gap: 5px; }
-.comparison-curve-figure figcaption i { display: inline-block; width: 16px; height: 3px; }
 
 .comparison-preview .scroll {
   overflow-x: auto;
