@@ -1,0 +1,275 @@
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from http.client import IncompleteRead
+from io import BytesIO
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session
+
+from app.data_sources import delist_probe as source
+from app.database.base import Base
+from app.models.raw import ImportBatch, RawVendorSnapshot
+from app.services import delist_audit, delist_probe as probe
+from app.services.delist_audit import audit_lists, reconcile
+from scripts.ingest.collect_baostock_execution_evidence import (
+    DAILY_FIELDS,
+    Capture,
+    Request,
+    store,
+)
+
+SYMBOL = "002089.SZ"
+START, END = probe.WINDOWS[SYMBOL]
+DAY = date(2024, 4, 17)
+REQ = source.history_request("daily", SYMBOL, START, END)
+ITEM = [SYMBOL, "20240417", "0.24", "0.26", "0.23", "0.24", "0.24", "2.13", "0.051"]
+GOOD = {"fields": REQ["fields"].split(","), "items": [ITEM]}
+
+
+@pytest.fixture
+def db():
+    engine = create_engine("duckdb:///:memory:")
+    try:
+        with engine.begin() as conn:
+            conn.exec_driver_sql("CREATE SCHEMA raw")
+            Base.metadata.create_all(
+                conn, tables=[ImportBatch.__table__, RawVendorSnapshot.__table__]
+            )
+        with Session(engine) as session:
+            yield session
+    finally:
+        engine.dispose()
+
+
+def _save(db, monkeypatch, response):
+    monkeypatch.setattr(probe, "fetch_history", lambda *args: response)
+    return probe.persist(db, [probe.capture("test", REQ)])[0]
+
+
+def _bao(db):
+    rows = [
+        [
+            "2024-04-17",
+            "sz.002089",
+            "0.24",
+            "0.26",
+            "0.23",
+            "0.24",
+            "0.24",
+            "213",
+            "51.12",
+            "3",
+            "1",
+            "0",
+        ],
+        ["2024-04-18", "sz.002089", "0.24", "0.24", "0.24", "0.24", "0.24", "", "", "3", "0", "0"],
+    ]
+    return store(
+        db,
+        Capture(
+            Request(SYMBOL, START, END, "d"),
+            datetime.now(UTC),
+            DAILY_FIELDS.split(","),
+            rows,
+            "0",
+            "",
+        ),
+    )
+
+
+def test_uses_exact_receipt_across_failure_recovery_and_replay(db, monkeypatch):
+    _bao(db)
+    first = _save(db, monkeypatch, GOOD)
+    failure = _save(db, monkeypatch, {"error": "URLError"})
+    assert failure != first
+    assert _save(db, monkeypatch, GOOD) == first
+    assert db.scalar(select(func.count()).select_from(ImportBatch)) == 3
+    assert db.scalar(select(func.count()).select_from(RawVendorSnapshot)) == 3
+    failed = probe.compare(db, (failure,))[SYMBOL]
+    assert failed["daily"]["status"] == "failed"
+    assert failed["comparison"] == {"status": "insufficient_evidence"}
+    result = probe.compare(db, (first,))[SYMBOL]
+    assert result == probe.compare(db)[SYMBOL]
+    assert result["daily"]["failure_ids"] == [failure]
+    assert result["baostock"]["last_observed_trade"] == DAY
+    assert result["comparison"] == {
+        "status": "compared",
+        "common": 1,
+        "different_ohlc": [],
+        "different_shares": [],
+        "different_pre_close": [],
+        "max_amount_delta_yuan": Decimal("0.12"),
+        "bao_only": [],
+        "tushare_only": [],
+    }
+    changed = {**GOOD, "items": [[*ITEM[:5], "0.25", "0.24", "2.14", "0.051"]]}
+    second = _save(db, monkeypatch, changed)
+    assert second != first
+    comparison = probe.compare(db)[SYMBOL]["comparison"]
+    assert comparison["different_ohlc"] == comparison["different_shares"] == [DAY]
+    assert probe.compare(db, (first,))[SYMBOL]["comparison"]["different_ohlc"] == []
+
+
+def test_empty_is_not_verified_or_a_trading_day(db, monkeypatch):
+    _bao(db)
+    _save(db, monkeypatch, {**GOOD, "items": []})
+    report = probe.compare(db)[SYMBOL]
+    assert report["daily"]["status"] == "empty"
+    assert report["comparison"]["status"] == "insufficient_evidence"
+
+
+@pytest.mark.parametrize(
+    "pos,value",
+    [
+        (0, "600000.SH"),
+        (1, "20240501"),
+        (2, "NaN"),
+        (3, "0.01"),
+        (7, "0"),
+        (8, "0"),
+        (7, "0.0001"),
+        (8, "Infinity"),
+    ],
+)
+def test_bad_daily_rows_do_not_enter_comparison(pos, value):
+    row = ITEM.copy()
+    row[pos] = value
+    with pytest.raises(ValueError):
+        probe.records(REQ, {**GOOD, "items": [row]})
+
+
+def test_band_and_request_limits():
+    for down, up in [("0", "1"), ("1", "-1"), (None, "1"), ("1", "NaN")]:
+        assert not probe._complete_band({"down_limit": down, "up_limit": up})
+    assert probe._complete_band({"down_limit": "1", "up_limit": "2"})
+    with pytest.raises(ValueError):
+        source.history_request("daily", SYMBOL, date(2023, 1, 1), END)
+    with pytest.raises(ValueError):
+        probe.records(REQ, {**GOOD, "items": [ITEM, ITEM]})
+
+
+def test_partial_http_read_does_not_discard_previous_observations(db, monkeypatch):
+    class BrokenStream(BytesIO):
+        def read(self, *args):
+            raise IncompleteRead(b"secret")
+
+    replies = iter(
+        [
+            BytesIO(b'{"code":0,"data":{"fields":["ok"],"items":[]}}'),
+            BrokenStream(),
+            BytesIO(b'{"code":40203,"msg":"secret"}'),
+        ]
+    )
+    opener = SimpleNamespace(open=lambda *args, **kw: next(replies))
+    monkeypatch.setattr(source, "build_opener", lambda *args: opener)
+    first = _save(db, monkeypatch, GOOD)
+    monkeypatch.setattr(probe, "fetch_history", source.fetch_history)
+    captured = [probe.capture("secret", REQ) for _ in range(3)]
+    assert [c["error"] for c in captured] == [
+        "malformed_response",
+        "IncompleteRead",
+        "provider_rejected",
+    ]
+    assert "secret" not in str(captured)
+    ids = probe.persist(db, captured)
+    assert first not in ids
+    assert probe.compare(db)[SYMBOL]["daily"]["snapshot_id"] == first
+
+
+def test_invalid_snapshot_hash_blocks_read(db, monkeypatch):
+    key = _save(db, monkeypatch, GOOD)
+    db.get(RawVendorSnapshot, key).row_hash = "bad"
+    with pytest.raises(ValueError, match="unverified"):
+        probe.compare(db)
+
+
+def test_no_inference_from_suspension_ambiguous_code_or_bad_date():
+    def candidate(symbol):
+        return {
+            "ts_code": symbol,
+            "list_date": "20000101",
+            "delist_date": "20240418",
+            "name": "later name",
+        }
+
+    rows = [candidate(s) for s in ("600555.SH", SYMBOL, "833874.BJ", "T600018.SH")]
+    rows.append({**candidate("600001.SH"), "list_date": "not a date"})
+    sh = [{"公司代码": "600555", "上市日期": "2000-01-01", "暂停上市日期": "2024-04-18"}]
+    sz = [{"证券代码": "002089", "上市日期": "2000-01-01", "终止上市日期": "2024-04-18"}]
+    result = reconcile(rows, sh, sz)
+    assert [r["review"] for r in result] == [
+        "sh_requires_delisting_notice",
+        "sz_dates_agree",
+        "verify_board_and_code_history",
+        "identity_review",
+        "invalid_dates",
+    ]
+    assert "termination_date" not in result[0]
+    assert reconcile(rows, sh, sz * 2)[1]["review"] == "missing_or_ambiguous_exchange_match"
+    assert reconcile(rows * 2, sh, sz)[1]["review"] == "identity_review"
+
+
+def test_rejects_unavailable_list_evidence(db):
+    with pytest.raises(ValueError, match="three distinct"):
+        audit_lists(db)
+
+
+def test_list_source_binding_and_ambiguous_exchange_matches(monkeypatch):
+    now = datetime.now(UTC)
+    sh = [
+        {"公司代码": "600695", "上市日期": d, "暂停上市日期": "2022-06-15"}
+        for d in ("1993-11-22", "1993-12-15")
+    ]
+    ts = [
+        {
+            "ts_code": "600695.SH",
+            "list_date": "19931122",
+            "delist_date": "20220614",
+            "name": "later name",
+        }
+    ]
+    sz = [{"证券代码": "002089", "上市日期": "2000-01-01", "终止上市日期": "2024-04-18"}]
+    pairs = []
+    for i, (exchange, rows) in enumerate([(None, ts), ("SH", sh), ("SZ", sz)], 1):
+        raw = {"exchange": exchange, "source": "akshare" if exchange else "tushare", "rows": rows}
+        common = dict(
+            source_name="akshare_exchange" if exchange else "tushare", dataset="delist_evidence"
+        )
+        params = {
+            "exchange": exchange,
+            "response_sha256": probe.digest(raw),
+            "endpoint": f"stock_info_{exchange.lower()}_delist" if exchange else "stock_basic",
+            "date_semantics": "suspension_date" if exchange == "SH" else "delist_date",
+            "observed_at_utc": now.isoformat(),
+            "publication_scope": "raw_only",
+        }
+        snap = SimpleNamespace(
+            id=i,
+            batch_id=i,
+            snapshot_date=now.date(),
+            row_hash=probe.digest(raw),
+            raw_payload={**raw, "observed_at_utc": now.isoformat()},
+            **common,
+        )
+        batch = SimpleNamespace(
+            id=i,
+            request_params=params,
+            finished_at=now,
+            status="success",
+            row_count=len(rows),
+            accepted_count=len(rows),
+            rejected_count=0,
+            **common,
+        )
+        pairs.append((snap, batch))
+    monkeypatch.setattr(delist_audit, "evidence", lambda *args, **kwargs: pairs)
+    report = audit_lists(None, (1, 2, 3), details=True)
+    assert report["rows"][0]["exchange_candidates"] == sh
+    assert not report["pit_verified"]
+    with pytest.raises(ValueError, match="semantics"):
+        audit_lists(None, (1, 3, 2))
+    pairs[1][1].request_params["date_semantics"] = "delist_date"
+    with pytest.raises(ValueError, match="semantics"):
+        audit_lists(None, (1, 2, 3))

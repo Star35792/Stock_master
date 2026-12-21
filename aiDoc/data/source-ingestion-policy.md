@@ -366,6 +366,23 @@ manual < vendor < qmt < csv < api < akshare
 - `python -m scripts.ingest.collect_delist_evidence --source auto --exchange SZ` 或 `SH` 优先尝试 Tushare `stock_basic(list_status=D)`；失败或该交易所缺有效退市日期时，改采 AKShare 包装的交易所名单。深交所 `stock_info_sz_delist(symbol="终止上市公司")` 的 `终止上市日期` 可以作为退市日期候选。上交所 `stock_info_sh_delist(symbol="全部")` 的 `暂停上市日期` 仅是暂停上市日期，不能用来填 `delist_date`；此时返回 `partial`，不宣称退市信息补齐。
 - `DELIST_EVIDENCE_SYNC_ENABLED` 开启后，每 24 小时最多运行一次；Tushare 全市场名单只请求一次，再按 SH/SZ 判断是否需要交易所兜底。每个请求均保存独立 `raw.import_batch`、原始快照、抓取时刻、哈希、失败原因及字段语义。`market.security` 尚未建立字段级来源/历史有效期校验，故不自动发布，亦不解除退市样本偏差闸门。
 
+### 16.1 退市候选核查与历史行情小样本
+
+在 `backend/` 执行以下命令。默认只读主库，按原快照复算结果。Excel 清单仅供核查，不参与导入。以下流程不写 `market`，不改变 Parquet 发布或历史回测股票池。
+
+```powershell
+uv run --no-sync python -B -m scripts.ingest.probe_delist_history --audit-lists
+uv run --no-sync python -B -m scripts.ingest.probe_delist_history
+```
+
+名单核查固定读取 Tushare、沪市、深市三份 `delist_evidence` 快照，默认编号依次为 11234、11516、11517。可用 `--ids` 按此顺序指定其他三份快照，`--details` 输出逐条分类。先校验来源、批次、字段语义、采集时间和内容哈希。以 Tushare 原代码逐项对照，保留重复匹配的所有候选，禁止按最后一行覆盖。北交所换码、转板和非标准代码需单独核实。沪市暂停日期不作为摘牌日，深市上市与终止日期都一致也仅代表两份名单相符。
+
+小样本使用 002089.SZ、600695.SH、600555.SH 和 603996.SH 各一个不超过 31 个自然日的固定窗口。两源必须使用相同代码、起止日和未复权口径。
+
+- 加 `--collect` 才请求 Tushare，可用 `--symbol 002089.SZ --endpoint daily` 缩小到单次请求。默认四接口为 `daily`、`stk_limit`、`stock_st` 和 `suspend_d`。每个响应最多读取 64,001 字节，超出 64,000 字节记录错误。网络请求在锁外进行，持主库写锁后将脱敏回包或失败原因按 `delist_history_probe` 保存到 `raw.import_batch` 和 `raw.vendor_snapshot`。快照日是查询终日，UTC 实采时间单列。相同请求和内容复用收据，变化追加版本。采集报告优先使用当次收据，失败返回非零。离线复核选择编号最大的成功内容并列出失败收据，不据编号推断最后一次尝试时间。
+- BaoStock 日线复用第 17 节的 `stock_execution_evidence`。用 `scripts.ingest.collect_baostock_execution_evidence` 按只读报告中的起止日期采集。只比较交易状态为 1 且有正量额的日线。按 [Tushare 日线单位](https://tushare.pro/document/2?doc_id=27)把样本成交量从手转换为股，成交额从千元转换为元。逐日对照开高低收、昨收、股数及成交额差异。窗口最后观察到成交的日期不能替代官方最后交易日。
+- 缺源、空响应、接口拒绝和两源日期不重合分别报告。缺少风险警示、停复牌或价带证据时维持未知。全部结果为 `raw_only`、`pit_verified=false`，不能据此把历史证券标为当前在市，也不能认定历史可交易。
+
 ## 17. 历史交易状态及分钟行情样本
 
 - BaoStock 官方 SDK 的独立样本入口只写 `raw.import_batch` 与 `raw.vendor_snapshot`，保留 UTC 采集时刻、请求范围、原始回包和内容哈希。相同内容复用既有收据，空响应或错误码单独留痕。采集范围和依赖见[主板决策时点审计](20261125-1006-stock-decision-time-evidence.md)。
