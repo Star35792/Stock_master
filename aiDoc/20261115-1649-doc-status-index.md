@@ -179,7 +179,7 @@ note: >-
 | [`research/20261218-1458-dynamic-stock-universe-replay.md`](research/20261218-1458-dynamic-stock-universe-replay.md) | evidence | 2026-12-18 | — | 研究库 #89–94 的同参数动态池情景对照。以当日可见行情重算训练与信号，保留原选参门槛。退市样本缺失、历史状态及分红结算仍未核实，仅供研究。 |
 | [`research/20261218-1926-continuous-stock-replay.md`](research/20261218-1926-continuous-stock-replay.md) | evidence | 2026-12-18 | — | 在 #89–94 动态池六窗上分离账户延续、整手取整和排名留存的影响。旧样本仅供研究，退市行情、历史状态与实际结算仍缺证。 |
 
-## 一次性快照 `status: snapshot`（12 份）
+## 一次性快照 `status: snapshot`（13 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -187,6 +187,7 @@ note: >-
 | [`data/20261019-low-price-rebound-backtest.md`](data/20261019-low-price-rebound-backtest.md) | evidence | 2026-10-19 | — | — |
 | [`data/20261218-1040-data-completion-audit.md`](data/20261218-1040-data-completion-audit.md) | analysis | 2026-12-18 | [`data/20261218-1417-factor-ic-evidence-backfill-complete.md`](data/20261218-1417-factor-ic-evidence-backfill-complete.md) | 数据补全盘点：精确核查 daily_bar / 估值温层 / 调整因子 / 因子 IC 证据的当前 覆盖状态，产出可执行的补数据清单。源自「优化方向」判断——项目方法论已远超 数据可支撑程度，第一杠杆是把证据地基喂饱，而非引入新算法。 其中 §0/§4「10 个因子有 IC 证据、其余 9 域 0 证据」的结论已因 2026-12-18 的 IC 证据全量补跑而过时（现已 51 个因子有证据）， 见取代文档；本文其余数据面（daily_bar/估值/调整因子）结论仍有效。 |
 | [`data/20261222-1440-warm-coverage-recovery.md`](data/20261222-1440-warm-coverage-recovery.md) | evidence | 2026-12-22 | — | — |
+| [`data/20261222-1536-warm-release-coverage-refresh.md`](data/20261222-1536-warm-release-coverage-refresh.md) | evidence | 2026-12-22 | — | — |
 | [`plans/20261118-1435-frontend-backend-capability-gap-analysis.md`](plans/20261118-1435-frontend-backend-capability-gap-analysis.md) | analysis | 2026-11-18 | — | — |
 | [`plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md`](plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md) | plan | 2026-12-18 | — | PBO（回测过拟合概率）诊断脚本的详细落地方案，已实施并验证。 实现：`app/services/backtest_overfit.py`（CSCV-PBO + block bootstrap 纯函数）、 `scripts/factors/backtest_overfit_probability.py`（CLI 只读入口）、 `tests/test_backtest_overfit.py`（9 项单测）。冒烟：volume_stability_20 版本间 PBO=0、difference 模式 p=0.4689 不显著，均只读不写库。 |
 | [`research/20261024-1706-training-window-selection-first-run.md`](research/20261024-1706-training-window-selection-first-run.md) | evidence | 2026-10-24 | — | — |
@@ -246,4 +247,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 198 份带时间戳文档。
+合计 199 份带时间戳文档。
