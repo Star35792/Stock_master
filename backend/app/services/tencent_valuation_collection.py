@@ -92,10 +92,10 @@ describe: the latest completed trading session before the observation moment.
 A caller asking for any other date is told so instead of being handed
 misdated rows.
 
-Gate 2 rejects two classes of symbol, and both rejections are correct:
+Two cases need particular care:
 
-* **Index-code collisions** -- 108 six-digit codes are index codes on the
-  trusted side while the vendor quotes a company under the same digits.
+* **Index-code collisions** -- request explicit exchange prefixes and
+  validate each response key before mapping back to a stock.
 * **Ex-dividend symbols** -- for an ``XD`` symbol the vendor's
   ``last_close`` is the post-ex-rights price while the trusted bar holds the
   pre-ex-rights close.
@@ -133,6 +133,7 @@ from app.data_sources.tencent import (
     CloseField,
     TencentQuoteDataSource,
     close_field_for_quote_day,
+    stock_quote_key,
     to_symbol,
 )
 from app.models.raw import ImportBatch, RawVendorSnapshot
@@ -395,7 +396,9 @@ class TencentValuationCollectionService:
 
     # -------------------------------------------------------------------- run
 
-    def run(self, db: Session, *, trade_date: date | None = None) -> TencentValuationResult:
+    def run(
+        self, db: Session, *, trade_date: date | None = None, missing_only: bool = False
+    ) -> TencentValuationResult:
         """Collect and publish valuation rows for the latest completed session.
 
         The observed session is the last trading session strictly before the
@@ -453,11 +456,22 @@ class TencentValuationCollectionService:
             for symbol, exchange in exchanges.items()
             if exchange in {"SH", "SZ", "BJ"} and symbol in closes
         }
-        codes = sorted(symbol.split(".")[0] for symbol in eligible_symbols)
+        if missing_only:
+            eligible_symbols -= self.valuation_repository.existing_symbols(
+                db, trade_date=target, source_name="tencent"
+            )
+        requested = {}
+        for symbol in eligible_symbols:
+            if not symbol.endswith("." + exchanges[symbol]):
+                raise ValueError(f"inconsistent stock exchange for {symbol}")
+            requested[stock_quote_key(symbol)] = symbol.split(".")[0]
+        codes = sorted(requested)
 
         result = TencentValuationResult(
             trade_date=target, requested=len(codes), close_field=close_field
         )
+        if not codes:
+            return result
         with logged_job(
             db,
             job_name="tencent_valuation_collect",
@@ -480,6 +494,8 @@ class TencentValuationCollectionService:
                 request_params={
                     "target_trade_date": target.isoformat(),
                     "requested_codes": len(codes),
+                    "missing_only": missing_only,
+                    "exchange_prefixed": True,
                     "batch_size": self.data_source.batch_size,
                     "observed_at_utc": local.astimezone(UTC).isoformat(),
                     "code_version": settings.app_code_version,
@@ -516,6 +532,13 @@ class TencentValuationCollectionService:
                     )
                 )
                 db.commit()
+
+                # Keep the original exchange-qualified keys in raw. The adapter's
+                # record normalizer takes bare stock codes, so strip only keys we
+                # actually requested. A same-price index must never pass this gate.
+                if not quotes.keys() <= requested.keys():
+                    raise ValueError("unexpected Tencent quote exchange or code")
+                quotes = {requested[key]: value for key, value in quotes.items()}
 
                 # Check the field choice against the trusted close before
                 # anything is published.  The vendor's quote-day roll is a

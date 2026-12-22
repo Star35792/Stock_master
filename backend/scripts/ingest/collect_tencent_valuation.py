@@ -12,10 +12,10 @@ from sqlalchemy.orm import Session
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.config.settings import settings  # noqa: E402
-from app.database.session import engine  # noqa: E402
 from app.services.tencent_valuation_collection import (  # noqa: E402
     TencentValuationCollectionService,
 )
+from app.utils.duckdb_write_lock import duckdb_write_lock  # noqa: E402
 
 
 def _parse_date(value: str | None) -> date | None:
@@ -29,11 +29,12 @@ def main() -> int:
         description="Collect Tencent valuation observations into market.valuation_snapshot",
     )
     parser.add_argument("--trade-date", help="target trading date (YYYY-MM-DD)")
+    parser.add_argument("--missing-only", action="store_true", help="skip existing Tencent rows")
     parser.add_argument("--db", help="override the control-plane database path")
     args = parser.parse_args()
 
     target = _parse_date(args.trade_date)
-    db_path = Path(args.db or settings.metadata_db_path)
+    db_path = Path(args.db or settings.metadata_db_path).resolve(strict=True)
 
     print("=== 腾讯估值采集 ===")
     print(f"目标交易日: {target or '最近已完整过去的交易日(由服务判定)'}")
@@ -45,17 +46,21 @@ def main() -> int:
     print("     ，不匹配则拒绝入库")
     print(f"数据库: {db_path}")
 
-    if args.db:
-        # An explicit path means the caller wants a different database than
-        # the one the session module bound at import time.
-        from sqlalchemy import create_engine
+    with duckdb_write_lock(db_path.parent / "duckdb_write.lock"):
+        if args.db:
+            from sqlalchemy import create_engine
 
-        bind = create_engine(f"duckdb:///{db_path}")
-    else:
-        bind = engine
+            bind = create_engine(f"duckdb:///{db_path.as_posix()}")
+        else:
+            from app.database.session import engine as bind
 
-    with Session(bind) as db:
-        result = TencentValuationCollectionService().run(db, trade_date=target)
+        try:
+            with Session(bind) as db:
+                result = TencentValuationCollectionService().run(
+                    db, trade_date=target, missing_only=args.missing_only
+                )
+        finally:
+            bind.dispose()
     print("\n=== 结果 ===")
     print(f"请求代码数     : {result.requested}")
     print(f"收到报价       : {result.received}")

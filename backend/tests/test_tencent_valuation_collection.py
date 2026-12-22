@@ -71,8 +71,8 @@ _SESSIONS: dict[date, dict[str, Decimal]] = {
 _SHARES = {"600519.SH": 1_250_000_000, "000001.SZ": 19_405_920_000, "300750.SZ": 4_400_000_000}
 
 
-def _build_engine(tmp_path):  # type: ignore[no-untyped-def]
-    engine = create_engine(f"duckdb:///{tmp_path / 'p1.duckdb'}")
+def _build_engine():  # type: ignore[no-untyped-def]
+    engine = create_engine("duckdb:///:memory:")
     with engine.connect() as conn:
         for schema in SCHEMAS:
             conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {schema}"))
@@ -183,7 +183,7 @@ class _FakeQuotes(TencentQuoteDataSource):
 
     def fetch_quotes(self, codes: list[str]) -> dict[str, dict[str, object]]:
         self.requested.extend(codes)
-        return {code: self.payload[code] for code in codes if code in self.payload}
+        return {key: self.payload[key[2:]] for key in codes if key[2:] in self.payload}
 
 
 def _service(fake: _FakeQuotes, clock: datetime) -> TencentValuationCollectionService:
@@ -196,14 +196,14 @@ def _service(fake: _FakeQuotes, clock: datetime) -> TencentValuationCollectionSe
 # --------------------------------------------------------------------- target
 
 
-def test_an_older_trade_date_is_refused(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_an_older_trade_date_is_refused() -> None:  # type: ignore[no-untyped-def]
     """The quote carries the latest session's close, so older dates must fail.
 
     Measured: asking for 2026-10-28 while the quote held the 2026-11-10 close
     passed the price gate for 121 symbols, and every one of them carried the
     newer date's price.  A refusal is the only honest answer.
     """
-    engine = _build_engine(tmp_path)
+    engine = _build_engine()
     with Session(engine) as db:
         _seed(db, {date(2026, 11, 10): _SESSIONS[date(2026, 11, 10)]})
         clock = datetime(2026, 11, 11, 21, 30, tzinfo=SHANGHAI)
@@ -213,9 +213,9 @@ def test_an_older_trade_date_is_refused(tmp_path) -> None:  # type: ignore[no-un
             service.run(db, trade_date=date(2026, 10, 28))
 
 
-def test_today_is_refused(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_today_is_refused() -> None:  # type: ignore[no-untyped-def]
     """A same-day quote is a half-day snapshot and must not be published."""
-    engine = _build_engine(tmp_path)
+    engine = _build_engine()
     with Session(engine) as db:
         _seed(
             db,
@@ -231,14 +231,14 @@ def test_today_is_refused(tmp_path) -> None:  # type: ignore[no-untyped-def]
             service.run(db, trade_date=date(2026, 11, 11))
 
 
-def test_the_observed_session_is_the_last_one_before_today(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_the_observed_session_is_the_last_one_before_today() -> None:  # type: ignore[no-untyped-def]
     """A day is only observed once it has fully passed.
 
     The rule the operator set: at 21:00 the current day has not passed yet,
     so the previous session is observed; only after midnight does the
     service move on to the day that just ended.
     """
-    engine = _build_engine(tmp_path)
+    engine = _build_engine()
     with Session(engine) as db:
         _seed(
             db,
@@ -266,14 +266,14 @@ def test_the_observed_session_is_the_last_one_before_today(tmp_path) -> None:  #
 # ---------------------------------------------------------------------- field
 
 
-def test_a_run_before_the_roll_reads_the_price_field(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_a_run_before_the_roll_reads_the_price_field() -> None:  # type: ignore[no-untyped-def]
     """Before 09:15 the endpoint still serves the previous session.
 
     This is the exact situation that produced the misdated batch on
     2026-11-12: a run at 09:03 read ``last_close`` and published the
     2026-11-10 close under the 2026-11-11 label.
     """
-    engine = _build_engine(tmp_path)
+    engine = _build_engine()
     fake = _FakeQuotes(_vendor_quotes(date(2026, 11, 11), date(2026, 11, 10)))
     with Session(engine) as db:
         _seed(
@@ -296,9 +296,9 @@ def test_a_run_before_the_roll_reads_the_price_field(tmp_path) -> None:  # type:
         assert rows["000001.SZ"].close == Decimal("11.71")
 
 
-def test_a_run_after_the_roll_reads_the_last_close_field(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_a_run_after_the_roll_reads_the_last_close_field() -> None:  # type: ignore[no-untyped-def]
     """From 09:15 on, the endpoint has rolled and ``last_close`` is the target."""
-    engine = _build_engine(tmp_path)
+    engine = _build_engine()
     fake = _FakeQuotes(_vendor_quotes(date(2026, 11, 11), date(2026, 11, 10)))
     with Session(engine) as db:
         _seed(
@@ -320,14 +320,14 @@ def test_a_run_after_the_roll_reads_the_last_close_field(tmp_path) -> None:  # t
         assert rows["000001.SZ"].close == Decimal("11.86")
 
 
-def test_the_selected_field_is_checked_against_the_trusted_close(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_the_selected_field_is_checked_against_the_trusted_close() -> None:  # type: ignore[no-untyped-def]
     """A field that does not describe the target aborts the run.
 
     The quote-day roll is the vendor's behaviour, not a guarantee.  If it
     ever changes, the run has to fail loudly instead of publishing rows
     dated to the wrong session.
     """
-    engine = _build_engine(tmp_path)
+    engine = _build_engine()
     # The endpoint behaves as if it had already rolled: ``price`` holds the
     # older session's close, so the field the rule picks no longer matches.
     fake = _FakeQuotes(_vendor_quotes(date(2026, 11, 10), date(2026, 11, 9)))
@@ -351,9 +351,9 @@ def test_the_selected_field_is_checked_against_the_trusted_close(tmp_path) -> No
 # ---------------------------------------------------------------- publication
 
 
-def test_the_latest_session_is_published_and_isolated(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_the_latest_session_is_published_and_isolated() -> None:  # type: ignore[no-untyped-def]
     """A verified row is published and stays out of the generic readers."""
-    engine = _build_engine(tmp_path)
+    engine = _build_engine()
     fake = _FakeQuotes(_vendor_quotes(date(2026, 11, 11), date(2026, 11, 10)))
     with Session(engine) as db:
         _seed(
@@ -370,6 +370,7 @@ def test_the_latest_session_is_published_and_isolated(tmp_path) -> None:  # type
         assert result.accepted == 3
         assert result.rejected == 0
         assert result.inserted == 3
+        assert set(fake.requested) == {"sh600519", "sz000001", "sz300750"}
 
         row = db.scalars(
             select(ValuationSnapshot).where(
@@ -395,7 +396,42 @@ def test_the_latest_session_is_published_and_isolated(tmp_path) -> None:  # type
         assert available == []
 
 
-def test_the_published_market_cap_matches_the_published_close(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_prefixed_repair_only_requests_unpublished_stocks():
+    target, today = date(2026, 11, 10), date(2026, 11, 11)
+    quotes = _vendor_quotes(today, target)
+    fake = _FakeQuotes({code: row for code, row in quotes.items() if code != "000001"})
+    service = _service(fake, datetime(2026, 11, 11, 15, 30, tzinfo=SHANGHAI))
+    with Session(_build_engine()) as db:
+        _seed(db, {target: _SESSIONS[target], today: _SESSIONS[today]})
+        first = service.run(db)
+        assert first.inserted == 2
+        fake.requested.clear()
+        fake.payload = quotes
+        assert service.run(db, missing_only=True).inserted == 1
+        assert service.run(db, missing_only=True).batch_id is None
+        assert fake.requested == ["sz000001"]
+        for row in db.scalars(select(ValuationSnapshot)):
+            if row.symbol != "000001.SZ":
+                assert row.raw_payload["_research_batch_id"] == first.batch_id
+
+
+@pytest.mark.parametrize("bad_code", ["sh000001", "000001"])
+def test_wrong_or_missing_exchange_blocked_even_at_matching_price(bad_code):
+    target, today = date(2026, 11, 10), date(2026, 11, 11)
+
+    class WrongExchange(_FakeQuotes):
+        def fetch_quotes(self, codes):
+            return {bad_code: self.payload["000001"]}
+
+    fake = WrongExchange(_vendor_quotes(today, target))
+    with Session(_build_engine()) as db:
+        _seed(db, {target: _SESSIONS[target], today: _SESSIONS[today]})
+        with pytest.raises(ValueError, match="unexpected Tencent quote exchange"):
+            _service(fake, datetime(2026, 11, 11, 15, 30, tzinfo=SHANGHAI)).run(db)
+        assert db.scalar(select(ValuationSnapshot)) is None
+
+
+def test_the_published_market_cap_matches_the_published_close() -> None:  # type: ignore[no-untyped-def]
     """The row's own numbers have to agree with each other.
 
     The vendor quotes the market cap against the quote day's price.  Taking
@@ -403,7 +439,7 @@ def test_the_published_market_cap_matches_the_published_close(tmp_path) -> None:
     whose implied share count is wrong -- which is what the 2026-11-10 batch
     did for 5,561 symbols.
     """
-    engine = _build_engine(tmp_path)
+    engine = _build_engine()
     fake = _FakeQuotes(_vendor_quotes(date(2026, 11, 11), date(2026, 11, 10)))
     with Session(engine) as db:
         _seed(
@@ -429,9 +465,9 @@ def test_the_published_market_cap_matches_the_published_close(tmp_path) -> None:
         assert abs(row.close / row.pe_ttm - Decimal("65")) < Decimal("0.01")
 
 
-def test_a_price_mismatch_is_rejected(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_a_price_mismatch_is_rejected() -> None:  # type: ignore[no-untyped-def]
     """A close that does not match the trusted bar is never published."""
-    engine = _build_engine(tmp_path)
+    engine = _build_engine()
     quotes = _vendor_quotes(date(2026, 11, 11), date(2026, 11, 10))
     # One symbol quotes a price the trusted bar does not have.
     quotes["300750"] = _quote(199.00, 199.00, shares=_SHARES["300750.SZ"])

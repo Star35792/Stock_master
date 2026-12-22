@@ -10,6 +10,15 @@ from app.models.market import ValuationSnapshot
 
 
 class ValuationSnapshotRepository:
+    def existing_symbols(
+        self, db: Session, *, trade_date: date, source_name: str
+    ) -> set[str]:
+        statement = select(ValuationSnapshot.symbol).where(
+            ValuationSnapshot.trade_date == trade_date,
+            ValuationSnapshot.source_name == source_name,
+        )
+        return set(db.scalars(statement))
+
     def existing_research_rows(
         self, db: Session, *, trade_date: date
     ) -> list[ValuationSnapshot]:

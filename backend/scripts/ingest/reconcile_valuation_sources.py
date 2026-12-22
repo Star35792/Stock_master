@@ -17,7 +17,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.data_sources.eastmoney import EastmoneyDataSource  # noqa: E402
-from app.data_sources.tencent import TencentQuoteDataSource  # noqa: E402
+from app.data_sources.tencent import (  # noqa: E402
+    TencentQuoteDataSource,
+    stock_quote_key,
+    to_symbol,
+)
 from app.services.valuation_reconciliation_rules import (  # noqa: E402
     PeCaliber,
     ValuationComparison,
@@ -67,15 +71,19 @@ def main() -> int:
         em_rows.extend(items)
     print(f"  东财 {len(em_rows)} 行")
 
-    codes = [str(row.get("f12")) for row in em_rows if row.get("f12")]
+    requests = {}
+    for row in em_rows:
+        code = str(row.get("f12"))
+        if symbol := to_symbol(code):
+            requests[code] = stock_quote_key(symbol)
     print(f"=== 抓取腾讯当前报价（每批 {tencent.batch_size}）===")
-    quotes = tencent.fetch_quotes(codes)
+    quotes = tencent.fetch_quotes(list(requests.values()))
     print(f"  腾讯 {len(quotes)} 只")
 
     report = CrossSourceReport()
     for row in em_rows:
         code = str(row.get("f12"))
-        payload = quotes.get(code)
+        payload = quotes.get(requests.get(code, ""))
         if payload is None:
             report.record("close", ValuationComparison.COVERAGE_GAP)
             continue

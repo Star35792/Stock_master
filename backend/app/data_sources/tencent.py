@@ -18,9 +18,9 @@ This adapter therefore publishes two things the other sources cannot:
 
 Vendor contract, measured on 2026-11-11
 -----------------------------------------
-* The valuation collector supplies bare six-digit codes. The a-stock-data
-  adapter also accepts explicit ``sh``/``sz``/``bj`` prefixes and returns the
-  original request keys, which the single-stock capture uses to disambiguate.
+* The valuation collector and single-stock capture supply explicit
+  ``sh``/``sz``/``bj`` prefixes. The adapter returns the original request keys.
+  Bare codes are used only after matching the requested stock identity.
 * A single request cannot carry the whole market: the URL length limit makes
   the vendor answer **HTTP 414 Request-URI Too Large**.  Batches of 60 codes
   are safe.
@@ -83,12 +83,11 @@ the market cap to the next.  :meth:`TencentQuoteDataSource.to_valuation_records`
 therefore rescales the price-basis quantities onto the close it selected, so
 every published row is internally consistent.
 
-Two classes of symbol are rejected by the price gate, and both are correct
-rejections:
+The collector checks identity and price independently:
 
-* **Index-code collisions.**  108 six-digit codes are index codes on the
-  trusted side while the vendor quotes a company under the same digits
-  (``000905`` is the CSI 500 index and also a listed company).
+* **Index-code collisions.** The Shenzhen stock ``sz000905`` shares its
+  digits with a Shanghai index. A bare six-digit request can return the
+  wrong instrument even with the stock in the local allowlist.
 * **Ex-dividend symbols.**  For an ``XD`` symbol the vendor's
   ``last_close`` is the *post*-ex-rights price while the trusted bar holds
   the *pre*-ex-rights close.
@@ -250,6 +249,14 @@ def to_symbol(code: str) -> str | None:
         return _prefixed(code)
     except ValueError:
         return None
+
+
+def stock_quote_key(symbol: str) -> str:
+    """Request a stock explicitly, even when its digits also name an index."""
+    code, _, exchange = symbol.partition(".")
+    if not code.isascii() or _prefixed(code) != symbol:
+        raise ValueError(f"inconsistent stock symbol: {symbol}")
+    return exchange.lower() + code
 
 
 class TencentQuoteDataSource:

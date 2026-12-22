@@ -11,6 +11,7 @@ from app.data_sources.tencent import (
     TencentQuoteDataSource,
     _prefixed,
     close_field_for_quote_day,
+    stock_quote_key,
     to_symbol,
 )
 
@@ -30,6 +31,12 @@ class TestSymbolPrefixing:
     )
     def test_known_code_segments(self, code: str, expected: str) -> None:
         assert _prefixed(code) == expected
+        assert stock_quote_key(expected) == expected[-2:].lower() + code
+
+    def test_same_digits_do_not_authorize_an_index_quote(self):
+        assert stock_quote_key("000905.SZ") == "sz000905"
+        with pytest.raises(ValueError):
+            stock_quote_key("000905.SH")
 
     @pytest.mark.parametrize("code", ["60051", "6005199", "abcdef", ""])
     def test_malformed_codes_are_rejected(self, code: str) -> None:
