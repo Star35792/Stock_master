@@ -1,7 +1,7 @@
 """Evidence checks for a fixed four-symbol pilot. Never publishes business data."""
 
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
@@ -9,7 +9,7 @@ from hashlib import sha256
 from sqlalchemy.orm import Session
 
 from app.data_sources.delist_probe import FIELDS, fetch_history, history_request
-from app.repositories.raw.delist_probe import DATASET, evidence, save_probe
+from app.repositories.raw.delist_probe import DATASET, save_probe, window_evidence
 
 # Include the first sessions after the last transaction for status checks.
 WINDOWS = {
@@ -196,19 +196,27 @@ def _primary_result(primary, req, receipts):
 
 
 def compare(db: Session, receipts: tuple[int, ...] = ()) -> dict:
-    primary = evidence(db, DATASET)
-    secondary = evidence(db, "stock_execution_evidence")
+    primary = defaultdict(list)
+    secondary = defaultdict(list)
+    for snapshot, batch in window_evidence(db, WINDOWS):
+        request = snapshot.raw_payload["request"]
+        if snapshot.dataset == DATASET:
+            primary[request["params"]["ts_code"]].append((snapshot, batch))
+        else:
+            secondary[request["symbol"]].append((snapshot, batch))
+    pending = set(receipts)
     results = {}
     for symbol, (start, end) in WINDOWS.items():
         output = results[symbol] = {"start": start, "end": end}
         daily = {}
         for endpoint in FIELDS:
             req = history_request(endpoint, symbol, start, end)
-            output[endpoint], rows = _primary_result(primary, req, receipts)
+            output[endpoint], rows = _primary_result(primary[symbol], req, receipts)
+            pending.discard(output[endpoint].get("snapshot_id"))
             if endpoint == "daily":
                 daily = {date.fromisoformat(r["trade_date"]): _trade(r, lots=True) for r in rows}
         output["comparison"] = {"status": "insufficient_evidence"}
-        for snapshot, batch in secondary:
+        for snapshot, batch in secondary[symbol]:
             req = snapshot.raw_payload.get("request", {})
             if (
                 snapshot.source_name != "baostock"
@@ -242,4 +250,6 @@ def compare(db: Session, receipts: tuple[int, ...] = ()) -> dict:
                 "tushare_only": sorted(daily.keys() - traded.keys()),
             }
             break
+    if pending:
+        raise ValueError(f"unmatched collection receipts: {sorted(pending)}")
     return results

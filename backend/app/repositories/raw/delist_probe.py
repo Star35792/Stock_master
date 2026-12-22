@@ -3,24 +3,80 @@
 from datetime import date, datetime
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.raw import ImportBatch, RawVendorSnapshot
 from app.repositories.raw.daily_bar_import import RawDailyBarImportRepository
 
 DATASET = "delist_history_probe"
+BAO_DATASET = "stock_execution_evidence"
 
 
-def evidence(db: Session, dataset: str, *, ids: tuple[int, ...] | None = None):
-    stmt = (
+def _evidence():
+    return (
         select(RawVendorSnapshot, ImportBatch)
         .join(ImportBatch, ImportBatch.id == RawVendorSnapshot.batch_id)
-        .where(RawVendorSnapshot.dataset == dataset)
         .order_by(RawVendorSnapshot.id.desc())
     )
-    if ids is not None:
-        stmt = stmt.where(RawVendorSnapshot.id.in_(ids))
+
+
+def evidence(db: Session, dataset: str, *, ids: tuple[int, ...]):
+    stmt = _evidence().where(RawVendorSnapshot.dataset == dataset, RawVendorSnapshot.id.in_(ids))
+    return db.execute(stmt).all()
+
+
+def window_evidence(db: Session, windows: dict[str, tuple[date, date]]):
+    """Select whole request keys, never a cross product of symbols and dates."""
+    if not windows:
+        return []
+    snapshot = RawVendorSnapshot
+    ends = {end for _, end in windows.values()}
+    # Narrow IDs using small columns first. Keep a mismatched snapshot date visible
+    # for verification if the batch still identifies the requested end date.
+    candidates = (
+        select(snapshot.id)
+        .join(ImportBatch, ImportBatch.id == snapshot.batch_id)
+        .where(
+            snapshot.dataset.in_((DATASET, BAO_DATASET)),
+            or_(
+                snapshot.snapshot_date.in_(ends),
+                func.json_extract_string(ImportBatch.request_params, "$.params.end_date").in_(
+                    [d.strftime("%Y%m%d") for d in ends]
+                ),
+                func.json_extract_string(ImportBatch.request_params, "$.end_date").in_(
+                    [str(d) for d in ends]
+                ),
+            ),
+        )
+    )
+    # DuckDB extracts all paths from a payload in a single JSON parse.
+    ts_keys = [
+        [symbol, start.strftime("%Y%m%d"), end.strftime("%Y%m%d")]
+        for symbol, (start, end) in windows.items()
+    ]
+    bao_keys = [[symbol, str(start), str(end), "d"] for symbol, (start, end) in windows.items()]
+    ts_paths = ["$.request.params." + key for key in ("ts_code", "start_date", "end_date")]
+    bao_paths = ["$.request." + key for key in ("symbol", "start_date", "end_date", "frequency")]
+    stmt = _evidence().where(
+        snapshot.id.in_(candidates),
+        or_(
+            and_(
+                snapshot.dataset == DATASET,
+                func.list_contains(
+                    ts_keys, func.json_extract_string(snapshot.raw_payload, ts_paths)
+                ),
+            ),
+            and_(
+                snapshot.dataset == BAO_DATASET,
+                snapshot.source_name == "baostock",
+                ImportBatch.status == "success",
+                func.list_contains(
+                    bao_keys, func.json_extract_string(snapshot.raw_payload, bao_paths)
+                ),
+            ),
+        ),
+    )
     return db.execute(stmt).all()
 
 

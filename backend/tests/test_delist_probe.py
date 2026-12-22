@@ -1,7 +1,12 @@
-from datetime import UTC, date, datetime
+import json
+import sys
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from http.client import IncompleteRead
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import pytest
@@ -11,8 +16,11 @@ from sqlalchemy.orm import Session
 from app.data_sources import delist_probe as source
 from app.database.base import Base
 from app.models.raw import ImportBatch, RawVendorSnapshot
+from app.repositories.raw.delist_probe import window_evidence
 from app.services import delist_audit, delist_probe as probe
 from app.services.delist_audit import audit_lists, reconcile
+from app.utils.duckdb_write_lock import DuckDbWriteLockTimeout, duckdb_write_lock
+from scripts.ingest import probe_delist_history as cli
 from scripts.ingest.collect_baostock_execution_evidence import (
     DAILY_FIELDS,
     Capture,
@@ -28,15 +36,17 @@ ITEM = [SYMBOL, "20240417", "0.24", "0.26", "0.23", "0.24", "0.24", "2.13", "0.0
 GOOD = {"fields": REQ["fields"].split(","), "items": [ITEM]}
 
 
+def _create_raw(engine):
+    with engine.begin() as conn:
+        conn.exec_driver_sql("CREATE SCHEMA raw")
+        Base.metadata.create_all(conn, tables=[ImportBatch.__table__, RawVendorSnapshot.__table__])
+
+
 @pytest.fixture
 def db():
     engine = create_engine("duckdb:///:memory:")
     try:
-        with engine.begin() as conn:
-            conn.exec_driver_sql("CREATE SCHEMA raw")
-            Base.metadata.create_all(
-                conn, tables=[ImportBatch.__table__, RawVendorSnapshot.__table__]
-            )
+        _create_raw(engine)
         with Session(engine) as session:
             yield session
     finally:
@@ -183,6 +193,165 @@ def test_invalid_snapshot_hash_blocks_read(db, monkeypatch):
     db.get(RawVendorSnapshot, key).row_hash = "bad"
     with pytest.raises(ValueError, match="unverified"):
         probe.compare(db)
+
+
+def test_sql_selects_only_paired_windows_and_successful_daily_bao(db, monkeypatch):
+    valid = _save(db, monkeypatch, GOOD)
+    bao = _bao(db)["snapshot_id"]
+    other = "600695.SH"
+    wrong_start = START + timedelta(days=1)
+    for symbol, start, end in [
+        (other, START, END),
+        (SYMBOL, *probe.WINDOWS[other]),
+        (SYMBOL, wrong_start, END),
+        (SYMBOL, START, END - timedelta(days=1)),
+    ]:
+        req = source.history_request("daily", symbol, start, end)
+        probe.persist(db, [probe.capture("test", req)])
+    for request, error in [
+        (Request(other, START, END, "d"), "0"),
+        (Request(SYMBOL, wrong_start, END, "d"), "0"),
+        (Request(SYMBOL, START, END, "d"), "network_error"),
+    ]:
+        store(db, Capture(request, datetime.now(UTC), DAILY_FIELDS.split(","), [], error, ""))
+    assert window_evidence(db, {}) == []
+    assert [s.id for s, _ in window_evidence(db, probe.WINDOWS)] == [bao, valid]
+
+
+def test_bad_date_and_unmatched_current_receipts_block_fallback(db, monkeypatch):
+    key = _save(db, monkeypatch, GOOD)
+    with pytest.raises(ValueError, match="unmatched collection receipts"):
+        probe.compare(db, (key + 1,))
+    db.get(RawVendorSnapshot, key).snapshot_date = DAY
+    with pytest.raises(ValueError, match="inconsistent Tushare request"):
+        probe.compare(db)
+
+
+@pytest.fixture
+def pilot(db, monkeypatch):
+    events = []
+    locked = False
+    engine = db.get_bind()
+
+    @contextmanager
+    def lock(*args, **kwargs):
+        nonlocal locked
+        assert not locked
+        events.append("lock")
+        locked = True
+        try:
+            yield
+        finally:
+            locked = False
+            events.append("unlock")
+
+    def connect(url, *, connect_args):
+        assert locked is not connect_args["read_only"]
+        events.append("write" if locked else "read")
+        return engine
+
+    def fetch(request, token):
+        assert not locked
+        events.append(request["api_name"])
+        if request["api_name"] == "stock_st":
+            return {"error": "provider_rejected"}
+        return {"fields": request["fields"].split(","), "items": []}
+
+    def sleep(seconds):
+        assert not locked
+        events.append("sleep")
+
+    config = SimpleNamespace(metadata_db_path=__file__, tushare_token="test")
+    monkeypatch.setattr(cli, "settings", config)
+    monkeypatch.setattr(cli, "duckdb_write_lock", lock)
+    monkeypatch.setattr(cli, "create_engine", connect)
+    monkeypatch.setattr(engine, "dispose", lambda: events.append("dispose"))
+    monkeypatch.setattr(cli, "sleep", sleep)
+    monkeypatch.setattr(probe, "fetch_history", fetch)
+    monkeypatch.setattr(sys, "argv", ["probe", "--collect"])
+    return events
+
+
+def test_locks_only_one_symbol_and_compares_read_only(pilot, capsys):
+    assert cli.main() == 1
+    ids, report = map(json.loads, capsys.readouterr().out.splitlines())
+    assert len(set(ids["receipts"])) == 16
+    assert report["windows"][SYMBOL]["stock_st"]["status"] == "failed"
+    assert pilot.count("sleep") == 15
+    assert [e for e in pilot if e != "sleep"] == [
+        *([*source.FIELDS, "lock", "write", "dispose", "unlock"] * 4),
+        "read",
+        "dispose",
+    ]
+    pilot.clear()
+    sys.argv.extend(["--symbol", SYMBOL, "--endpoint", "daily"])
+    assert cli.main() == 0
+    single, report = map(json.loads, capsys.readouterr().out.splitlines())
+    assert single["receipts"] == ids["receipts"][:1]
+    assert set(report["windows"]) == set(probe.WINDOWS)
+    assert pilot == ["daily", "lock", "write", "dispose", "unlock", "read", "dispose"]
+    pilot.clear()
+    sys.argv[:] = ["probe"]
+    assert cli.main() == 0
+    assert pilot == ["read", "dispose"]
+
+
+def test_interrupted_write_rolls_back_one_symbol_and_replays_safely(db, pilot, monkeypatch, capsys):
+    def interrupt(session, captures):
+        if captures[0]["payload"]["request"]["params"]["ts_code"] != SYMBOL:
+            probe.persist(session, captures[:1])
+            raise RuntimeError("interrupted")
+        return probe.persist(session, captures)
+
+    monkeypatch.setattr(cli, "persist", interrupt)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        cli.main()
+    committed = json.loads(capsys.readouterr().out)["receipts"]
+    assert len(committed) == 4
+    assert pilot[-2:] == ["dispose", "unlock"]
+    assert "read" not in pilot
+    by_id = select(RawVendorSnapshot.id).order_by(RawVendorSnapshot.id)
+    assert db.scalars(by_id).all() == committed
+    assert db.scalar(select(func.count()).select_from(ImportBatch)) == 4
+    db.rollback()
+    monkeypatch.setattr(cli, "persist", probe.persist)
+    assert cli.main() == 1
+    replay = json.loads(capsys.readouterr().out.splitlines()[0])["receipts"]
+    assert replay[:4] == committed
+    assert db.scalar(select(func.count()).select_from(RawVendorSnapshot)) == 16
+    assert db.scalar(select(func.count()).select_from(ImportBatch)) == 16
+
+
+def test_file_lock_timeout_then_collect_and_reopen_read_only(tmp_path, monkeypatch, capsys):
+    with TemporaryDirectory(dir=tmp_path) as directory:
+        path = Path(directory) / "pilot.duckdb"
+        lock = path.parent / "duckdb_write.lock"
+        engine = create_engine(f"duckdb:///{path.as_posix()}")
+        try:
+            _create_raw(engine)
+        finally:
+            engine.dispose()
+        config = SimpleNamespace(metadata_db_path=path, tushare_token="test")
+        monkeypatch.setattr(cli, "settings", config)
+        monkeypatch.setattr(probe, "fetch_history", lambda *args: GOOD)
+        monkeypatch.setattr(
+            sys, "argv", ["probe", "--collect", "--symbol", SYMBOL, "--endpoint", "daily"]
+        )
+        with duckdb_write_lock(lock), monkeypatch.context() as patch:
+            patch.setattr(
+                cli, "duckdb_write_lock", lambda p, **kw: duckdb_write_lock(p, timeout_seconds=0)
+            )
+            with pytest.raises(DuckDbWriteLockTimeout):
+                cli.main()
+            assert not capsys.readouterr().out
+        with cli._session(path, read_only=True) as db:
+            assert db.scalar(select(func.count()).select_from(RawVendorSnapshot)) == 0
+        assert cli.main() == 0
+        ids, report = map(json.loads, capsys.readouterr().out.splitlines())
+        assert ids["receipts"] == [report["windows"][SYMBOL]["daily"]["snapshot_id"]]
+        sys.argv[:] = ["probe"]
+        assert cli.main() == 0
+        assert json.loads(capsys.readouterr().out) == report
 
 
 def test_no_inference_from_suspension_ambiguous_code_or_bad_date():
