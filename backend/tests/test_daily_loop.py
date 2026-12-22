@@ -439,8 +439,10 @@ def test_daily_loop_skips_curated_build_by_default(
     assert job_log_repo.jobs[0].metadata_.get("curated_rebuilt") is None
 
 
+@pytest.mark.parametrize("failed_verification", [False, True])
 def test_daily_loop_rebuilds_curated_when_enabled(
     monkeypatch: pytest.MonkeyPatch,
+    failed_verification: bool,
 ) -> None:
     session = FakeSession()
     job_log_repo = FakeJobLogRepository()
@@ -463,6 +465,8 @@ def test_daily_loop_rebuilds_curated_when_enabled(
 
     def fake_build_prices_qfq_from_db(self: object, db_path: str, **kwargs: object) -> object:
         curated_calls.append((db_path, kwargs))
+        if failed_verification:
+            raise ValueError("staged QFQ verification failed: missing=1")
         from app.lake.curated import CuratedDatasetResult
 
         return CuratedDatasetResult(
@@ -543,9 +547,7 @@ def test_daily_loop_rebuilds_curated_when_enabled(
         job_log_repository=job_log_repo,
     )
 
-    assert result.failed is False
-    assert result.curated_result is not None
-    assert result.curated_result.row_count == 20
+    assert result.failed is failed_verification
     assert len(rebuild_calls) == 1
     assert rebuild_calls[0].get("source_name") == "hithink_finance_dump"
     assert len(curated_calls) == 1
@@ -553,8 +555,20 @@ def test_daily_loop_rebuilds_curated_when_enabled(
     assert curated_calls[0][1].get("factor_source_name") == "hithink_finance_dump"
     assert curated_calls[0][1].get("factor_version") == "v1"
     assert curated_calls[0][1].get("publish") is False
+    assert curated_calls[0][1].get("live_control") is True
     assert curated_calls[0][1].get("connection") is warm_connection
     assert closed_connections == [True]
+    if failed_verification:
+        assert result.curated_result is None
+        assert result.factor_result is None
+        assert not activated and not finalized
+        assert "missing=1" in result.curated_error
+        assert job_log_repo.jobs[0].metadata_["publish_eligible"] is False
+        assert job_log_repo.jobs[0].metadata_["gate_status"] == "blocked"
+        return
+    assert result.curated_result is not None
+    assert result.curated_result.row_count == 20
+    assert job_log_repo.jobs[0].metadata_["curated_control_verified"] is True
     assert activated == ["market-release", "curated-release"]
     assert len(finalized) == 1
     assert job_log_repo.jobs[0].metadata_["curated_rebuilt"] is True

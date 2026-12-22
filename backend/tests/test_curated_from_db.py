@@ -13,6 +13,7 @@ import duckdb
 import pytest
 
 from app.lake import CuratedDatasetResult, CuratedLayer, DataLake
+from app.lake.curated import verify_staged_prices
 
 
 def _seed_db_tables(db_path: Path) -> None:
@@ -171,6 +172,89 @@ def _read(path_glob: str) -> list[dict]:
         return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
     finally:
         connection.close()
+
+
+@pytest.fixture
+def live_prices(tmp_path):
+    with duckdb.connect() as con:
+        con.execute("""
+            ATTACH ':memory:' AS ctrl;
+            CREATE SCHEMA ctrl.market;
+            CREATE SCHEMA market;
+            CREATE TABLE ctrl.market.daily_bar AS
+            SELECT '980092.SZ' AS symbol, 'index' AS security_type,
+                   DATE '2026-01-05' + i::INT AS trade_date,
+                   'none' AS adjust_type, 'trusted' AS quality_status, false AS is_suspect,
+                   10::DECIMAL(18,4) AS open, 11::DECIMAL(18,4) AS high,
+                   9::DECIMAL(18,4) AS low, 10::DECIMAL(18,4) AS close,
+                   100 AS volume, 1000 AS amount, NULL::DECIMAL(12,6) AS turnover_rate
+            FROM range(3) r(i);
+            CREATE TABLE market.daily_bar AS SELECT * FROM ctrl.market.daily_bar;
+            DELETE FROM ctrl.market.daily_bar WHERE trade_date='2026-01-05';
+            CREATE TABLE ctrl.market.adjustment_factor AS
+            SELECT symbol, trade_date, 'qfq' AS adjust_type, 'hithink_finance_dump' AS source_name,
+                   'v1' AS version, 'trusted' AS quality_status,
+                   (CASE WHEN trade_date='2026-01-06' THEN 0.9 ELSE 1 END)::DECIMAL(24,10)
+                   AS factor
+            FROM ctrl.market.daily_bar;
+            CREATE TABLE market.archived_adjustment_factor AS
+            SELECT * REPLACE ((trade_date-1) AS trade_date,
+                (CASE WHEN trade_date='2026-01-06' THEN 0.75 ELSE 1 END)::DECIMAL(24,10)
+                AS factor)
+            FROM ctrl.market.adjustment_factor
+        """)
+        layer = CuratedLayer(DataLake(tmp_path))
+
+        def stage():
+            return layer.build_prices_qfq_from_db(
+                ":memory:", connection=con, publish=False, live_control=True
+            )
+
+        yield con, stage, layer
+
+
+def test_live_qfq_rebases_prefix_preserves_types_and_checks_actual_files(live_prices):
+    con, stage, _ = live_prices
+    result = stage()
+    assert result.row_count == 3
+    rows = _read((Path(result.path) / "**/*.parquet").as_posix())
+    assert [r["close"] for r in rows] == [Decimal("6.75"), Decimal("9"), Decimal("10")]
+    assert {r["security_type"] for r in rows} == {"index"}
+    con.execute("UPDATE ctrl.market.daily_bar SET close=9.5")
+    with pytest.raises(ValueError, match="changed=2"):
+        verify_staged_prices(
+            con, Path(result.path), source="hithink_finance_dump", version="v1"
+        )
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("DELETE FROM market.archived_adjustment_factor WHERE trade_date='2026-01-06'",
+         "invalid QFQ overlap"),
+        ("DELETE FROM ctrl.market.adjustment_factor WHERE trade_date='2026-01-07'",
+         "missing=1"),
+        ("UPDATE ctrl.market.daily_bar SET is_suspect=true", "unsafe=2"),
+        ("UPDATE ctrl.market.daily_bar SET turnover_rate=0", "changed=2"),
+        ("UPDATE ctrl.market.adjustment_factor SET factor=0", "invalid QFQ overlap"),
+        ("UPDATE ctrl.market.adjustment_factor SET version='v2'", "missing=1"),
+        ("INSERT INTO market.daily_bar SELECT * FROM market.daily_bar", "duplicate_or_invalid="),
+        ("""INSERT INTO market.daily_bar
+              SELECT * REPLACE (DATE '2026-01-08' AS trade_date)
+              FROM market.daily_bar LIMIT 1;
+            INSERT INTO market.archived_adjustment_factor
+              SELECT * REPLACE (DATE '2026-01-08' AS trade_date)
+              FROM market.archived_adjustment_factor LIMIT 1""", "missing=1"),
+    ],
+)
+def test_invalid_staging_never_replaces_active(live_prices, change, message):
+    con, stage, layer = live_prices
+    original = layer.publish_prices_qfq(stage())
+    con.execute(change)
+    with pytest.raises((ValueError, duckdb.InvalidInputException), match=message):
+        stage()
+    assert not list(layer.root.glob(".prices_qfq.tmp-*"))
+    assert len(_read((Path(original.path) / "**/*.parquet").as_posix())) == 3
 
 
 def test_build_prices_qfq_from_db_uses_real_turnover_rate(tmp_path) -> None:

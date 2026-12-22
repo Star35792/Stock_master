@@ -297,7 +297,9 @@ V1 稳定后已经扩展出的能力：
 - `app/repositories/research_read.py` 的 `WarmResearchReadRepository` 是 ORM 仓库的只读孪生实现，暴露 `list_daily_bars` / `list_factor_values` / `load_execution_calendar` / `coverage` / `total_trading_days` / `max_exported_date` / `tradability_coverage`。日线读取时会用 `app/market/price_limit.py` 补齐 `limit_up` / `limit_down`（对缺少供应商限价的记录推导，不据此声称历史状态证据完整）。
 - `app/services/backtest.py` 与 `app/services/strategy_research.py` 通过 `_research_read()` / `_factor_read()` 上下文管理器切换数据源，`research_read_source=warm|control`。**单元测试固定用 `control`**（`tests/conftest.py` 设置 `RESEARCH_READ_SOURCE=control`），否则临时测试库无法自己 ATTACH 自己。
 - 两道 fail-closed 闸门：`research_min_trading_days`（默认 200，release 被截断时直接失败）与「窗口末日不得超过 `max_exported_date`」。不要为了让回测跑起来而调低它们。
-- 温层连接默认 `attach_control=False`，即纯 Parquet 连接，不 ATTACH 控制面文件——DuckDB 不允许同一文件被两个句柄打开（其中一个为读写）时报 `Unique file handle conflict`。`market.corporate_action` 与 `market.trading_calendar` 因此仍走 ORM（这两张表未被瘦身，持有完整历史）。
+- 回测和策略研究入口显式使用 `attach_control=False`，纯 Parquet 读取避免 DuckDB 句柄冲突。公司行为与日历另走 ORM。冻结研究输入还要固定 release tag。指定 tag 并附加控制库时，仍沿用旧的表级日期尾窗，不能视作冻结快照。
+- `WarmLayerStore.connect()` 默认附加控制库。未指定 tag 时，连接只解析一次最新成功父链。日线、复权因子、因子值、财报按各表完整业务键合并，已发布同键优先，控制库只补缺键，包括早于导出末日的补录。修订同键仍须经受控 delta 发布。原始日线仅对非空 ID 补缺并检查可比字段冲突，旧版空 ID 可能折叠，不能用联读总数认证 raw 完整性。
+- 日级前复权重算显式启用 `live_control=True`。同键采用本轮控制库因子，历史前缀通过独立归档视图与控制库在重叠日换算。暂存文件通过[复权校验](../data/quality-validation-and-repair.md#47-复权口径)后才能交给因子服务。该路径不会改写温层父链。
 - 子 release 只发布变更表，其余表通过 `WarmLayerStore.base_release_tag` 从父 release 继承，避免每次复制约 700 MB Parquet。
 - release 中每张表显式标记 `snapshot` 或 `delta`：snapshot 完整覆盖祖先同表，delta 与祖先按业务键合并且新层优先，禁止父子 `UNION ALL` 产生重复事实。导出目标目录已存在时 fail-closed，必须换新 release tag；失败 summary 的 `all_ok=false` 不会成为最新事实源。
 - 控制面 CTAS 收缩不保留序列/default；`initialize_database` 与收缩脚本会按保留表最大 ID 重建模型序列并恢复列默认值，避免收缩后重复 ID 或下一次 ORM 写入失败。

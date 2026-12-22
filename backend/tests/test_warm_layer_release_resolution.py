@@ -99,6 +99,69 @@ def warm_root(tmp_path: Path) -> Path:
     return root
 
 
+def test_live_backfill_uses_entire_key_without_changing_pinned_reads(warm_root, tmp_path):
+    first, last = _TRADE_DATES
+    _write_release(
+        warm_root, "r1",
+        tables={"market.daily_bar": [("A", first, 1), ("A", last, 2)],
+                "factor.factor_value": [("A", last, 3)]},
+    )
+    _write_release(
+        warm_root, "r2", base="r1", tables={"market.daily_bar": [("A", first, 4)]}
+    )
+    path = tmp_path / "ctrl.duckdb"
+    with duckdb.connect(str(path)) as c:
+        c.execute("""
+            CREATE SCHEMA market;
+            CREATE SCHEMA factor;
+            CREATE TABLE market.daily_bar AS
+            SELECT * FROM (VALUES
+                ('A', DATE '2026-01-05', 99, 'none'),
+                ('A', DATE '2026-01-05', 5, 'qfq'),
+                ('B', DATE '2026-01-05', 6, 'none'),
+                ('B', DATE '2026-01-06', 7, 'none'),
+                ('B', DATE '2026-01-07', 8, 'none')
+            ) t(symbol, trade_date, value, adjust_type);
+            CREATE TABLE factor.factor_value AS
+            SELECT 'A' symbol, DATE '2026-01-06' trade_date, 8 AS "value",
+                'test_factor' factor_name, 'v2' factor_version;
+            CREATE TABLE market.adjustment_factor AS SELECT 'B' symbol
+        """)
+    store = WarmLayerStore(warm_root)
+    values = "SELECT value FROM market.daily_bar ORDER BY value"
+    with store.connect(path) as c:
+        assert c.execute(values).fetchall() == [(2,), (4,), (5,), (6,), (7,), (8,)]
+        assert c.execute("SELECT count(*) FROM factor.factor_value").fetchone() == (2,)
+        assert c.execute("SELECT * FROM market.adjustment_factor").fetchone() == ("B",)
+        assert not c.execute("SELECT * FROM market.archived_adjustment_factor").fetchall()
+    with store.connect(path, release_tag="r2") as c:
+        assert c.execute(values).fetchall() == [(2,), (4,), (8,)]
+    with store.connect(attach_control=False) as c:
+        assert c.execute(values).fetchall() == [(2,), (4,)]
+
+
+@pytest.mark.parametrize("conflict", ["duplicate", "reuse"])
+def test_live_raw_rejects_ambiguous_receipt(warm_root, tmp_path, conflict):
+    _write_release(
+        warm_root, "r1", tables={"raw.daily_bar": [("A", _TRADE_DATES[0], 1)]},
+        extra_columns={"raw.daily_bar": [("id", "1")]},
+    )
+    path = tmp_path / "ctrl.duckdb"
+    with duckdb.connect(str(path)) as c:
+        c.execute("""
+            CREATE SCHEMA raw;
+            CREATE TABLE raw.daily_bar AS SELECT 2 AS id, 'B' AS symbol,
+                DATE '2026-01-05' AS trade_date, 2 AS "value"
+        """)
+        if conflict == "duplicate":
+            c.execute("INSERT INTO raw.daily_bar SELECT * FROM raw.daily_bar")
+        else:
+            c.execute("UPDATE raw.daily_bar SET id=1")
+    with WarmLayerStore(warm_root).connect(path) as c:
+        with pytest.raises(duckdb.InvalidInputException, match="ambiguous raw.daily_bar"):
+            c.execute("SELECT * FROM raw.daily_bar").fetchall()
+
+
 def test_table_absent_from_chain_is_skipped_not_fatal(warm_root: Path) -> None:
     """A table missing from the whole chain must not break the connection.
 

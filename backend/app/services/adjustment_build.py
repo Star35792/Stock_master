@@ -27,6 +27,7 @@ class AdjustmentBuildService:
         version: str = PRODUCTION_ADJUSTMENT_FACTOR_VERSION,
         qfq_start_date: date | None = None,
         release_id: str | None = None,
+        target_date: date | None = None,
     ) -> AdjustmentBuildResult:
         if not source_name.strip():
             raise ValueError("source_name must not be empty")
@@ -38,8 +39,17 @@ class AdjustmentBuildService:
             "version": version,
             "qfq_start_date": qfq_start_date,
             "release_id": release_id,
+            "include_funds": source_name == PRODUCTION_ADJUSTMENT_FACTOR_SOURCE,
         }
         try:
+            if target_date is not None:
+                last_bar = db.scalar(text(
+                    "SELECT max(trade_date) FROM market.daily_bar WHERE adjust_type='none'"
+                ))
+                if last_bar != target_date:
+                    raise ValueError(f"QFQ cutoff mismatch: {last_bar} != {target_date}")
+            if params["include_funds"] and db.scalar(text(_INVALID_FUND_ACTIONS)):
+                raise ValueError("unverified ETF distribution or missing ex-date price")
             # Use upsert instead of DELETE+INSERT. DuckDB does not make rows
             # deleted in the same transaction invisible to a subsequent INSERT
             # into the same unique index, so an upsert avoids the resulting
@@ -62,7 +72,42 @@ class AdjustmentBuildService:
         )
 
 
-_BUILD_FACTORS_SQL = """
+# These series have independently reconciled distributions. Never attribute
+# another vendor's general stock events to the selected source.
+_FUND_SOURCE = """(
+    (e.symbol = '510300.SH' AND e.source_name = '510300_fund_notice_reconciled')
+ OR (e.symbol = '511010.SH' AND e.source_name = 'sse_511010_reconciled')
+)"""
+
+_INVALID_FUND_ACTIONS = f"""
+WITH sessions AS (
+    SELECT trade_date, lag(trade_date) OVER (ORDER BY trade_date) AS prior_day
+    FROM market.trading_calendar WHERE exchange='SH' AND is_open
+)
+SELECT count(*) FROM (
+    SELECT e.symbol, e.ex_date
+    FROM market.corporate_action e
+    LEFT JOIN market.security s ON s.symbol=e.symbol
+    LEFT JOIN sessions t ON t.trade_date=e.ex_date
+    LEFT JOIN market.daily_bar p ON p.symbol=e.symbol AND p.trade_date=t.prior_day
+        AND p.adjust_type='none' AND p.quality_status='trusted'
+    LEFT JOIN market.daily_bar x ON x.symbol=e.symbol AND x.trade_date=e.ex_date
+        AND x.adjust_type='none' AND x.quality_status='trusted'
+    WHERE s.security_type='etf' OR e.symbol IN ('510300.SH','511010.SH')
+    GROUP BY e.symbol, e.ex_date
+    HAVING count(*) <> 1 OR NOT bool_and(coalesce(
+        {_FUND_SOURCE} AND s.security_type='etf'
+        AND p.security_type='etf' AND x.security_type='etf'
+        AND NOT coalesce(p.is_suspect,false) AND NOT coalesce(x.is_suspect,false)
+        AND e.action_type='cash_dividend' AND e.cash_dividend>0
+        AND e.record_date=t.prior_day AND e.payment_date>=e.ex_date
+        AND p.close>e.cash_dividend AND x.close>0
+        AND coalesce(e.bonus_share_ratio,0)=0 AND coalesce(e.transfer_share_ratio,0)=0
+        AND coalesce(e.rights_issue_ratio,0)=0 AND coalesce(e.split_ratio,0)=0, false))
+)
+"""
+
+_BUILD_FACTORS_SQL = f"""
 INSERT INTO market.adjustment_factor (
     symbol, trade_date, adjust_type, factor, source_name, version, release_id, quality_status
 )
@@ -91,10 +136,11 @@ WITH effective_events AS (
         WHERE d.symbol = e.symbol
           AND d.adjust_type = 'none'
           AND d.trade_date < next_bar.trade_date
+          AND (NOT :include_funds OR NOT {_FUND_SOURCE} OR d.trade_date=e.record_date)
         ORDER BY d.trade_date DESC
         LIMIT 1
     ) prev_bar ON true
-    WHERE e.source_name = :source_name
+    WHERE e.source_name = :source_name OR (:include_funds AND {_FUND_SOURCE})
 ), event_ratios AS (
     SELECT
         symbol,

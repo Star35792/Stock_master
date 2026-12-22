@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -318,6 +319,7 @@ def run_daily_loop(
                     db,
                     source_name=PRODUCTION_ADJUSTMENT_FACTOR_SOURCE,
                     version=adjustment_version,
+                    target_date=today,
                 )
                 db.commit()
             except Exception as exc:  # noqa: BLE001 - log and surface
@@ -329,7 +331,12 @@ def run_daily_loop(
                     job_log=job,
                     status="failed",
                     error_message=error_message,
-                    metadata=job.metadata_,
+                    metadata={
+                        **(job.metadata_ or {}),
+                        "publish_eligible": False,
+                        "gate_status": "blocked",
+                        "reason_codes": ["ADJUSTMENT_BUILD_FAILED"],
+                    },
                 )
                 db.commit()
                 logger.exception("Daily loop failed at curated build stage")
@@ -342,6 +349,7 @@ def run_daily_loop(
     engine.dispose(close=True)
 
     if settings.factor_reads_curated and factor_adjust_type == "qfq":
+        staged_path = None
         try:
             db_path = str(Path(settings.metadata_db_path).resolve())
             # Use the warm-layer connection so that prices_qfq is rebuilt from
@@ -356,7 +364,9 @@ def run_daily_loop(
                     factor_version=adjustment_version,
                     connection=warm_con,
                     publish=False,
+                    live_control=True,
                 )
+                staged_path = Path(curated_result.path)
             finally:
                 warm_con.close()
             curated_manifest = ReleaseService.build_parquet_manifest(
@@ -367,6 +377,7 @@ def run_daily_loop(
             result.curated_result = curated_result
             curated_metadata = {
                 "curated_rebuilt": True,
+                "curated_control_verified": True,
                 "adjustment_factor_rows": adjustment.factor_rows,
                 "adjustment_qfq_bar_rows": adjustment.qfq_bar_rows,
                 "curated_path": curated_result.path,
@@ -377,6 +388,8 @@ def run_daily_loop(
                 "curated_manifest": curated_manifest,
             }
         except Exception as exc:  # noqa: BLE001 - log and surface
+            if staged_path is not None and staged_path.name.startswith(".prices_qfq.tmp-"):
+                _cleanup(staged_path)
             error_message = f"curated build failed: {type(exc).__name__}: {exc}"
             result.curated_error = error_message
             result.failed = True
@@ -388,13 +401,24 @@ def run_daily_loop(
                         job_log=job,
                         status="failed",
                         error_message=error_message,
-                        metadata=job.metadata_,
+                        metadata={
+                            **(job.metadata_ or {}),
+                            "publish_eligible": False,
+                            "gate_status": "blocked",
+                            "reason_codes": ["CURATED_BUILD_FAILED"],
+                        },
                     )
                     db.commit()
             logger.exception("Daily loop failed at curated build stage")
             return result
 
-    with session_factory() as db:
+    with ExitStack() as cleanup, session_factory() as db:
+        if result.curated_result is not None:
+            # After a successful swap the staging path no longer exists. On
+            # every other exit, including pending-release errors, it is ours.
+            path = Path(result.curated_result.path)
+            if path.name.startswith(".prices_qfq.tmp-"):
+                cleanup.callback(_cleanup, path)
         job_id = job.id
         job = repo.get(db, job_id)
         if job is None:
@@ -732,11 +756,6 @@ def run_daily_loop(
             metadata=job.metadata_,
         )
         db.commit()
-
-    if result.failed and result.curated_result is not None:
-        staged_path = Path(result.curated_result.path)
-        if staged_path.name.startswith(".prices_qfq.tmp-"):
-            _cleanup(staged_path)
 
     logger.info(
         "Daily loop completed: failed=%s sync_trusted=%s factor_rows=%s alternative=%s",

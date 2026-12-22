@@ -102,6 +102,120 @@ class PricesQfqPublishTransaction:
     retired_path: str | None
 
 
+def _live_factors(
+    con: duckdb.DuckDBPyConnection, source: str, version: str
+) -> None:
+    """Rebase the older prefix onto the current production factor at the seam.
+
+    A new ex-date changes *every* earlier forward adjustment. Preserve the
+    published ratios up to the first overlapping control date, then use the
+    recalculated control series. Do not mutate any archived release.
+    """
+    con.execute(
+        """
+        CREATE OR REPLACE TEMP TABLE live_qfq AS
+        WITH hot AS (
+            SELECT symbol, trade_date, factor FROM ctrl.market.adjustment_factor
+            WHERE adjust_type='qfq' AND source_name=$source AND version=$version
+              AND quality_status='trusted'
+        ), first_hot AS (
+            SELECT symbol, min(trade_date) AS cut, first(factor ORDER BY trade_date) AS current_f
+            FROM hot GROUP BY symbol
+        ), archive AS (
+            SELECT f.symbol, f.trade_date, f.factor, h.cut, h.current_f,
+                max(f.factor) FILTER (WHERE f.trade_date=h.cut) OVER (
+                    PARTITION BY f.symbol
+                ) AS prior_f
+            FROM market.archived_adjustment_factor f LEFT JOIN first_hot h USING(symbol)
+            WHERE f.adjust_type='qfq' AND f.source_name=$source AND f.version=$version
+              AND f.quality_status='trusted' AND (h.cut IS NULL OR f.trade_date<=h.cut)
+        )
+        SELECT symbol, trade_date, factor FROM hot
+        UNION ALL
+        SELECT symbol, trade_date,
+            CASE WHEN cut IS NULL OR prior_f=current_f THEN factor
+                 WHEN prior_f IS NULL OR prior_f<=0 OR current_f<=0
+                    THEN error('invalid QFQ overlap for ' || symbol)
+                 ELSE CAST((
+                    (CAST(factor*10000000000 AS HUGEINT)*CAST(current_f*10000000000 AS HUGEINT)
+                      + CAST(prior_f*10000000000 AS HUGEINT)//2)
+                    // CAST(prior_f*10000000000 AS HUGEINT)
+                 ) * 0.0000000001 AS DECIMAL(24,10)) END AS factor
+        FROM archive WHERE cut IS NULL OR trade_date<cut
+        """,
+        {"source": source, "version": version},
+    )
+
+
+def verify_staged_prices(
+    con: duckdb.DuckDBPyConnection, path: Path, *, source: str, version: str
+) -> int:
+    """Compare the actual staging files with control facts, independent of the warm views."""
+    files = (path / "**/*.parquet").as_posix()
+    # Audit keys across the entire release, not just the control window. Keep
+    # the wide DECIMAL price columns out of this full-history hash join.
+    missing_keys, extra_keys, invalid = con.execute(
+        """
+        WITH expected AS (
+            SELECT symbol, trade_date FROM market.daily_bar
+            WHERE adjust_type='none' AND quality_status='trusted'
+                AND NOT coalesce(is_suspect,false)
+        ), staged AS (
+            SELECT symbol, trade_date, count(*) AS copies, count(qfq_factor) AS factors,
+                   min(qfq_factor) AS min_factor
+            FROM read_parquet($files, hive_partitioning=false)
+            GROUP BY symbol, trade_date
+        )
+        SELECT count(*) FILTER (x.symbol IS NULL), count(*) FILTER (e.symbol IS NULL),
+               count(*) FILTER (x.copies<>1 OR x.factors<>1 OR x.min_factor<=0)
+        FROM expected e FULL JOIN staged x USING(symbol, trade_date)
+        """,
+        {"files": files},
+    ).fetchone()
+    if missing_keys or extra_keys or invalid:
+        raise ValueError(
+            f"staged QFQ key verification failed: missing={missing_keys}, extra={extra_keys}, "
+            f"duplicate_or_invalid={invalid}"
+        )
+    checked, missing, unsafe, changed = con.execute(
+        """
+        WITH facts AS (
+            SELECT d.*, a.factor, a.quality_status AS factor_status
+            FROM ctrl.market.daily_bar d LEFT JOIN ctrl.market.adjustment_factor a
+              ON a.symbol=d.symbol AND a.trade_date=d.trade_date AND a.adjust_type='qfq'
+             AND a.source_name=$source AND a.version=$version
+            WHERE d.adjust_type='none'
+        ), compared AS (
+            SELECT d.quality_status='trusted' AND NOT coalesce(d.is_suspect,false) AS eligible,
+                x.symbol IS NOT NULL AS present,
+                d.factor IS NULL OR d.factor<=0 OR d.factor_status IS DISTINCT FROM 'trusted'
+                OR x.qfq_factor IS DISTINCT FROM d.factor
+                OR x.security_type IS DISTINCT FROM d.security_type
+                OR x.open IS DISTINCT FROM d.open*d.factor
+                OR x.high IS DISTINCT FROM d.high*d.factor
+                OR x.low IS DISTINCT FROM d.low*d.factor
+                OR x.close IS DISTINCT FROM d.close*d.factor
+                OR x.volume IS DISTINCT FROM d.volume
+                OR x.amount IS DISTINCT FROM d.amount
+                OR x.turnover_rate IS DISTINCT FROM d.turnover_rate AS differs
+            FROM facts d LEFT JOIN read_parquet($files, hive_partitioning=false) x
+            USING(symbol, trade_date)
+        )
+        SELECT count(*) FILTER (eligible), count(*) FILTER (eligible AND NOT present),
+               count(*) FILTER (eligible IS NOT TRUE AND present),
+               count(*) FILTER (eligible AND present AND differs)
+        FROM compared
+        """,
+        {"files": files, "source": source, "version": version},
+    ).fetchone()
+    if not checked or missing or unsafe or changed:
+        raise ValueError(
+            f"staged QFQ verification failed: checked={checked}, missing={missing}, "
+            f"unsafe={unsafe}, changed={changed}"
+        )
+    return checked
+
+
 class CuratedLayer:
     """Builds analysis-ready datasets from the raw lake and vendor sources."""
 
@@ -152,6 +266,7 @@ class CuratedLayer:
         factor_version: str | None = PRODUCTION_ADJUSTMENT_FACTOR_VERSION,
         connection: duckdb.DuckDBPyConnection | None = None,
         publish: bool = True,
+        live_control: bool = False,
     ) -> CuratedDatasetResult:
         """Materialize forward-adjusted OHLCV from live DuckDB tables.
 
@@ -183,9 +298,7 @@ class CuratedLayer:
         connection = connection or duckdb.connect(db_path)
         try:
             connection.execute("SET threads = 1")
-            stats_sql = f"""
-                SELECT count(*), min(trade_date), max(trade_date)
-                FROM {daily_table} d
+            factor_join = f"""
                 JOIN LATERAL (
                     SELECT af.factor
                     FROM market.adjustment_factor af
@@ -197,21 +310,24 @@ class CuratedLayer:
                     ORDER BY af.updated_at DESC, af.id DESC
                     LIMIT 1
                 ) f ON true
-                WHERE {qualified_filter}
-                """
-            stats = connection.execute(
-                stats_sql,
-                {
-                    "factor_source_name": factor_source_name,
-                    **({"factor_version": factor_version} if factor_version else {}),
-                },
-            ).fetchone()
+            """
+            params = {"factor_source_name": factor_source_name}
+            if factor_version:
+                params["factor_version"] = factor_version
+            if live_control:
+                if not factor_version or own_connection or publish:
+                    raise ValueError("live QFQ requires a pinned version and staged warm build")
+                _live_factors(connection, factor_source_name, factor_version)
+                factor_join = "JOIN live_qfq f ON f.symbol=d.symbol AND f.trade_date=d.trade_date"
+                params = {}
+                qualified_filter += " AND NOT coalesce(d.is_suspect, false)"
+            type_sql = "d.security_type" if live_control else security_type_case_sql("d.symbol")
             connection.execute(
                 f"""
                 COPY (
                     SELECT
                         d.symbol,
-                        {security_type_case_sql("d.symbol")} AS security_type,
+                        {type_sql} AS security_type,
                         d.trade_date,
                         d.open * f.factor AS open,
                         d.high * f.factor AS high,
@@ -222,17 +338,7 @@ class CuratedLayer:
                         f.factor AS qfq_factor,
                         year(d.trade_date) AS year, month(d.trade_date) AS month
                     FROM {daily_table} d
-                    JOIN LATERAL (
-                        SELECT af.factor
-                        FROM market.adjustment_factor af
-                        WHERE af.symbol = d.symbol
-                          AND af.trade_date = d.trade_date
-                          AND af.adjust_type = 'qfq'
-                          AND af.source_name = $factor_source_name
-                          {factor_version_filter}
-                        ORDER BY af.updated_at DESC, af.id DESC
-                        LIMIT 1
-                    ) f ON true
+                    {factor_join}
                     WHERE {qualified_filter}
                     ORDER BY d.symbol, d.trade_date
                 ) TO $temp_target (
@@ -242,11 +348,18 @@ class CuratedLayer:
                 )
                 """,
                 {
-                    "factor_source_name": factor_source_name,
-                    **({"factor_version": factor_version} if factor_version else {}),
+                    **params,
                     "temp_target": str(temp_target),
                 },
             )
+            stats = connection.execute(
+                "SELECT count(*), min(trade_date), max(trade_date) FROM read_parquet(?)",
+                [(temp_target / "**/*.parquet").as_posix()],
+            ).fetchone()
+            if live_control:
+                verify_staged_prices(
+                    connection, temp_target, source=factor_source_name, version=factor_version
+                )
         except Exception:
             _cleanup(temp_target)
             raise

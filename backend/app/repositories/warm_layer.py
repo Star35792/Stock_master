@@ -53,9 +53,18 @@ WARM_TABLES: frozenset[tuple[str, str]] = frozenset(
     }
 )
 
-# Date column used to merge the Parquet warm layer with the control-plane hot
-# window for each warm table.  The cutoff is ``MAX(date_col)`` in the exported
-# Parquet; rows in the control plane with a later date are UNIONed on top.
+# Explicit releases retain their original date-tail contract. The live view
+# also needs corrections and backfills that are older than the exported tail.
+_LIVE_KEYED_TABLES = frozenset(
+    {
+        ("market", "daily_bar"),
+        ("market", "adjustment_factor"),
+        ("factor", "factor_value"),
+        ("fundamental", "financial_statement"),
+        ("raw", "daily_bar"),
+    }
+)
+
 WARM_TABLE_DATE_COLUMNS: dict[tuple[str, str], str] = {
     ("market", "daily_bar"): "trade_date",
     ("market", "adjustment_factor"): "trade_date",
@@ -137,6 +146,22 @@ def _aligned_select(columns: list[str], glob_columns: list[str]) -> str:
         else:
             parts.append(f"NULL AS {column}")
     return ", ".join(parts)
+
+
+def _raw_identity_guard(columns: list[str], control_rank: int) -> str:
+    """Do not let ranking choose an arbitrary receipt for a reused raw id."""
+    checks = [
+        f"count(*) FILTER (__release_rank={control_rank}) OVER (PARTITION BY id)>1"
+    ]
+    for field in ("symbol", "trade_date", "source_name", "batch_id", "row_hash"):
+        if field in columns:
+            checks.append(
+                f"min({field}) OVER (PARTITION BY id)<>max({field}) OVER (PARTITION BY id)"
+            )
+    return (
+        "CASE WHEN id IS NOT NULL AND (" + " OR ".join(checks) + ") "
+        "THEN error('ambiguous raw.daily_bar id: ' || id) ELSE true END"
+    )
 
 
 class WarmLayerStore:
@@ -370,12 +395,13 @@ class WarmLayerStore:
         if attach_control and not control_db.exists():
             raise FileNotFoundError(f"control-plane database not found: {control_db}")
 
-        _ = self.release_path(release_tag)
+        resolved_tag = self.release_path(release_tag).name
         con = duckdb.connect(":memory:")
         con.execute("SET threads = 1")
 
         # Attach the control-plane database READ_ONLY when present so this
         # connection can never write through the warm path.
+        control_tables = set()
         if attach_control:
             attach_options = "(READ_ONLY)" if read_only else ""
             con.execute(f"ATTACH '{control_db}' AS ctrl {attach_options}")
@@ -396,6 +422,7 @@ class WarmLayerStore:
                     """
                 ).fetchall()
                 table_rows.extend((schema, row[0]) for row in rows)
+            control_tables = set(table_rows)
             # Warm tables that do not exist in the control plane are still
             # exposed: a Parquet-only release (e.g. a research dataset) has no
             # control-plane counterpart, so enumerating the control catalog
@@ -421,11 +448,23 @@ class WarmLayerStore:
                 )
                 continue
 
-            globs = self.table_globs(schema, table_name, release_tag)
+            globs = self.table_globs(schema, table_name, resolved_tag)
+            live = (
+                release_tag is None
+                and (schema, table_name) in _LIVE_KEYED_TABLES
+                and (schema, table_name) in control_tables
+            )
             if not globs:
-                # This table is absent from the whole release chain.  Skip it
-                # instead of pointing DuckDB at a non-existent path: a new
-                # warm table must not break the releases that do not carry it.
+                if live:
+                    con.execute(
+                        f"CREATE VIEW {schema}.{table_name} AS "
+                        f"SELECT * FROM ctrl.{schema}.{table_name}"
+                    )
+                    if table_name == "adjustment_factor":
+                        con.execute(
+                            "CREATE VIEW market.archived_adjustment_factor AS "
+                            "SELECT * FROM ctrl.market.adjustment_factor WHERE false"
+                        )
                 continue
             parquet_globs = [f"{g.as_posix()}/**/*.parquet" for g in globs]
             # Parquet files include hive partition columns (trade_year,
@@ -481,30 +520,44 @@ class WarmLayerStore:
                     f"{missing_keys}"
                 )
             key_sql = ", ".join(key_columns)
+            guard = "true"
+            # Explicitly pinned readers must not acquire present-day backfills.
+            # For the current dataset add the control rows to the same ranking
+            # as the releases. Never reintroduce a superseded ancestor.
+            if live:
+                if table_name == "adjustment_factor":
+                    # The seam needs two independent observations. The joined
+                    # view could otherwise match a new control row to itself.
+                    con.execute(f"""
+                        CREATE VIEW market.archived_adjustment_factor AS
+                        SELECT {col_sql} FROM ({parquet_union})
+                        QUALIFY row_number() OVER (
+                            PARTITION BY {key_sql} ORDER BY __release_rank
+                        ) = 1
+                    """)
+                # Raw surrogate ids exist only for the linked subset of legacy
+                # history. A NULL id cannot identify a control-plane backfill.
+                where = ""
+                if schema == "raw":
+                    guard = _raw_identity_guard(columns, len(parquet_globs))
+                    where = " WHERE id IS NOT NULL"
+                parquet_union += (
+                    f" UNION ALL SELECT {col_sql}, {len(parquet_globs)} AS __release_rank"
+                    f" FROM ctrl.{schema}.{table_name}{where}"
+                )
             parquet_selects = f"""
                 SELECT {col_sql}
                 FROM ({parquet_union})
-                QUALIFY row_number() OVER (
+                QUALIFY {guard} AND row_number() OVER (
                     PARTITION BY {key_sql}
                     ORDER BY __release_rank
                 ) = 1
             """
-            if attach_control:
+            if attach_control and not live:
                 # A warm table may exist only in Parquet (a research dataset
                 # has no control-plane counterpart).  Detect that case instead
                 # of unioning against a table that does not exist.
-                control_has_table = con.execute(
-                    """
-                    SELECT count(*)
-                    FROM information_schema.tables
-                    WHERE table_catalog = 'ctrl'
-                      AND table_schema = ?
-                      AND table_name = ?
-                      AND table_type = 'BASE TABLE'
-                    """,
-                    [schema, table_name],
-                ).fetchone()[0]
-                if not control_has_table:
+                if (schema, table_name) not in control_tables:
                     con.execute(
                         f"""
                         CREATE OR REPLACE VIEW {schema}.{table_name} AS
