@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Header, HTTPException, Path, status
 
 from app.api.dependencies import DatabaseSession
+from app.api.routes._paper_write import serialize_paper_write
 from app.schemas.approval import (
     PaperExecutionApprovalCreateRequest,
     PaperExecutionApprovalRead,
@@ -21,6 +22,7 @@ from app.services.paper_execution import (
     PaperExecutionNotFound,
     PaperExecutionService,
 )
+from app.services.trading_circuit import TradingHalted
 
 router = APIRouter(tags=["paper-execution-approvals"])
 service = PaperExecutionApprovalService()
@@ -32,6 +34,7 @@ execution_service = PaperExecutionService()
     response_model=PaperExecutionApprovalRead,
     status_code=status.HTTP_201_CREATED,
 )
+@serialize_paper_write
 def create_paper_execution_approval(
     db: DatabaseSession,
     risk_check_id: Annotated[int, Path(gt=0)],
@@ -60,7 +63,7 @@ def create_paper_execution_approval(
     except PaperApprovalNotFound as exc:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    except PaperApprovalConflict as exc:
+    except (PaperApprovalConflict, TradingHalted) as exc:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except PaperApprovalValidationError as exc:
@@ -92,6 +95,7 @@ def get_paper_execution_approval(
     "/paper-execution-approvals/{approval_id}/revoke",
     response_model=PaperExecutionApprovalRead,
 )
+@serialize_paper_write
 def revoke_paper_execution_approval(
     db: DatabaseSession,
     approval_id: Annotated[int, Path(gt=0)],
@@ -132,6 +136,7 @@ def revoke_paper_execution_approval(
     response_model=PaperExecutionRead,
     status_code=status.HTTP_201_CREATED,
 )
+@serialize_paper_write
 def execute_paper_approval(
     db: DatabaseSession,
     approval_id: Annotated[int, Path(gt=0)],
@@ -159,6 +164,9 @@ def execute_paper_approval(
     except PaperExecutionNotFound as exc:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except TradingHalted as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except PaperExecutionConflict as exc:
         db.rollback()
         detail: str | dict[str, str | int] = str(exc)

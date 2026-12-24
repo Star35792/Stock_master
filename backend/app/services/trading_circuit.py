@@ -165,6 +165,7 @@ class TradingCircuitService:
         prior_equity: Decimal,
         current_equity: Decimal,
         valuation_date: date,
+        account_id: int | None = None,
     ) -> bool:
         """Halt automatically when a single-day loss breaches the configured limit.
 
@@ -183,14 +184,14 @@ class TradingCircuitService:
         current = Decimal(current_equity)
         if prior <= 0:
             return False
-        loss_ratio = (current - prior) / prior
-        if -loss_ratio < Decimal(circuit.daily_loss_ratio_limit):
+        if prior - current < prior * Decimal(circuit.daily_loss_ratio_limit):
             return False
+        scope = "" if account_id is None else f"{account_id}:"
         self.halt(
             db,
             reason="daily_loss_limit",
             actor="daily_loss_monitor",
-            idempotency_key=f"daily_loss:{valuation_date.isoformat()}",
+            idempotency_key=f"daily_loss:{scope}{valuation_date.isoformat()}",
         )
         return True
 

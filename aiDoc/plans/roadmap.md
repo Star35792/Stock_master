@@ -693,8 +693,9 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 - `POST /api/v1/paper-execution-approvals/{approval_id}/executions` 只接受 approval hash，锁定确认与账户后重验评估、账户、市场、净值、ADV、政策和订单批次哈希；同幂等键重放同一结果，同 approval 最多一个 execution batch。
 - 风险评估、确认和执行显式绑定当前代码版本；订单批次 Decimal 先规范化再哈希，成交价/佣金、现金和平均成本分别按数据库精度统一 ROUND_HALF_UP，避免 ORM 写入前后同值字符串差异造成错误漂移或审计不平。
 - 执行固定为本地确定性 full-fill、卖先买后和全批原子语义；所有订单先预演，任一现金、持仓或保守 T+1 可卖量阻断都零成交。卖出前要求当前持仓可由历史 paper fills 完整解释，未知来源持仓 fail-closed。成功后确认消费、订单、成交、现金和持仓在同一事务提交。
-- 公共 paper 链路已接入执行日可交易性检查：确认阶段由 `PaperExecutionApprovalService` 读取 `market.daily_bar` 后调用 `AShareTradabilityPolicy` 预飞；执行阶段由 `PaperExecutionService._assert_execution_day_tradable` 同样强制执行；任一 `missing_execution_day_bar`、`buy_blocked_by_execution_day_tradability` 或 `sell_blocked_by_execution_day_tradability` 都会以 `status=rejected` 落库并记录 `execution_day_bar_hash`，与回测共享同一份 A 股可交易性规则。
-- `GET /api/v1/paper-accounts/{account_id}/ledger-audit` 可从既有 paper 订单、成交和 completed execution batch 递推核对现金，并从全量成交重建持仓数量与平均成本；报告只读差异，缺少执行批次现金锚点时明确标记 `unverifiable`，不会自动修复账户或持仓。
+- 确认和执行均逐笔核对组合草案与风控订单的证券、方向、带符号数量和参考价。模拟盘沿用 A 股开盘可交易性检查，另核对执行日可信未复权行情和明确覆盖当日的状态。股票缺状态依据、缺有效价带、状态冲突或买入风险警示股票时阻断。已确认的订单摘要、费率、预计现金或绑定的交易条件发生变化时，执行接口返回 409，不消费确认。
+- 模拟执行策略 `v5` 在预演中逐笔比对成交回报与确认摘要，预演不发送成交回调。写入后在同一事务回读本批订单状态机、委托、成交和账户事实，核对成交日期、数量、价格、费用、现金及持仓。回报或对账不符时整批回滚，确认保留 `pending`，有效期内排除异常后可用原幂等键重试。现金不足、T+1 等正常业务拒绝仍记录零成交的 `rejected` 批次并消费确认。
+- `GET /api/v1/paper-accounts/{account_id}/ledger-audit` 按成交日和成交 ID 重建持仓，按批次完成顺序和批内序号逐笔复算现金。历史独立订单缺批次、序号和风险订单关联时保留成交并标记现金历史 `unverifiable`。指向缺失或未完成批次、关联错配、序号不连续或订单与成交日不符时报告 `inconsistent`。该接口只读，不自动修复，也不追认历史批次的审批与状态机记录。
 - Vue3 工作台在确认和执行前展示方向、数量、预计价格、费用和现金结果；仅对有效 pending 确认展示模拟执行按钮，二次确认明确不会发送真实订单。完成后展示现金与逐单成交并要求重新采集净值；预演拒绝则明确账户未变化。可按确认 ID 恢复超时或刷新后的执行结果。
 
 ### V5.4 真实持仓账本与持仓分析（2026-10-23）

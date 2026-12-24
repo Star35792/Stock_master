@@ -2,19 +2,24 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from threading import Barrier
+from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.routes import approvals
 from app.config.settings import settings
 from app.database.base import Base
 from app.database.session import SCHEMAS
 from app.models.portfolio import PortfolioPlanRecord, PortfolioTargetRecord
 from app.models.risk import RiskCheck, RiskCheckOrder
 from app.models.trade import (
+    OrderStateTransition,
     PaperAccount,
     PaperAccountEquitySnapshot,
     PaperExecutionApproval,
@@ -22,19 +27,23 @@ from app.models.trade import (
     PaperFill,
     PaperOrder,
     PaperPosition,
+    TradingOrder,
 )
 from app.repositories.trade import (
     PaperExecutionApprovalRepository,
     PaperTradingRepository,
 )
+from app.schemas.approval import PaperExecutionCreateRequest
 from app.services.paper_approval import (
     CONFIRMATION_POLICY,
-    _default_paper_broker,
     build_approval_hash,
+    build_paper_broker,
     build_paper_order_batch,
 )
-from app.services.paper_execution import PaperExecutionService
+from app.services.paper_equity import PaperEquitySnapshotService
+from app.services.paper_execution import PaperExecutionConflict, PaperExecutionService
 from app.services.snapshot_hashes import hash_payload
+from app.services.trading_circuit import TradingCircuitService, TradingHalted
 
 
 @pytest.fixture(scope="module")
@@ -117,7 +126,7 @@ class FakeDailyBarRepository:
                 limit_up=Decimal("20"),
                 limit_down=Decimal("1"),
                 is_suspended=False,
-                special_treatment_status=None,
+                special_treatment_status="normal",
                 quality_status="trusted",
             )
             for symbol in sorted(symbols)
@@ -301,7 +310,13 @@ def _seed(session_factory):
             targets=targets,
             equity=equity,
             account=account,
-            broker=_default_paper_broker(),
+            broker=build_paper_broker(),
+            execution_day_bars={
+                bar.symbol: bar
+                for bar in FakeDailyBarRepository().list_by_symbols_on_date(
+                    db, symbols={"AAA", "BBB"}, trade_date=trade_date, adjust_type="none"
+                )
+            },
         )
         approved_at = datetime.now(UTC)
         expires_at = approved_at + timedelta(minutes=5)
@@ -372,6 +387,9 @@ def test_rolls_back_second_fill_failure(session_factory) -> None:
             )
         )
         assert approval.status == "pending"
+        assert db.scalar(
+            select(func.count(TradingOrder.id)).where(TradingOrder.account_id == account_id)
+        ) == 0
         assert account.cash_balance == Decimal("100.0000")
         assert position.quantity == 100
         assert (
@@ -393,7 +411,7 @@ def test_rolls_back_second_fill_failure(session_factory) -> None:
 
 
 def test_concurrent_same_key_replays_one_batch(session_factory) -> None:
-    approval_id, approval_hash, _ = _seed(session_factory)
+    approval_id, approval_hash, account_id = _seed(session_factory)
     barrier = Barrier(2)
     key = f"execute-{uuid4().hex}"
 
@@ -418,6 +436,15 @@ def test_concurrent_same_key_replays_one_batch(session_factory) -> None:
 
     assert execution_ids[0] == execution_ids[1]
     with session_factory() as db:
+        orders = list(db.scalars(select(TradingOrder).where(TradingOrder.account_id == account_id)))
+        assert len(orders) == 2
+        assert all(order.status == "filled" and order.filled_quantity == 50 for order in orders)
+        for order in orders:
+            assert list(db.scalars(
+                select(OrderStateTransition.to_status)
+                .where(OrderStateTransition.trading_order_id == order.id)
+                .order_by(OrderStateTransition.id)
+            )) == ["submitted", "filled"]
         assert (
             db.scalar(
                 select(func.count(PaperExecutionBatch.id)).where(
@@ -473,3 +500,156 @@ def test_rejected_batch_requires_complete_before_after_state(
         with pytest.raises(IntegrityError):
             db.flush()
         db.rollback()
+
+
+def test_bad_cash_reconciliation_aborts_oms_and_ledger(session_factory):
+    class CorruptCashRepository(PaperTradingRepository):
+        def save_execution_fill(self, db, **kwargs):
+            order, fill = super().save_execution_fill(db, **kwargs)
+            kwargs["account"].cash_balance += Decimal("1")
+            return order, fill
+
+    approval_id, approval_hash, account_id = _seed(session_factory)
+    service = PaperExecutionService(
+        paper_repository=CorruptCashRepository(),
+        risk_service=DatabaseRiskService(),
+        daily_bar_repository=FakeDailyBarRepository(),
+    )
+    with session_factory() as db, pytest.raises(PaperExecutionConflict, match="reconcile"):
+        service.execute(
+            db, approval_id=approval_id, expected_approval_hash=approval_hash,
+            idempotency_key=f"execution-{uuid4().hex}",
+        )
+        db.commit()
+    with session_factory() as db:
+        assert db.get(PaperAccount, account_id).cash_balance == Decimal("100")
+        assert db.get(PaperExecutionApproval, approval_id).status == "pending"
+        assert not db.scalar(select(TradingOrder).where(TradingOrder.account_id == account_id))
+        assert not db.scalar(
+            select(PaperExecutionBatch).where(PaperExecutionBatch.account_id == account_id)
+        )
+
+
+@pytest.mark.parametrize(
+    "statement,reason",
+    [
+        (
+            "UPDATE trade.paper_account SET cash_balance=cash_balance+1 WHERE id=:account",
+            "cash or positions",
+        ),
+        (
+            "UPDATE trade.paper_fill SET commission=commission+"
+            "CASE WHEN side='buy' THEN 0.000001 ELSE -0.000001 END "
+            "WHERE account_id=:account AND trade_date='2026-07-21'",
+            "paper order 0",
+        ),
+        (
+            "UPDATE trade.paper_order SET risk_check_order_id=999999 "
+            "WHERE account_id=:account AND execution_index=1",
+            "paper order 1",
+        ),
+        (
+            "UPDATE trade.trading_order SET filled_quantity=1 WHERE account_id=:account",
+            "OMS order 0",
+        ),
+    ],
+)
+def test_route_rolls_back_persisted_drift_and_allows_same_key_retry(
+    session_factory, monkeypatch, statement, reason
+):
+    class CorruptStoredFacts(PaperTradingRepository):
+        def save_execution_fill(self, db, **kwargs):
+            records = super().save_execution_fill(db, **kwargs)
+            if kwargs["execution_index"] == 1:
+                # Bypass the ORM identity map. The two fee changes also cancel in
+                # the batch totals and are below the cash and average-cost rounding.
+                db.execute(text(statement), {"account": kwargs["account"].id})
+            return records
+
+    approval_id, approval_hash, account_id = _seed(session_factory)
+    service = PaperExecutionService(
+        paper_repository=CorruptStoredFacts(), risk_service=DatabaseRiskService(),
+        daily_bar_repository=FakeDailyBarRepository(),
+    )
+    monkeypatch.setattr(approvals, "execution_service", service)
+    request = dict(
+        approval_id=approval_id, idempotency_key=f"reconcile-{uuid4().hex}",
+        payload=PaperExecutionCreateRequest(expected_approval_hash=approval_hash),
+    )
+    with session_factory() as db:
+        with pytest.raises(HTTPException) as exc:
+            approvals.execute_paper_approval(db=db, **request)
+        assert exc.value.status_code == 409
+        assert reason in exc.value.detail
+        assert not db.in_transaction()
+    with session_factory() as db:
+        assert db.get(PaperExecutionApproval, approval_id).status == "pending"
+        assert db.get(PaperAccount, account_id).cash_balance == Decimal("100")
+        for model, count in (
+            (TradingOrder, 0), (PaperExecutionBatch, 0), (PaperOrder, 1), (PaperFill, 1)
+        ):
+            query = select(func.count(model.id)).where(model.account_id == account_id)
+            assert db.scalar(query) == count
+        assert db.execute(
+            select(PaperPosition.symbol, PaperPosition.quantity)
+            .where(PaperPosition.account_id == account_id)
+        ).all() == [("AAA", 100)]
+    service.paper_repository = PaperTradingRepository()
+    with session_factory() as db:
+        result = approvals.execute_paper_approval(db=db, **request)
+        replay = approvals.execute_paper_approval(db=db, **request)
+        assert result.execution_id == replay.execution_id
+        assert result.status == "completed" and result.fill_count == 2
+        batch = db.get(PaperExecutionBatch, result.execution_id)
+        # The original standalone opening fill still lacks a cash anchor.
+        assert {item["ledger_audit_status"] for item in batch.result_snapshot} == {"unverifiable"}
+
+
+def test_daily_loss_halt_and_snapshot_are_one_transaction(session_factory):
+    approval_id, approval_hash, account_id = _seed(session_factory)
+    trade_date = date(2026, 7, 22)
+    calendar = Mock()
+    calendar.get_many_on_date.return_value = [SimpleNamespace(exchange="SH", is_open=True)]
+    calendar.list_open_dates.return_value = [trade_date]
+    securities = Mock()
+    securities.get_many.return_value = [SimpleNamespace(symbol="AAA", exchange="SH")]
+    bars = Mock()
+    # 100 cash + 100 * 9.78 = 1078, exactly a 2% loss on the previous 1100.
+    bars.list_by_symbols_on_date_for_update.return_value = [
+        SimpleNamespace(
+            id=1, symbol="AAA", trade_date=trade_date, adjust_type="none",
+            close=Decimal("9.78"), source_name="fixture", quality_status="trusted",
+            is_suspect=False, updated_at=datetime.now(UTC),
+        )
+    ]
+    actions = Mock()
+    actions.list_for_symbols_date_range.return_value = []
+    service = PaperEquitySnapshotService(
+        security_repository=securities, calendar_repository=calendar,
+        daily_bar_repository=bars, corporate_action_repository=actions,
+    )
+    circuit = TradingCircuitService()
+    request = dict(
+        account_id=account_id, valuation_date=trade_date, idempotency_key=f"close-{uuid4().hex}"
+    )
+    with session_factory() as db:
+        result = service.capture(db, **request)
+        assert result.valuation_policy["daily_loss_monitor"] == "triggered"
+        assert circuit.is_halted(db)
+        db.rollback()
+    with session_factory() as db:
+        assert not circuit.is_halted(db)
+        snapshot = service.capture(db, **request)
+        db.commit()
+    with session_factory() as db:
+        assert circuit.is_halted(db)
+        with pytest.raises(TradingHalted, match="daily_loss_limit"):
+            PaperExecutionService().execute(
+                db, approval_id=approval_id, expected_approval_hash=approval_hash,
+                idempotency_key=f"halted-{uuid4().hex}",
+            )
+        circuit.clear(db, actor="operator", idempotency_key=f"clear-{uuid4().hex}")
+        db.commit()
+    with session_factory() as db:
+        assert service.capture(db, **request).snapshot_id == snapshot.snapshot_id
+        assert not circuit.is_halted(db)

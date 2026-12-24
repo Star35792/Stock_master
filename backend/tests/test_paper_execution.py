@@ -1,14 +1,16 @@
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from app.config.settings import settings
 from app.services.paper_approval import (
     CONFIRMATION_POLICY,
-    _default_paper_broker,
     build_approval_hash,
+    build_paper_broker,
     build_paper_order_batch,
 )
 from app.services.paper_execution import PaperExecutionConflict, PaperExecutionService
@@ -174,7 +176,7 @@ def _setup(
                 limit_up=Decimal("20"),
                 limit_down=Decimal("1"),
                 is_suspended=False,
-                special_treatment_status=None,
+                special_treatment_status="normal",
                 quality_status="trusted",
             )
             for order in orders
@@ -216,7 +218,8 @@ def _setup(
         targets=targets,
         equity=equity,
         account=account,
-        broker=_default_paper_broker(),
+        broker=build_paper_broker(),
+        execution_day_bars=execution_day_bars,
     )
     approved_at = datetime.now(UTC)
     expires_at = approved_at + timedelta(minutes=5)
@@ -269,6 +272,8 @@ def _setup(
         risk_service=FakeRiskService((check, orders, plan, targets, equity)),
         daily_bar_repository=daily_bar_repository,
         circuit_service=FakeCircuitService(),
+        status_repository=Mock(explicit_statuses_on_date=Mock(return_value={})),
+        settlement=Mock(record=Mock(return_value=17), reconcile=Mock(return_value="consistent")),
     )
     return service, approval, execution_repository, paper_repository
 
@@ -293,6 +298,22 @@ def test_paper_execution_is_atomic_sell_first_full_fill() -> None:
     assert repository.save_count == 1
 
 
+@pytest.mark.parametrize("drift", ["status", "price_limit"])
+def test_execution_day_drift_invalidates_prior_approval(drift):
+    service, approval, repository, paper = _setup()
+    if drift == "status":
+        service.status_repository.explicit_statuses_on_date.return_value = {"BBB": "suspended"}
+    else:
+        service.daily_bar_repository.bars["BBB"].limit_up = Decimal("11")
+    with pytest.raises(PaperExecutionConflict, match="changed"):
+        service.execute(
+            FakeSession(), approval_id=41, expected_approval_hash=approval.approval_hash,
+            idempotency_key="drift",
+        )
+    assert not repository.save_count and not paper.saved
+    assert approval.status == "pending"
+
+
 def test_paper_execution_replays_same_idempotent_request() -> None:
     service, approval, repository, paper = _setup()
     kwargs = {
@@ -307,6 +328,53 @@ def test_paper_execution_replays_same_idempotent_request() -> None:
     assert replay.execution_id == first.execution_id
     assert repository.save_count == 1
     assert len(paper.saved) == 2
+
+
+@pytest.mark.parametrize(
+    "field", ["price", "commission", "quantity", "trade_date", "side", "symbol"]
+)
+def test_drift_in_second_fill_is_a_conflict_before_accounting(field):
+    service, approval, repository, paper = _setup()
+    callbacks = []
+    service.broker.subscribe_fills(callbacks.append)
+    preview = service.broker.execute_with_tradability
+
+    def drift(order, *, enforce_tradability):
+        fill = preview(order, enforce_tradability=enforce_tradability)
+        if order.symbol != "BBB" or not enforce_tradability:
+            return fill
+        changed = {
+            "price": fill.price + Decimal("0.000001"),
+            "commission": fill.commission + Decimal("0.000001"),
+            "quantity": 10000,  # Must not consume approval as an insufficient-cash rejection.
+            "trade_date": fill.trade_date + timedelta(days=1),
+            "side": "sell",
+            "symbol": "AAA",
+        }
+        return replace(fill, **{field: changed[field]})
+
+    service.broker.execute_with_tradability = drift
+    with pytest.raises(PaperExecutionConflict, match="BBB fill differs"):
+        service.execute(
+            FakeSession(), approval_id=41, expected_approval_hash=approval.approval_hash,
+            idempotency_key="changed-fill",
+        )
+    assert approval.status == "pending"
+    assert not callbacks and not repository.save_count and not paper.saved
+    service.settlement.record.assert_not_called()
+
+
+@pytest.mark.parametrize("key", ["min_commission", "fee_model_version", "estimated_cash_after"])
+def test_execution_rechecks_all_approved_policy_fields(key):
+    service, approval, repository, paper = _setup()
+    approval.confirmation_policy[key] = "999"
+    with pytest.raises(PaperExecutionConflict, match="confirmation policy"):
+        service.execute(
+            FakeSession(), approval_id=41, expected_approval_hash=approval.approval_hash,
+            idempotency_key="changed-policy",
+        )
+    assert approval.status == "pending"
+    assert not repository.save_count and not paper.saved
 
 
 def test_paper_execution_rejects_same_day_buy_from_sellable_quantity() -> None:
@@ -338,6 +406,8 @@ def test_paper_execution_cash_failure_writes_no_partial_fills() -> None:
         cash=Decimal("120"),
         positions=[],
     )
+    callbacks = []
+    service.broker.subscribe_fills(callbacks.append)
 
     result = service.execute(
         FakeSession(),
@@ -350,6 +420,7 @@ def test_paper_execution_cash_failure_writes_no_partial_fills() -> None:
     assert result.failure_code == "insufficient_cash"
     assert paper.saved == []
     assert paper.account.cash_balance == Decimal("120")
+    assert callbacks == []
 
 
 def test_paper_execution_write_failure_does_not_consume_approval() -> None:

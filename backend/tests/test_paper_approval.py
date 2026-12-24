@@ -1,11 +1,13 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from app.config.settings import settings
 from app.services.paper_approval import (
+    PaperApprovalConflict,
     PaperApprovalValidationError,
     PaperExecutionApprovalService,
 )
@@ -144,7 +146,7 @@ def _service(repository=None, *, daily_bar_repository=None):
                     limit_up=Decimal("110"),
                     limit_down=Decimal("90"),
                     is_suspended=False,
-                    special_treatment_status=None,
+                    special_treatment_status="normal",
                     quality_status="trusted",
                 )
             }
@@ -156,6 +158,7 @@ def _service(repository=None, *, daily_bar_repository=None):
             paper_repository=FakePaperRepository(),
             daily_bar_repository=daily_bar_repository,
             circuit_service=FakeCircuitService(),
+            status_repository=Mock(explicit_statuses_on_date=Mock(return_value={})),
         ),
         repository,
     )
@@ -179,6 +182,32 @@ def test_create_paper_execution_approval_binds_order_batch_without_execution() -
     assert result.order_summary[0]["risk_classification"] == "risk_increasing"
     assert result.expires_at - result.approved_at == timedelta(minutes=5)
     assert repository.save_count == 1
+
+
+@pytest.mark.parametrize("status", ["conflict", "st", "star_st", "suspended", "delisted"])
+def test_security_event_blocks_purchase_despite_normal_bar(status):
+    service, repo = _service()
+    service.status_repository.explicit_statuses_on_date.return_value = {"600000.SH": status}
+    with pytest.raises(PaperApprovalConflict, match="blocked"):
+        service.create(
+            FakeSession(), risk_check_id=31, expected_evaluation_hash="e" * 64,
+            confirmation_phrase="CONFIRM PAPER EXECUTION 31", idempotency_key="status",
+        )
+    assert not repo.save_count
+    args = service.status_repository.explicit_statuses_on_date.call_args.kwargs
+    assert args["trade_date"] == date(2026, 7, 21)
+
+
+@pytest.mark.parametrize("field", ["special_treatment_status", "limit_up", "limit_down"])
+def test_missing_execution_evidence_blocks_purchase(field):
+    service, repo = _service()
+    setattr(service.daily_bar_repository.bars["600000.SH"], field, None)
+    with pytest.raises(PaperApprovalConflict, match="blocked"):
+        service.create(
+            FakeSession(), risk_check_id=31, expected_evaluation_hash="e" * 64,
+            confirmation_phrase="CONFIRM PAPER EXECUTION 31", idempotency_key="missing",
+        )
+    assert not repo.save_count
 
 
 def test_create_paper_execution_approval_requires_dynamic_phrase() -> None:

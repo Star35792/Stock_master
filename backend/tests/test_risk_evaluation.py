@@ -262,6 +262,33 @@ def test_bound_risk_evaluation_blocks_incomplete_equity_history() -> None:
     assert "equity_history_incomplete" in result.orders[0].rejection_reasons
 
 
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("symbol", "000001.SZ"),
+        ("side", "sell"),
+        ("order_quantity", -100),
+        ("order_quantity", 200),
+        ("reference_price", Decimal("100.000001")),
+        ("duplicate", None),
+    ],
+)
+def test_revalidation_checks_each_order_against_the_plan(field, value):
+    service, repository = _service()
+    result = service.evaluate(
+        FakeSession(), plan_id=11, paper_account_id=1, equity_snapshot_id=21,
+        idempotency_key="bound-orders",
+    )
+    service.validate_current_evaluation(FakeSession(), check_id=result.check_id)
+    orders = repository.orders[result.check_id]
+    if field == "duplicate":
+        orders.append(orders[0])
+    else:
+        setattr(orders[0], field, value)
+    with pytest.raises(RiskEvaluationConflict, match="risk orders differ"):
+        service.validate_current_evaluation(FakeSession(), check_id=result.check_id)
+
+
 def test_bound_risk_evaluation_rejects_account_snapshot_drift() -> None:
     service, repository = _service(readiness_hash="x" * 64)
 

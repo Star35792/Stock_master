@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Header, HTTPException, Path, status
 
 from app.api.dependencies import DatabaseSession
+from app.api.routes._paper_write import serialize_paper_write
 from app.schemas.position_analysis import PaperPerformanceRead, PaperPositionsRead
 from app.schemas.trade import (
     PaperAccountRead,
@@ -75,6 +76,7 @@ def get_paper_ledger_audit(
     response_model=PaperEquitySnapshotRead,
     status_code=status.HTTP_201_CREATED,
 )
+@serialize_paper_write
 def capture_paper_equity_snapshot(
     db: DatabaseSession,
     account_id: Annotated[int, Path(gt=0)],

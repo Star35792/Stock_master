@@ -2,6 +2,8 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
+import pytest
+
 from app.services.paper_ledger_audit import PaperLedgerAuditService
 
 NOW = datetime(2026, 7, 21, tzinfo=UTC)
@@ -30,6 +32,10 @@ def _consistent_buy_facts():
                 account_id=1,
                 execution_batch_id=21,
                 execution_index=0,
+                plan_id=7,
+                check_id=8,
+                risk_check_order_id=9,
+                trade_date=NOW.date(),
                 symbol="600000.SH",
                 side="buy",
                 order_quantity=2,
@@ -41,6 +47,7 @@ def _consistent_buy_facts():
                 id=31,
                 order_id=11,
                 account_id=1,
+                trade_date=NOW.date(),
                 symbol="600000.SH",
                 side="buy",
                 quantity=2,
@@ -58,6 +65,9 @@ def _consistent_buy_facts():
         completed_batches=[
             SimpleNamespace(
                 id=21,
+                plan_id=7,
+                risk_check_id=8,
+                order_count=1,
                 cash_before=Decimal("1000.0000"),
                 cash_after=Decimal("799.9400"),
                 fill_count=1,
@@ -122,6 +132,79 @@ def test_audit_reports_cash_and_position_differences_without_repairing() -> None
     assert result.auto_repair_performed is False
 
 
+@pytest.mark.parametrize(
+    "attribute,value,code",
+    [
+        ("trade_date", NOW.date().replace(day=20), "fill_order_mismatch"),
+        ("plan_id", 77, "order_execution_batch_mismatch"),
+        ("check_id", 88, "order_execution_batch_mismatch"),
+        ("risk_check_order_id", None, "order_execution_batch_mismatch"),
+        ("execution_batch_id", 999, "order_execution_batch_mismatch"),
+        ("execution_batch_id", None, "order_execution_batch_mismatch"),
+        ("execution_index", None, "execution_batch_order_sequence_mismatch"),
+        ("execution_index", 1, "execution_batch_order_sequence_mismatch"),
+    ],
+)
+def test_audit_rejects_wrong_batch_links_even_when_cash_matches(attribute, value, code):
+    facts = _consistent_buy_facts()
+    setattr(facts.orders[0], attribute, value)
+    report = PaperLedgerAuditService.audit_facts(facts)
+    assert report.status == "inconsistent"
+    assert code in {issue.code for issue in report.issues}
+
+
+def test_standalone_historical_fill_is_unverifiable_and_keeps_its_position():
+    facts = _consistent_buy_facts()
+    order = facts.orders[0]
+    order.execution_batch_id = order.execution_index = order.risk_check_order_id = None
+    facts.completed_batches = []
+    report = PaperLedgerAuditService.audit_facts(facts)
+    assert report.status == "unverifiable"
+    assert report.unlinked_fill_count == 1
+    assert report.positions[0].consistent
+    assert {issue.code for issue in report.issues} == {
+        "cash_history_unverifiable", "fills_without_execution_batch",
+    }
+
+
+def test_cash_reconciliation_groups_history_once_and_rounds_each_fill():
+    class CountedFills(list):
+        scans = 0
+
+        def __iter__(self):
+            self.scans += 1
+            return super().__iter__()
+
+    facts = _consistent_buy_facts()
+    order, fill, batch = facts.orders.pop(), facts.fills.pop(), facts.completed_batches.pop()
+    facts.fills = CountedFills()
+    cash = Decimal("1000.0000")
+    for i in range(20):
+        before = cash
+        for index in range(2):
+            order_id = 2 * i + index
+            facts.orders.append(SimpleNamespace(**{
+                **vars(order), "id": order_id, "execution_batch_id": i + 1,
+                "execution_index": index, "risk_check_order_id": order_id,
+            }))
+            facts.fills.append(SimpleNamespace(**{
+                **vars(fill), "id": order_id, "order_id": order_id,
+                "price": Decimal("1"), "commission": Decimal("0.000049"),
+            }))
+            cash -= Decimal("2.0000")
+        facts.completed_batches.append(SimpleNamespace(**{
+            **vars(batch), "id": i + 1, "cash_before": before, "cash_after": cash,
+            "order_count": 2, "fill_count": 2, "total_commission": Decimal("0.000098"),
+        }))
+    facts.positions[0].quantity = 80
+    facts.positions[0].average_cost = Decimal("1.000025")
+    facts.account.cash_balance = cash
+    report = PaperLedgerAuditService.audit_facts(facts)
+    assert report.status == "consistent"
+    assert report.expected_cash_balance == Decimal("920.0000")
+    assert facts.fills.scans <= 3
+
+
 def test_audit_marks_cash_unverifiable_without_completed_batch() -> None:
     facts = SimpleNamespace(
         account=SimpleNamespace(
@@ -152,6 +235,8 @@ def test_audit_reports_negative_position_sequence_without_crashing() -> None:
             account_id=1,
             execution_batch_id=None,
             execution_index=None,
+            risk_check_order_id=None,
+            trade_date=NOW.date(),
             symbol="600000.SH",
             side="sell",
             order_quantity=2,
@@ -162,6 +247,8 @@ def test_audit_reports_negative_position_sequence_without_crashing() -> None:
             account_id=1,
             execution_batch_id=None,
             execution_index=None,
+            risk_check_order_id=None,
+            trade_date=NOW.date(),
             symbol="600000.SH",
             side="buy",
             order_quantity=2,
@@ -173,6 +260,7 @@ def test_audit_reports_negative_position_sequence_without_crashing() -> None:
             id=31,
             order_id=11,
             account_id=1,
+            trade_date=NOW.date(),
             symbol="600000.SH",
             side="sell",
             quantity=2,
@@ -183,6 +271,7 @@ def test_audit_reports_negative_position_sequence_without_crashing() -> None:
             id=32,
             order_id=12,
             account_id=1,
+            trade_date=NOW.date(),
             symbol="600000.SH",
             side="buy",
             quantity=2,

@@ -4,10 +4,23 @@ from sqlalchemy.orm import Session
 from app.models.trade import (
     PaperAccountEquityComponent,
     PaperAccountEquitySnapshot,
+    PaperExecutionBatch,
 )
 
 
 class PaperEquitySnapshotRepository:
+    def completed_cash_changes(self, db: Session, *, account_id: int, snapshot_id: int):
+        """Successful trades financed by this snapshot, including same-date fills."""
+        return db.execute(
+            select(PaperExecutionBatch.cash_before, PaperExecutionBatch.cash_after)
+            .where(
+                PaperExecutionBatch.account_id == account_id,
+                PaperExecutionBatch.equity_snapshot_id == snapshot_id,
+                PaperExecutionBatch.status == "completed",
+            )
+            .order_by(PaperExecutionBatch.id)
+        ).all()
+
     def get_by_idempotency_key(
         self,
         db: Session,

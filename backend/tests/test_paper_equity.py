@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -43,6 +44,9 @@ class FakePaperRepository:
 
 
 class FakeEquityRepository:
+    def completed_cash_changes(self, db, *, account_id, snapshot_id):
+        return []
+
     def __init__(self, previous=None) -> None:
         self.previous = previous
         self.by_key = {}
@@ -150,6 +154,8 @@ def _previous_snapshot(**overrides):
         "account_id": 1,
         "valuation_date": date(2026, 7, 18),
         "high_watermark": Decimal("20000"),
+        "cash_balance": Decimal("8000"),
+        "total_equity": Decimal("20000"),
         "monitoring_start_date": date(2026, 7, 18),
         "observation_count": 1,
         "history_status": "bootstrap",
@@ -160,6 +166,7 @@ def _previous_snapshot(**overrides):
 
 def _service(**overrides):
     return PaperEquitySnapshotService(
+        circuit_service=overrides.get("circuit_service", Mock()),
         paper_repository=overrides.get("paper_repository", FakePaperRepository()),
         equity_repository=overrides.get("equity_repository", FakeEquityRepository()),
         security_repository=overrides.get("security_repository", FakeSecurityRepository()),
@@ -286,3 +293,58 @@ def test_capture_rejects_unhandled_corporate_action() -> None:
             valuation_date=VALUATION_DATE,
             idempotency_key="equity-7",
         )
+
+
+@pytest.mark.parametrize("prior_status", ["bootstrap", "gap"])
+def test_monitor_daily_loss_once_including_first_adjacent_pair_after_gap(prior_status):
+    previous = _previous_snapshot(history_status=prior_status)
+    circuit = Mock()
+    circuit.check_daily_loss.return_value = True
+    snapshots = FakeEquityRepository(previous=previous)
+    snapshots.completed_cash_changes = Mock(return_value=[(Decimal("8000"), Decimal("9600"))])
+    service = _service(
+        paper_repository=FakePaperRepository(cash="9600", positions=[_position()]),
+        equity_repository=snapshots,
+        circuit_service=circuit,
+    )
+    db = FakeSession()
+    for _ in range(2):
+        result = service.capture(
+            db, account_id=1, valuation_date=VALUATION_DATE, idempotency_key="loss"
+        )
+        assert result.valuation_policy["daily_loss_monitor"] == "triggered"
+        assert result.history_status == ("gap" if prior_status == "gap" else "continuous")
+    circuit.check_daily_loss.assert_called_once_with(
+        db, account_id=1, prior_equity=Decimal("20000"),
+        current_equity=Decimal("19600"), valuation_date=VALUATION_DATE,
+    )
+
+
+def test_unexplained_cash_change_does_not_become_daily_loss():
+    circuit = Mock()
+    snapshots = FakeEquityRepository(previous=_previous_snapshot())
+    service = _service(
+        paper_repository=FakePaperRepository(cash="7500"),
+        equity_repository=snapshots,
+        circuit_service=circuit,
+    )
+    with pytest.raises(PaperEquityConflict, match="unexplained cash"):
+        service.capture(
+            FakeSession(), account_id=1, valuation_date=VALUATION_DATE, idempotency_key="cash"
+        )
+    assert snapshots.save_count == 0
+    circuit.check_daily_loss.assert_not_called()
+
+
+def test_gap_is_not_daily_loss():
+    circuit = Mock()
+    service = _service(
+        equity_repository=FakeEquityRepository(previous=_previous_snapshot()),
+        calendar_repository=FakeCalendarRepository([date(2026, 7, 20), VALUATION_DATE]),
+        circuit_service=circuit,
+    )
+    result = service.capture(
+        FakeSession(), account_id=1, valuation_date=VALUATION_DATE, idempotency_key="gap"
+    )
+    assert result.valuation_policy["daily_loss_monitor"] == "gap"
+    circuit.check_daily_loss.assert_not_called()

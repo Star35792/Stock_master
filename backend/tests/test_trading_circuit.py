@@ -235,3 +235,80 @@ def test_execution_rejects_when_circuit_halted():
             expected_approval_hash="x",
             idempotency_key="k",
         )
+
+
+def test_api_circuit_halt_is_a_conflict_on_both_paths(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.api.routes import approvals
+    from app.main import app
+
+    def halted(*args, **kwargs):
+        raise TradingHalted("daily_loss_limit")
+
+    monkeypatch.setattr(approvals.service, "create", halted)
+    monkeypatch.setattr(approvals.execution_service, "execute", halted)
+    client = TestClient(app)
+    for path, body in (
+        ("risk-evaluations/1/confirmations", {
+            "expected_evaluation_hash": "e" * 64,
+            "confirmation_phrase": "CONFIRM PAPER EXECUTION 1",
+        }),
+        ("paper-execution-approvals/1/executions", {"expected_approval_hash": "a" * 64}),
+    ):
+        result = client.post(
+            f"/api/v1/{path}", json=body, headers={"Idempotency-Key": "circuit"}
+        )
+        assert result.status_code == 409
+        assert "daily_loss_limit" in result.json()["detail"]
+
+
+@pytest.mark.parametrize("action", ["approve", "execute"])
+def test_paper_request_waits_for_valuation_commit(monkeypatch, action):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from unittest.mock import Mock
+
+    from fastapi import HTTPException
+
+    from app.api.routes import approvals, paper_accounts
+
+    committing, finish, committed = Event(), Event(), Event()
+    attempted, read = Event(), Event()
+    db = Mock()
+
+    def commit():
+        committing.set()
+        assert finish.wait(5)
+        committed.set()
+
+    def check(*args, **kwargs):
+        read.set()
+        assert committed.is_set()
+        raise TradingHalted("daily_loss_limit")
+
+    db.commit.side_effect = commit
+    monkeypatch.setattr(paper_accounts.service, "capture", Mock())
+    monkeypatch.setattr(approvals.service, "create", check)
+    monkeypatch.setattr(approvals.execution_service, "execute", check)
+
+    def request():
+        attempted.set()
+        if action == "approve":
+            return approvals.create_paper_execution_approval(Mock(), 1, Mock(), "approve")
+        return approvals.execute_paper_approval(Mock(), 1, Mock(), "execute")
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        closing = executor.submit(paper_accounts.capture_paper_equity_snapshot, db, 1, Mock(), "v")
+        assert committing.wait(5)
+        pending = executor.submit(request)
+        try:
+            assert attempted.wait(5)
+            assert not read.wait(0.15)
+        finally:
+            finish.set()
+        closing.result()
+        with pytest.raises(HTTPException) as exc:
+            pending.result()
+        assert exc.value.status_code == 409
+        assert read.is_set()

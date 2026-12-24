@@ -1,3 +1,4 @@
+from collections import Counter
 from decimal import Decimal
 from typing import Any
 
@@ -433,6 +434,17 @@ class BoundRiskEvaluationService:
         )
         if plan is None or plan.request_hash != check.plan_request_hash:
             raise RiskEvaluationConflict("portfolio plan changed after risk evaluation")
+        # The evaluation hash binds the inputs, not the persisted child rows.
+        # Check the full signed order set before either approval or execution.
+        expected_orders = Counter(
+            (t.symbol, "buy" if t.order_quantity > 0 else "sell", t.order_quantity, t.price)
+            for t in targets if t.order_quantity
+        )
+        actual_orders = Counter(
+            (o.symbol, o.side, o.order_quantity, o.reference_price) for o in orders
+        )
+        if actual_orders != expected_orders:
+            raise RiskEvaluationConflict("risk orders differ from the portfolio plan")
         equity, components = self.equity_repository.get_with_components(
             db,
             account_id=check.account_id,

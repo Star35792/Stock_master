@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.backtest import A_SHARE_COST_V1, AShareTradabilityPolicy, build_fee_model
 from app.config.settings import settings
 from app.database.transaction import idempotent_write
+from app.repositories.market import SecurityStatusEventRepository
 from app.repositories.trade import (
     PaperExecutionApprovalRepository,
     PaperTradingRepository,
@@ -24,34 +25,10 @@ from app.trade import BrokerOrderRequest, PaperBrokerAdapter
 
 APPROVAL_TTL = timedelta(minutes=5)
 
-
-def _default_paper_broker() -> PaperBrokerAdapter:
-    return PaperBrokerAdapter(
-        fee_model=build_fee_model(
-            fee_model_version=A_SHARE_COST_V1,
-            commission_rate=Decimal("0.0003"),
-            slippage_bps=Decimal("2"),
-            min_commission=Decimal("5"),
-            sell_stamp_duty_rate=Decimal("0.0005"),
-            transfer_fee_rate=Decimal("0.00001"),
-            exchange_fee_rate=Decimal("0.0000487"),
-        ),
-    )
-
-
-def _default_tradability_policy() -> AShareTradabilityPolicy:
-    return AShareTradabilityPolicy()
-
-
-CONFIRMATION_POLICY = {
-    "name": "paper_execution_confirmation",
-    "version": "v2",
-    "ttl_seconds": 300,
+PAPER_FILL_POLICY = {
     "execution_mode": "paper",
-    "actor_type": "local_single_user",
-    "code_version": settings.app_code_version,
     "execution_order": "risk_reducing_sells_then_risk_increasing_buys",
-    "fee_model_version": "a_share_cost_v1",
+    "fee_model_version": A_SHARE_COST_V1,
     "commission_rate": "0.0003",
     "min_commission": "5",
     "sell_stamp_duty_rate": "0.0005",
@@ -59,6 +36,36 @@ CONFIRMATION_POLICY = {
     "exchange_fee_rate": "0.0000487",
     "slippage_bps": "2",
 }
+
+CONFIRMATION_POLICY = {
+    **PAPER_FILL_POLICY,
+    "name": "paper_execution_confirmation",
+    "version": "v3",
+    "ttl_seconds": int(APPROVAL_TTL.total_seconds()),
+    "actor_type": "local_single_user",
+    "code_version": settings.app_code_version,
+}
+
+
+def build_paper_broker(
+    tradability_policy: AShareTradabilityPolicy | None = None,
+) -> PaperBrokerAdapter:
+    return PaperBrokerAdapter(
+        tradability_policy=tradability_policy,
+        fee_model=build_fee_model(
+            fee_model_version=PAPER_FILL_POLICY["fee_model_version"],
+            commission_rate=Decimal(PAPER_FILL_POLICY["commission_rate"]),
+            slippage_bps=Decimal(PAPER_FILL_POLICY["slippage_bps"]),
+            min_commission=Decimal(PAPER_FILL_POLICY["min_commission"]),
+            sell_stamp_duty_rate=Decimal(PAPER_FILL_POLICY["sell_stamp_duty_rate"]),
+            transfer_fee_rate=Decimal(PAPER_FILL_POLICY["transfer_fee_rate"]),
+            exchange_fee_rate=Decimal(PAPER_FILL_POLICY["exchange_fee_rate"]),
+        ),
+    )
+
+
+def _default_tradability_policy() -> AShareTradabilityPolicy:
+    return AShareTradabilityPolicy()
 
 
 class PaperApprovalConflict(ValueError):
@@ -77,11 +84,44 @@ def _decimal_text(value) -> str:
     return format(Decimal(value).normalize(), "f")
 
 
+def paper_trade_block(bar, *, side: str, status: str | None, policy) -> str | None:
+    """Require same-day evidence for the public paper path, independent of research defaults."""
+    if bar.quality_status not in {"trusted", "manual_fixed"} or getattr(bar, "is_suspect", False):
+        return "execution-day price is suspect"
+    check = policy.check(bar)
+    if not (check.can_buy if side == "buy" else check.can_sell):
+        return check.reason or "order is not tradable"
+    if status and status not in {"normal", "st", "star_st"}:
+        return f"execution-day security status is {status}"
+    if getattr(bar, "security_type", "stock") == "stock":
+        treatment = (bar.special_treatment_status or "").strip().lower()
+        if treatment:
+            treatment = {"none": "normal", "*st": "star_st"}.get(treatment, treatment)
+            if treatment not in {"normal", "st", "star_st"}:
+                return "unknown treatment on execution-day bar"
+            if status and treatment != status:
+                return "conflicting treatment and status on execution day"
+        if not (status or treatment):
+            return "execution-day stock status is missing"
+        if side == "buy" and (status or treatment) != "normal":
+            return "risk-warning stock purchase is blocked"
+        if not (
+            bar.limit_up is not None
+            and bar.limit_down is not None
+            and bar.open is not None
+            and 0 < bar.limit_down <= bar.open <= bar.limit_up
+            and bar.limit_down < bar.limit_up
+        ):
+            return "valid execution-day price limits and open are required"
+    return None
+
+
 def assert_execution_day_tradable(
     *,
     plan,
     orders,
     execution_day_bars: dict,
+    statuses: dict[str, str],
     tradability_policy: AShareTradabilityPolicy | None = None,
 ) -> None:
     """Validate that every order can be filled on the execution day.
@@ -99,17 +139,17 @@ def assert_execution_day_tradable(
                 f"day {plan.as_of_date.isoformat()}; A-share tradability "
                 "cannot be evaluated"
             )
-        tradability = policy.check(bar)
-        if order.side == "buy" and not tradability.can_buy:
+        reason = paper_trade_block(
+            bar, side=order.side, status=statuses.get(order.symbol), policy=policy
+        )
+        if reason:
             raise PaperApprovalConflict(
-                f"{order.symbol} buy is blocked on the execution day: "
-                + (tradability.reason or "buy is not tradable")
+                f"{order.symbol} {order.side} is blocked on the execution day: {reason}"
             )
-        if order.side == "sell" and not tradability.can_sell:
-            raise PaperApprovalConflict(
-                f"{order.symbol} sell is blocked on the execution day: "
-                + (tradability.reason or "sell is not tradable")
-            )
+
+
+def paper_execution_order(orders):
+    return sorted(orders, key=lambda order: (0 if order.side == "sell" else 1, order.symbol))
 
 
 def build_paper_order_batch(
@@ -122,6 +162,7 @@ def build_paper_order_batch(
     account,
     broker,
     execution_day_bars: dict | None = None,
+    statuses: dict[str, str] | None = None,
 ):
     """Build a deterministic order summary for a paper execution batch.
 
@@ -133,24 +174,17 @@ def build_paper_order_batch(
     accepted the order batch).
     """
     target_by_symbol = {target.symbol: target for target in targets}
-    ordered_orders = sorted(
-        orders,
-        key=lambda order: (0 if order.side == "sell" else 1, order.symbol),
-    )
     order_summary = []
     estimated_cash = Decimal(equity.cash_balance)
-    for execution_index, order in enumerate(ordered_orders):
+    for execution_index, order in enumerate(paper_execution_order(orders)):
         target = target_by_symbol[order.symbol]
         bar = (
             execution_day_bars.get(order.symbol)
             if execution_day_bars is not None
             else None
         )
-        # Confirmation-time pre-build already ran an explicit tradability
-        # pre-flight. The broker's own check would be redundant and would
-        # abort the summary build on any blocked order, so it is disabled
-        # here. Real execution paths go through the default ``execute``
-        # which still enforces the policy.
+        # Rebuild the estimate without sending callbacks or treating a changed
+        # quote as a business rejection before the approval hash is checked.
         fill = broker.execute_with_tradability(
             BrokerOrderRequest(
                 symbol=order.symbol,
@@ -177,6 +211,17 @@ def build_paper_order_batch(
                 "risk_check_order_id": getattr(order, "id", None),
                 "symbol": order.symbol,
                 "security_type": target.security_type,
+                "status_event": (statuses or {}).get(order.symbol),
+                "execution_bar": None if bar is None else {
+                    "open": None if bar.open is None else _decimal_text(bar.open),
+                    "security_type": getattr(bar, "security_type", "stock"),
+                    "limit_up": None if bar.limit_up is None else _decimal_text(bar.limit_up),
+                    "limit_down": None if bar.limit_down is None else _decimal_text(bar.limit_down),
+                    "is_suspended": bar.is_suspended,
+                    "special_treatment_status": bar.special_treatment_status,
+                    "quality_status": bar.quality_status,
+                    "is_suspect": getattr(bar, "is_suspect", False),
+                },
                 "industry": target.industry,
                 "side": order.side,
                 "signed_quantity": order.order_quantity,
@@ -256,11 +301,13 @@ class PaperExecutionApprovalService:
         daily_bar_repository=None,
         tradability_policy: AShareTradabilityPolicy | None = None,
         circuit_service: TradingCircuitService | None = None,
+        status_repository: SecurityStatusEventRepository | None = None,
     ) -> None:
+        self.status_repository = status_repository or SecurityStatusEventRepository()
         self.repository = repository or PaperExecutionApprovalRepository()
         self.risk_service = risk_service or BoundRiskEvaluationService()
         self.paper_repository = paper_repository or PaperTradingRepository()
-        self.broker = broker or _default_paper_broker()
+        self.broker = broker or build_paper_broker()
         self.daily_bar_repository = daily_bar_repository
         self.tradability_policy = tradability_policy or _default_tradability_policy()
         self.circuit_service = circuit_service or TradingCircuitService()
@@ -343,8 +390,12 @@ class PaperExecutionApprovalService:
             plan=plan,
             orders=orders,
         )
+        statuses = self.status_repository.explicit_statuses_on_date(
+            db, symbols={order.symbol for order in orders}, trade_date=plan.as_of_date
+        )
         assert_execution_day_tradable(
             plan=plan,
+            statuses=statuses,
             orders=orders,
             execution_day_bars=execution_day_bars,
             tradability_policy=self.tradability_policy,
@@ -358,7 +409,18 @@ class PaperExecutionApprovalService:
             account=account,
             broker=self.broker,
             execution_day_bars=execution_day_bars,
+            statuses=statuses,
         )
+        for item in order_summary:
+            bar = execution_day_bars[item["symbol"]]
+            if item["security_type"] != item["execution_bar"]["security_type"]:
+                raise PaperApprovalConflict(f"{bar.symbol} execution-day security type mismatch")
+            price = Decimal(item["estimated_fill_price"])
+            if (
+                (bar.limit_up is not None and price > bar.limit_up)
+                or (bar.limit_down is not None and price < bar.limit_down)
+            ):
+                raise PaperApprovalConflict(f"{bar.symbol} estimated fill exceeds the price band")
         approved_at = datetime.now(UTC)
         expires_at = approved_at + APPROVAL_TTL
         approval_hash = build_approval_hash(

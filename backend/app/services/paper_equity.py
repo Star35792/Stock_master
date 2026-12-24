@@ -26,12 +26,13 @@ from app.services.snapshot_hashes import (
     hash_paper_account_snapshot,
     hash_payload,
 )
+from app.services.trading_circuit import TradingCircuitService
 
 MONEY_QUANTUM = Decimal("0.0001")
 RATIO_QUANTUM = Decimal("0.0000000001")
 VALUATION_POLICY = {
     "name": "paper_account_daily_close",
-    "version": "v1",
+    "version": "v2",
     "adjust_type": "none",
     "accepted_quality": "trusted,manual_fixed",
     "price_field": "close",
@@ -65,7 +66,9 @@ class PaperEquitySnapshotService:
         daily_bar_repository: DailyBarRepository | None = None,
         calendar_repository: TradingCalendarRepository | None = None,
         corporate_action_repository: CorporateActionRepository | None = None,
+        circuit_service: TradingCircuitService | None = None,
     ) -> None:
+        self.circuit_service = circuit_service or TradingCircuitService()
         self.paper_repository = paper_repository or PaperTradingRepository()
         self.equity_repository = equity_repository or PaperEquitySnapshotRepository()
         self.security_repository = security_repository or SecurityRepository()
@@ -223,12 +226,41 @@ class PaperEquitySnapshotService:
         cash_balance = Decimal(account.cash_balance).quantize(MONEY_QUANTUM)
         total_equity = (cash_balance + positions_market_value).quantize(MONEY_QUANTUM)
 
-        history_status = self._history_status(
+        interval_status = self._interval_status(
             db,
             previous=previous,
             valuation_date=valuation_date,
             exchanges=exchanges,
         )
+        history_status = (
+            "gap" if previous is not None and previous.history_status == "gap" else interval_status
+        )
+        # Monitoring can resume after a gap even though the full history stays incomplete.
+        # No external cash flows are supported by the paper account. Never interpret an
+        # unexplained deposit or withdrawal as trading P&L.
+        monitor = interval_status
+        if interval_status == "continuous":
+            expected_cash = previous.cash_balance
+            for before, after in self.equity_repository.completed_cash_changes(
+                db, account_id=account_id, snapshot_id=previous.id
+            ):
+                if before != expected_cash:
+                    raise PaperEquityConflict("paper cash does not reconcile before execution")
+                expected_cash = after
+            if expected_cash != cash_balance:
+                raise PaperEquityConflict("unexplained cash change since previous valuation")
+            if previous.total_equity <= 0:
+                monitor = "nonpositive_base"
+            else:
+                halted = self.circuit_service.check_daily_loss(
+                    db,
+                    prior_equity=previous.total_equity,
+                    current_equity=total_equity,
+                    valuation_date=valuation_date,
+                    account_id=account_id,
+                )
+                monitor = "triggered" if halted else "checked"
+        valuation_policy = {**VALUATION_POLICY, "daily_loss_monitor": monitor}
         high_watermark = (
             total_equity
             if previous is None
@@ -260,7 +292,7 @@ class PaperEquitySnapshotService:
                 "drawdown": str(drawdown),
                 "previous_snapshot_id": None if previous is None else previous.id,
                 "history_status": history_status,
-                "valuation_policy": VALUATION_POLICY,
+                "valuation_policy": valuation_policy,
                 "code_version": settings.app_code_version,
             }
         )
@@ -279,7 +311,7 @@ class PaperEquitySnapshotService:
             "account_snapshot_hash": account_snapshot_hash,
             "market_snapshot_hash": market_snapshot_hash,
             "valuation_hash": valuation_hash,
-            "valuation_policy": VALUATION_POLICY,
+            "valuation_policy": valuation_policy,
             "code_version": settings.app_code_version,
             "idempotency_key": idempotency_key,
             "request_hash": request_hash,
@@ -335,7 +367,7 @@ class PaperEquitySnapshotService:
         )
         return self._to_read(snapshot, components)
 
-    def _history_status(
+    def _interval_status(
         self,
         db: Session,
         *,
@@ -354,7 +386,7 @@ class PaperEquitySnapshotService:
             )
             if open_dates != [valuation_date]:
                 return "gap"
-        return "continuous" if previous.history_status != "gap" else "gap"
+        return "continuous"
 
     @staticmethod
     def _to_read(snapshot, components) -> PaperEquitySnapshotRead:

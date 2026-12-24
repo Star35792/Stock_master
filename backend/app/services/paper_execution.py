@@ -5,21 +5,28 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.backtest import A_SHARE_COST_V1, AShareTradabilityPolicy, build_fee_model
+from app.backtest import AShareTradabilityPolicy
 from app.config.settings import settings
 from app.database.transaction import idempotent_write, retry_on_conflict
-from app.repositories.market import DailyBarRepository
+from app.repositories.market import DailyBarRepository, SecurityStatusEventRepository
 from app.repositories.trade import (
     PaperExecutionApprovalRepository,
     PaperExecutionBatchRepository,
     PaperTradingRepository,
 )
+from app.repositories.trade.ledger_audit import PaperLedgerAuditRepository
 from app.schemas.approval import PaperExecutionOrderRead, PaperExecutionRead
+from app.services.order_state_machine import OrderStateMachineConflict, OrderStateMachineService
 from app.services.paper_approval import (
     CONFIRMATION_POLICY,
+    PAPER_FILL_POLICY,
     build_approval_hash,
+    build_paper_broker,
     build_paper_order_batch,
+    paper_execution_order,
+    paper_trade_block,
 )
+from app.services.paper_ledger_audit import PaperLedgerAuditService
 from app.services.risk_evaluation import (
     BoundRiskEvaluationService,
     RiskEvaluationConflict,
@@ -28,32 +35,22 @@ from app.services.risk_evaluation import (
 )
 from app.services.snapshot_hashes import hash_paper_account_state, hash_payload
 from app.services.trading_circuit import TradingCircuitService
-from app.trade import BrokerFill, BrokerOrderRequest, PaperBrokerAdapter
+from app.trade import BrokerFill, BrokerOrderRequest
+from app.trade.order_state import OrderStateError
 
 EXECUTION_POLICY = {
+    **PAPER_FILL_POLICY,
     "name": "deterministic_full_fill_paper_execution",
-    "version": "v3",
+    "version": "v5",
     "code_version": settings.app_code_version,
-    "execution_mode": "paper",
-    "execution_order": "risk_reducing_sells_then_risk_increasing_buys",
     "atomicity": "all_orders",
-    "fee_model_version": "a_share_cost_v1",
-    "commission_rate": "0.0003",
-    "min_commission": "5",
-    "sell_stamp_duty_rate": "0.0005",
-    "transfer_fee_rate": "0.00001",
-    "exchange_fee_rate": "0.0000487",
-    "slippage_bps": "2",
     "average_cost_basis": "fill_price_including_buy_commission",
     "sellability_policy": "same_day_buys_not_sellable_for_all_securities",
-    "tradability_policy": "enforced_via_execution_day_market_daily_bar",
+    "tradability_policy": "execution_day_bar_and_explicit_status",
     "tradability_policy_name": "a_share_v1",
-    "tradability_policy_scope": "limit_up_down_suspended_and_st_amplitude",
+    "tradability_policy_scope": "require_stock_limits_status_block_st_buy_and_conflicts",
+    "order_lifecycle": "approved_full_fill_with_oms_and_ledger_reconciliation",
 }
-
-# Tradability policy instance used by the paper execution service. The same
-# policy is applied by the backtest engine so research and simulation agree
-# on the conditions under which a buy or sell can fill.
 
 
 class PaperExecutionConflict(ValueError):
@@ -83,6 +80,114 @@ class PaperExecutionBlocked(ValueError):
         self.code = code
 
 
+class PaperBatchSettlement:
+    """Record the broker's one actual fill through the shared OMS, within the batch."""
+
+    def __init__(self) -> None:
+        self.oms = OrderStateMachineService()
+        self.ledger = PaperLedgerAuditRepository()
+
+    def record(self, db: Session, *, account_id: int, batch_id: int, item: PlannedFill):
+        key = f"paper-batch:{batch_id}:{item.execution_index}"
+        transaction = db.get_transaction()
+        order = self.oms.create_order(
+            db,
+            client_order_id=key,
+            account_id=account_id,
+            venue="paper",
+            symbol=item.order.symbol,
+            side=item.order.side,
+            order_type="market",
+            order_quantity=item.order.quantity,
+            trade_date=item.order.trade_date,
+            idempotency_key=key,
+        )
+        # A standalone OMS call can recover from a uniqueness race via rollback.
+        # A nested call must abort the entire batch if that happens (no savepoints).
+        if db.get_transaction() is not transaction or order.status != "created":
+            raise PaperExecutionConflict("unexpected existing OMS order or transaction change")
+        order = self.oms.submit(db, order=order, idempotency_key=f"{key}:submit")
+        if db.get_transaction() is not transaction or order.status != "submitted":
+            raise PaperExecutionConflict("OMS submission was not atomic with the paper batch")
+        if (
+            item.fill.symbol != order.symbol
+            or item.fill.side != order.side
+            or item.fill.quantity != order.order_quantity
+            or item.fill.trade_date != order.trade_date
+        ):
+            raise PaperExecutionConflict("paper broker fill does not match submitted order")
+        order.filled_quantity = item.fill.quantity
+        order = self.oms.transition(
+            db, order=order, to_status="filled", idempotency_key=f"{key}:fill"
+        )
+        if db.get_transaction() is not transaction or order.status != "filled":
+            raise PaperExecutionConflict("OMS fill was not atomic with the paper batch")
+        return order.id
+
+    def reconcile(
+        self, db: Session, *, batch, planned: list[PlannedFill], results: list[dict]
+    ) -> str:
+        """Compare stored facts to the approved fills, including errors that net to zero."""
+        db.flush()
+        facts = self.ledger.get_facts(db, account_id=batch.account_id)
+        if facts is None:
+            raise PaperExecutionConflict("paper account missing during reconciliation")
+        report = PaperLedgerAuditService.audit_facts(facts)
+        stored = next((b for b in facts.completed_batches if b.id == batch.id), None)
+        if (
+            stored is None
+            or stored.plan_id != batch.plan_id
+            or stored.risk_check_id != batch.risk_check_id
+            or stored.cash_before != batch.cash_before
+            or stored.cash_after != planned[-1].cash_after
+            or stored.order_count != len(planned)
+            or report.status == "inconsistent"
+            or report.actual_cash_balance != stored.cash_after
+            or report.expected_cash_balance != stored.cash_after
+        ):
+            raise PaperExecutionConflict("paper orders, fills, cash or positions did not reconcile")
+        orders = {o.id: o for o in facts.orders if o.execution_batch_id == batch.id}
+        fills = {f.order_id: f for f in facts.fills if f.order_id in orders}
+        oms = {
+            row.id: row for row in self.ledger.paper_oms_orders(
+                db, account_id=batch.account_id,
+                order_ids={result["oms_order_id"] for result in results},
+            )
+        }
+        for item, result in zip(planned, results, strict=True):
+            order = orders.get(result["order_id"])
+            fill = fills.get(result["order_id"])
+            submitted = oms.get(result["oms_order_id"])
+            if (
+                order is None
+                or fill is None
+                or order.execution_index != item.execution_index
+                or order.risk_check_order_id != item.risk_check_order_id
+                or order.reference_price != item.order.reference_price
+                or fill.id != result["fill_id"]
+                or item.fill != BrokerFill(
+                    symbol=fill.symbol, side=fill.side, trade_date=fill.trade_date,
+                    quantity=fill.quantity, price=fill.price, commission=fill.commission,
+                )
+            ):
+                raise PaperExecutionConflict(
+                    f"paper order {item.execution_index} did not reconcile"
+                )
+            if (
+                submitted is None
+                or submitted.client_order_id != f"paper-batch:{batch.id}:{item.execution_index}"
+                or submitted.status != "filled"
+                or submitted.order_type != "market"
+                or submitted.symbol != fill.symbol
+                or submitted.side != fill.side
+                or submitted.trade_date != fill.trade_date
+                or submitted.order_quantity != fill.quantity
+                or submitted.filled_quantity != fill.quantity
+            ):
+                raise PaperExecutionConflict(f"OMS order {item.execution_index} did not reconcile")
+        return report.status
+
+
 class PaperExecutionService:
     def __init__(
         self,
@@ -94,7 +199,11 @@ class PaperExecutionService:
         daily_bar_repository: DailyBarRepository | None = None,
         tradability_policy: AShareTradabilityPolicy | None = None,
         circuit_service: TradingCircuitService | None = None,
+        status_repository: SecurityStatusEventRepository | None = None,
+        settlement: PaperBatchSettlement | None = None,
     ) -> None:
+        self.settlement = settlement or PaperBatchSettlement()
+        self.status_repository = status_repository or SecurityStatusEventRepository()
         self.approval_repository = approval_repository or PaperExecutionApprovalRepository()
         self.execution_repository = execution_repository or PaperExecutionBatchRepository()
         self.paper_repository = paper_repository or PaperTradingRepository()
@@ -102,20 +211,7 @@ class PaperExecutionService:
         self.daily_bar_repository = daily_bar_repository or DailyBarRepository()
         self.tradability_policy = tradability_policy or AShareTradabilityPolicy()
         self.circuit_service = circuit_service or TradingCircuitService()
-        self.broker = PaperBrokerAdapter(
-            fee_model=build_fee_model(
-                fee_model_version=A_SHARE_COST_V1,
-                commission_rate=Decimal(EXECUTION_POLICY["commission_rate"]),
-                slippage_bps=Decimal(EXECUTION_POLICY["slippage_bps"]),
-                min_commission=Decimal(EXECUTION_POLICY["min_commission"]),
-                sell_stamp_duty_rate=Decimal(
-                    EXECUTION_POLICY["sell_stamp_duty_rate"]
-                ),
-                transfer_fee_rate=Decimal(EXECUTION_POLICY["transfer_fee_rate"]),
-                exchange_fee_rate=Decimal(EXECUTION_POLICY["exchange_fee_rate"]),
-            ),
-            tradability_policy=self.tradability_policy,
-        )
+        self.broker = build_paper_broker(self.tradability_policy)
 
     def execute(
         self,
@@ -230,7 +326,10 @@ class PaperExecutionService:
             plan=plan,
             orders=risk_orders,
         )
-        rebuilt_summary, _, rebuilt_order_hash = build_paper_order_batch(
+        statuses = self.status_repository.explicit_statuses_on_date(
+            db, symbols={order.symbol for order in risk_orders}, trade_date=plan.as_of_date
+        )
+        rebuilt_summary, estimated_cash, rebuilt_order_hash = build_paper_order_batch(
             check=check,
             orders=risk_orders,
             plan=plan,
@@ -239,6 +338,7 @@ class PaperExecutionService:
             account=account,
             broker=self.broker,
             execution_day_bars=execution_day_bars,
+            statuses=statuses,
         )
         rebuilt_approval_hash = build_approval_hash(
             check=check,
@@ -266,7 +366,10 @@ class PaperExecutionService:
             or approval.code_version != settings.app_code_version
         ):
             raise PaperExecutionConflict("approved order batch changed before execution")
-        self._validate_policy(approval.confirmation_policy)
+        if approval.confirmation_policy != {
+            **CONFIRMATION_POLICY, "estimated_cash_after": str(estimated_cash)
+        }:
+            raise PaperExecutionConflict("paper confirmation policy or estimated cash changed")
 
         try:
             planned, cash_after, state_after, total_commission = self._preflight(
@@ -275,7 +378,9 @@ class PaperExecutionService:
                 positions=positions,
                 plan=plan,
                 risk_orders=risk_orders,
+                approved_orders=rebuilt_summary,
                 execution_day_bars=execution_day_bars,
+                statuses=statuses,
             )
         except PaperExecutionBlocked as exc:
             return self._save_rejected(
@@ -291,6 +396,8 @@ class PaperExecutionService:
                 execution_day_bar_hash=execution_day_bar_hash,
             )
 
+        if cash_after != estimated_cash:
+            raise PaperExecutionConflict("paper cash differs from the approved estimate")
         account_state_hash_after = hash_paper_account_state(
             account.id,
             cash_after,
@@ -338,6 +445,9 @@ class PaperExecutionService:
                 batch = self.execution_repository.save(db, values=values)
                 results = []
                 for item in planned:
+                    oms_order_id = self.settlement.record(
+                        db, account_id=account.id, batch_id=batch.id, item=item
+                    )
                     order_record, fill_record = self.paper_repository.save_execution_fill(
                         db,
                         account=account,
@@ -355,6 +465,7 @@ class PaperExecutionService:
                     results.append(
                         {
                             "execution_index": item.execution_index,
+                            "oms_order_id": oms_order_id,
                             "order_id": order_record.id,
                             "fill_id": fill_record.id,
                             "risk_check_order_id": item.risk_check_order_id,
@@ -367,6 +478,11 @@ class PaperExecutionService:
                             "cash_after": str(item.cash_after),
                         }
                     )
+                audit_status = self.settlement.reconcile(
+                    db, batch=batch, planned=planned, results=results
+                )
+                for result in results:
+                    result["ledger_audit_status"] = audit_status
                 batch.result_snapshot = results
                 batch.execution_hash = hash_payload(
                     {
@@ -381,6 +497,8 @@ class PaperExecutionService:
                 )
                 approval.status = "consumed"
                 approval.consumed_at = completed_at
+        except (OrderStateMachineConflict, OrderStateError) as exc:
+            raise PaperExecutionConflict(f"paper OMS conflict: {exc}") from exc
         except IntegrityError as exc:
             existing = self.execution_repository.get_by_idempotency_key(
                 db,
@@ -414,7 +532,9 @@ class PaperExecutionService:
         positions,
         plan,
         risk_orders,
+        approved_orders,
         execution_day_bars,
+        statuses,
     ):
         position_state = {
             position.symbol: {
@@ -428,15 +548,12 @@ class PaperExecutionService:
         total_commission = Decimal()
         planned = []
         sell_lineage_checked = set()
-        ordered_orders = sorted(
-            risk_orders,
-            key=lambda order: (0 if order.side == "sell" else 1, order.symbol),
-        )
-        for execution_index, risk_order in enumerate(ordered_orders):
+        for execution_index, risk_order in enumerate(paper_execution_order(risk_orders)):
             self._assert_execution_day_tradable(
                 plan=plan,
                 risk_order=risk_order,
                 execution_day_bars=execution_day_bars,
+                status=statuses.get(risk_order.symbol),
             )
             order = BrokerOrderRequest(
                 symbol=risk_order.symbol,
@@ -446,7 +563,26 @@ class PaperExecutionService:
                 trade_date=plan.as_of_date,
                 bar=execution_day_bars.get(risk_order.symbol),
             )
-            fill = self.broker.execute(order)
+            # No fill callback may escape a preflight that can still reject or roll back.
+            fill = self.broker.execute_with_tradability(order, enforce_tradability=True)
+            approved = approved_orders[execution_index]
+            if (
+                approved["risk_check_order_id"] != risk_order.id
+                or fill.symbol != approved["symbol"]
+                or fill.side != approved["side"]
+                or fill.quantity != abs(approved["signed_quantity"])
+                or fill.trade_date != order.trade_date
+                or fill.price != Decimal(approved["estimated_fill_price"])
+                or fill.commission != Decimal(approved["estimated_commission"])
+            ):
+                raise PaperExecutionConflict(f"{order.symbol} fill differs from the approved order")
+            if (
+                (order.bar.limit_up is not None and fill.price > order.bar.limit_up)
+                or (order.bar.limit_down is not None and fill.price < order.bar.limit_down)
+            ):
+                raise PaperExecutionBlocked(
+                    "fill_outside_daily_limits", f"{order.symbol} fill exceeds the price band"
+                )
             current = position_state.get(
                 order.symbol,
                 {"symbol": order.symbol, "quantity": 0, "average_cost": Decimal()},
@@ -578,7 +714,7 @@ class PaperExecutionService:
         )
 
     def _assert_execution_day_tradable(
-        self, *, plan, risk_order, execution_day_bars
+        self, *, plan, risk_order, execution_day_bars, status
     ) -> None:
         bar = execution_day_bars.get(risk_order.symbol)
         if bar is None:
@@ -590,16 +726,12 @@ class PaperExecutionService:
                     "A-share tradability cannot be evaluated"
                 ),
             )
-        tradability = self.tradability_policy.check(bar)
-        if risk_order.side == "buy" and not tradability.can_buy:
+        reason = paper_trade_block(
+            bar, side=risk_order.side, status=status, policy=self.tradability_policy
+        )
+        if reason:
             raise PaperExecutionBlocked(
-                "buy_blocked_by_execution_day_tradability",
-                tradability.reason or "buy is not tradable on the execution day",
-            )
-        if risk_order.side == "sell" and not tradability.can_sell:
-            raise PaperExecutionBlocked(
-                "sell_blocked_by_execution_day_tradability",
-                tradability.reason or "sell is not tradable on the execution day",
+                f"{risk_order.side}_blocked_by_execution_day_tradability", reason
             )
 
     def _save_rejected(
@@ -684,15 +816,6 @@ class PaperExecutionService:
                 existing_execution_id=None if existing is None else existing.id,
             ) from exc
         return self._to_read(batch)
-
-    @staticmethod
-    def _validate_policy(confirmation_policy) -> None:
-        for key in ("execution_mode", "execution_order", "commission_rate", "slippage_bps"):
-            if confirmation_policy.get(key) != EXECUTION_POLICY[key]:
-                raise PaperExecutionConflict("paper execution policy changed after approval")
-        for key in CONFIRMATION_POLICY:
-            if key not in confirmation_policy:
-                raise PaperExecutionConflict("paper confirmation policy is incomplete")
 
     @staticmethod
     def _replay(batch, *, request_hash: str) -> PaperExecutionRead:

@@ -1,9 +1,11 @@
+from collections import defaultdict
+from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.repositories.trade.ledger_audit import PaperLedgerAuditRepository
+from app.repositories.trade.ledger_audit import PaperLedgerAuditFacts, PaperLedgerAuditRepository
 from app.schemas.trade import (
     PaperLedgerAuditIssueRead,
     PaperLedgerAuditRead,
@@ -26,16 +28,19 @@ class PaperLedgerAuditService:
         facts = self.repository.get_facts(db, account_id=account_id)
         if facts is None:
             raise PaperLedgerAccountNotFound("paper account not found")
+        return self.audit_facts(facts)
 
+    @classmethod
+    def audit_facts(cls, facts: PaperLedgerAuditFacts) -> PaperLedgerAuditRead:
         issues: list[PaperLedgerAuditIssueRead] = []
         orders_by_id = {order.id: order for order in facts.orders}
-        fills_by_order_id = {fill.order_id: fill for fill in facts.fills}
-        positions = self._rebuild_positions(facts.fills, issues)
-        position_reads = self._compare_positions(positions, facts.positions, issues)
+        completed = {batch.id: batch for batch in facts.completed_batches}
+        filled_order_ids = {fill.order_id for fill in facts.fills}
+        positions = cls._rebuild_positions(facts.fills, issues)
+        position_reads = cls._compare_positions(positions, facts.positions, issues)
 
         for order in facts.orders:
-            fill = fills_by_order_id.get(order.id)
-            if order.status == "filled" and fill is None:
+            if order.status == "filled" and order.id not in filled_order_ids:
                 issues.append(
                     PaperLedgerAuditIssueRead(
                         code="filled_order_missing_fill",
@@ -45,8 +50,42 @@ class PaperLedgerAuditService:
                         symbol=order.symbol,
                     )
                 )
+            # Legacy standalone orders have no batch, index or risk-order link.
+            if (
+                order.execution_batch_id is None
+                and order.execution_index is None
+                and order.risk_check_order_id is None
+            ):
+                continue
+            batch = completed.get(order.execution_batch_id)
+            if (
+                batch is None
+                or order.status != "filled"
+                or order.plan_id != batch.plan_id
+                or order.check_id != batch.risk_check_id
+                or order.risk_check_order_id is None
+            ):
+                issues.append(
+                    PaperLedgerAuditIssueRead(
+                        code="order_execution_batch_mismatch",
+                        severity="error",
+                        message="paper order does not match a completed execution batch",
+                        execution_batch_id=order.execution_batch_id,
+                        order_id=order.id,
+                        symbol=order.symbol,
+                    )
+                )
+
+        # Position reconstruction uses trade-date order. Cash uses the execution
+        # order within each batch, so group once without reordering the original fills.
+        fills_by_batch = defaultdict(list)
+        unlinked_fill_count = 0
         for fill in facts.fills:
             order = orders_by_id.get(fill.order_id)
+            if order is None or order.execution_batch_id not in completed:
+                unlinked_fill_count += 1
+            else:
+                fills_by_batch[order.execution_batch_id].append(fill)
             if order is None:
                 issues.append(
                     PaperLedgerAuditIssueRead(
@@ -62,7 +101,11 @@ class PaperLedgerAuditService:
                 or order.account_id != fill.account_id
                 or order.symbol != fill.symbol
                 or order.side != fill.side
+                or order.trade_date != fill.trade_date
                 or order.order_quantity != fill.quantity
+                or fill.quantity <= 0
+                or fill.price <= 0
+                or fill.commission < 0
             ):
                 issues.append(
                     PaperLedgerAuditIssueRead(
@@ -75,13 +118,6 @@ class PaperLedgerAuditService:
                     )
                 )
 
-        completed_batch_ids = {batch.id for batch in facts.completed_batches}
-        unlinked_fill_count = sum(
-            1
-            for fill in facts.fills
-            if (order := orders_by_id.get(fill.order_id)) is None
-            or order.execution_batch_id not in completed_batch_ids
-        )
         if unlinked_fill_count:
             issues.append(
                 PaperLedgerAuditIssueRead(
@@ -94,9 +130,9 @@ class PaperLedgerAuditService:
                 )
             )
 
-        expected_cash = self._audit_batches(
+        expected_cash = cls._audit_batches(
             facts.completed_batches,
-            facts.fills,
+            fills_by_batch,
             orders_by_id,
             issues,
         )
@@ -149,7 +185,7 @@ class PaperLedgerAuditService:
 
     @staticmethod
     def _rebuild_positions(
-        fills: list[Any],
+        fills: Sequence[Any],
         issues: list[PaperLedgerAuditIssueRead],
     ) -> dict[str, dict[str, Any]]:
         state: dict[str, dict[str, Any]] = {}
@@ -209,7 +245,7 @@ class PaperLedgerAuditService:
     @staticmethod
     def _compare_positions(
         expected: dict[str, dict[str, Any]],
-        actual_rows: list[Any],
+        actual_rows: Sequence[Any],
         issues: list[PaperLedgerAuditIssueRead],
     ) -> list[PaperLedgerPositionAuditRead]:
         actual = {row.symbol: row for row in actual_rows}
@@ -258,8 +294,8 @@ class PaperLedgerAuditService:
 
     @staticmethod
     def _audit_batches(
-        batches: list[Any],
-        fills: list[Any],
+        batches: Sequence[Any],
+        fills_by_batch: dict[int, list[Any]],
         orders_by_id: dict[int, Any],
         issues: list[PaperLedgerAuditIssueRead],
     ) -> Decimal | None:
@@ -282,12 +318,7 @@ class PaperLedgerAuditService:
                         execution_batch_id=batch.id,
                     )
                 )
-            batch_fills = [
-                fill
-                for fill in fills
-                if (order := orders_by_id.get(fill.order_id)) is not None
-                and order.execution_batch_id == batch.id
-            ]
+            batch_fills = fills_by_batch.get(batch.id, [])
             batch_fills.sort(
                 key=lambda fill: (
                     orders_by_id[fill.order_id].execution_index
@@ -296,6 +327,18 @@ class PaperLedgerAuditService:
                     fill.id,
                 )
             )
+            if batch.order_count != len(batch_fills) or any(
+                orders_by_id[fill.order_id].execution_index != index
+                for index, fill in enumerate(batch_fills)
+            ):
+                issues.append(
+                    PaperLedgerAuditIssueRead(
+                        code="execution_batch_order_sequence_mismatch",
+                        severity="error",
+                        message="completed batch requires one fill per consecutive order index",
+                        execution_batch_id=batch.id,
+                    )
+                )
             computed_cash = cash_before
             for fill in batch_fills:
                 amount = Decimal(fill.quantity) * Decimal(fill.price)
