@@ -25,6 +25,7 @@ import duckdb
 import pytest
 
 from app.repositories.warm_layer import WarmLayerStore
+from scripts.maintenance.checkpoint_warm_layer import checkpoint
 
 _TRADE_DATES = (date(2026, 1, 5), date(2026, 1, 6))
 
@@ -97,6 +98,84 @@ def warm_root(tmp_path: Path) -> Path:
     root = tmp_path / "warm"
     (root / "exported").mkdir(parents=True)
     return root
+
+
+def test_checkpoint_preserves_sources_and_allows_delta(warm_root: Path) -> None:
+    first, last = _TRADE_DATES
+    store = WarmLayerStore(warm_root)
+    _write_release(warm_root, "r00", tables={
+        "market.daily_bar": [("old", first, 1)], "factor.factor_value": [("a", first, 4)]
+    })
+    snap = _write_release(
+        warm_root, "r01", base="r00",
+        tables={"market.daily_bar": [("a", first, 2), ("a", last, 3)]},
+    )
+    summary = snap / "export_summary.json"
+    data = json.loads(summary.read_text("utf-8"))
+    data["tables"] = [{"schema": "market", "table": "daily_bar", "mode": "snapshot"}]
+    summary.write_text(json.dumps(data), encoding="utf-8")
+    for i in range(2, 16):
+        _write_release(
+            warm_root, f"r{i:02}", base=f"r{i - 1:02}",
+            tables={"market.daily_bar": [("a", first, 7)]} if i == 15 else {},
+        )
+    assert len(store.release_lineage()) == 16
+    preview = checkpoint(store, "r15", "r16")
+    assert store.latest_release_tag == "r15"
+    assert checkpoint(store, "r15", "r16", publish=True) == preview
+    assert store.release_lineage() == ["r16"]
+    assert not list(store.release_path("r16").rglob("*.parquet"))
+    assert store.release_dependencies("r16")[0] == "r16"
+    assert len(store.release_dependencies("r16")) == 17
+    assert store.table_globs("market", "daily_bar") == store.table_globs(
+        "market", "daily_bar", "r15"
+    )
+    assert store.table_globs("research", "valuation_history") == []
+    _write_release(warm_root, "r17", base="r16", tables={"market.daily_bar": [("a", last, 8)]})
+    assert store.release_lineage() == ["r17", "r16"]
+    checkpoint(store, "r17", "r18", publish=True)
+    assert len(store.release_dependencies("r18")) == 19
+    for tag, expected in (("r15", [7, 3]), ("r16", [7, 3]), ("r17", [7, 8]), ("r18", [7, 8])):
+        with store.connect(release_tag=tag, attach_control=False) as con:
+            result = con.sql("SELECT value FROM market.daily_bar ORDER BY trade_date").fetchall()
+            assert [r[0] for r in result] == expected
+            assert con.sql("SELECT value FROM factor.factor_value").fetchone() == (4,)
+    summary.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="changed or missing"):
+        store.table_globs("market", "daily_bar")
+
+
+def test_checkpoint_rejects_drift_and_never_overwrites(warm_root, monkeypatch):
+    store = WarmLayerStore(warm_root)
+    path = _write_release(
+        warm_root, "r1", tables={"market.daily_bar": [("a", _TRADE_DATES[0], 2)]}
+    )
+    with pytest.raises(ValueError):
+        checkpoint(store, "r1", "../r2", publish=True)
+    with monkeypatch.context() as patch:
+        def fail(*_args):
+            raise OSError("simulated publish failure")
+        patch.setattr("scripts.maintenance.checkpoint_warm_layer.os.replace", fail)
+        with pytest.raises(OSError, match="simulated"):
+            checkpoint(store, "r1", "r2", publish=True)
+    assert store.latest_release_tag == "r1" and not store.release_path("r2").exists()
+    checkpoint(store, "r1", "r2", publish=True)
+    with pytest.raises(ValueError):
+        checkpoint(store, "r1", "r2", publish=True)
+    file = next(path.rglob("*.parquet"))
+    file.write_bytes(b"bad")
+    with pytest.raises(ValueError, match="changed checkpoint partitions"):
+        store.table_globs("market", "daily_bar")
+    summary = store.release_path("r2") / "export_summary.json"
+    data = json.loads(summary.read_text("utf-8"))
+    data["checkpoint"]["tables"]["market.daily_bar"] = []
+    summary.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid warm checkpoint"):
+        store.table_globs("market", "daily_bar")
+    _write_release(warm_root, "r3", base="r2", tables={})
+    summary.unlink()
+    with pytest.raises(ValueError, match="missing warm release parent"):
+        store.table_globs("market", "daily_bar")
 
 
 def test_live_backfill_uses_entire_key_without_changing_pinned_reads(warm_root, tmp_path):

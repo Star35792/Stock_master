@@ -28,7 +28,9 @@ ORM path.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -130,6 +132,20 @@ WARM_SCHEMAS: tuple[str, ...] = ("market", "raw", "factor", "fundamental")
 # Upper bound for the ``base_release_tag`` chain walk.  Releases are a DAG in
 # practice; the bound only protects against a malformed cycle.
 _MAX_RELEASE_DEPTH = 16
+_RELEASE_TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+
+
+def checkpoint_hash(value: Any) -> str:
+    data = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(data).hexdigest()
+
+
+def partition_inventory(path: Path) -> list[tuple[str, int]]:
+    """Identify every referenced partition, including those without a legacy manifest."""
+    return sorted(
+        (file.relative_to(path).as_posix(), file.stat().st_size)
+        for file in path.rglob("*.parquet")
+    )
 
 
 def _aligned_select(columns: list[str], glob_columns: list[str]) -> str:
@@ -250,8 +266,47 @@ class WarmLayerStore:
             return None
         if not isinstance(payload, dict):
             return None
+        if "checkpoint" in payload:
+            # The recorded parent remains as provenance for tools walking the original
+            # lineage. Readers resolve all physical layers directly at this boundary.
+            self._validate_checkpoint(release_tag, payload)
+            return None
         parent = payload.get("base_release_tag")
         return parent if isinstance(parent, str) and parent else None
+
+    def _validate_checkpoint(self, tag: str, summary: dict) -> None:
+        index = summary.get("checkpoint")
+        if (
+            not isinstance(index, dict)
+            or summary.get("all_ok") is not True
+            or summary.get("release_tag") != tag
+            or index.get("version") != 1
+            or index.get("source") != summary.get("base_release_tag")
+            or checkpoint_hash(index) != summary.get("checkpoint_sha256")
+            or not isinstance(index.get("sources"), dict)
+            or not isinstance(index.get("source"), str)
+            or index["source"] not in index["sources"]
+            or not isinstance(index.get("tables"), dict)
+            or set(index["tables"]) != {f"{s}.{t}" for s, t in WARM_TABLES}
+        ):
+            raise ValueError(f"invalid warm checkpoint: {tag}")
+        for source, expected in index["sources"].items():
+            if not _RELEASE_TAG.fullmatch(source) or source >= tag:
+                raise ValueError(f"invalid checkpoint source: {source}")
+            path = self.release_path(source) / "export_summary.json"
+            if (
+                not path.is_file()
+                or path.resolve() != path
+                or hashlib.sha256(path.read_bytes()).hexdigest() != expected
+            ):
+                raise ValueError(f"changed or missing checkpoint source: {source}")
+
+    def release_dependencies(self, release_tag: str) -> list[str]:
+        """All tags to retain, including physical layers outside the logical parent chain."""
+        lineage = self.release_lineage(release_tag)
+        root = self.release_path(lineage[-1]) / "export_summary.json"
+        summary = json.loads(root.read_text("utf-8"))
+        return list(dict.fromkeys([*lineage, *summary.get("checkpoint", {}).get("sources", {})]))
 
     def table_mode_for(
         self, release_tag: str, schema: str, table: str
@@ -291,6 +346,10 @@ class WarmLayerStore:
         seen: set[str] = set()
         current: str | None = tag
         while current and current not in seen and len(chain) < _MAX_RELEASE_DEPTH:
+            if not _RELEASE_TAG.fullmatch(current):
+                raise ValueError(f"invalid warm release tag: {current}")
+            if chain and not (self.release_path(current) / "export_summary.json").is_file():
+                raise ValueError(f"missing warm release parent: {current}")
             seen.add(current)
             chain.append(current)
             current = self.base_release_tag_for(current)
@@ -339,6 +398,32 @@ class WarmLayerStore:
         for candidate in candidates:
             if not candidate:
                 continue
+            summary = self.release_path(candidate) / "export_summary.json"
+            if summary.is_file():
+                payload = json.loads(summary.read_text("utf-8"))
+                if "checkpoint" in payload:
+                    self._validate_checkpoint(candidate, payload)
+                    index = payload["checkpoint"]
+                    layers = index["tables"].get(f"{schema}.{table}", [])
+                    for layer in layers:
+                        source = layer["tag"]
+                        if source not in index["sources"]:
+                            raise ValueError(f"untracked checkpoint source: {source}")
+                        folder = self.release_path(source) / schema / table
+                        if (
+                            folder.resolve() != folder
+                            or checkpoint_hash(partition_inventory(folder)) != layer["inventory"]
+                        ):
+                            raise ValueError(f"changed checkpoint partitions: {folder}")
+                        if folder not in seen:
+                            globs.append(folder)
+                            seen.add(folder)
+                    if layers and self.table_mode_for(
+                        layers[-1]["tag"], schema, table
+                    ) == "snapshot":
+                        break
+                    # Keep the legacy explicit fallback when no snapshot was reached.
+                    continue
             path = self._exported_root() / candidate / schema / table
             if path.exists() and path not in seen:
                 seen.add(path)
