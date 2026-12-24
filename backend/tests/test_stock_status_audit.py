@@ -1,0 +1,153 @@
+import hashlib
+import json
+from datetime import date, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+
+import duckdb
+import pytest
+
+from app.backtest import DailyEventBacktestEngine, TargetWeightSignal
+from app.backtest.stock_scenario import ExDateEvent
+from app.repositories.research_read import WarmResearchReadRepository
+from scripts.research.stock_status_audit import StatusAudit, _digest
+
+SYMBOL = "600519.SH"
+DAYS = [date(2023, 1, 9) + timedelta(days=i) for i in range(5)]
+
+
+@pytest.fixture
+def con():
+    with duckdb.connect(":memory:") as db:
+        db.execute("""
+            ATTACH ':memory:' AS control;
+            CREATE SCHEMA control.market;
+            CREATE TABLE control.market.security_status_event (
+                symbol VARCHAR,trade_date DATE,status VARCHAR,source_name VARCHAR,batch_id BIGINT
+            );
+            CREATE SCHEMA market;
+        """)
+        db.execute("""
+            CREATE TABLE market.daily_bar AS SELECT ? symbol, unnest(?) AS trade_date,
+                'stock' security_type, 'none' adjust_type, 10.00 AS open, 10.00 AS close,
+                10.00 AS low, 10.00 AS high, 10.00 AS pre_close, 1000 volume, 10000 amount,
+                NULL turnover_rate, NULL::DECIMAL(10,2) limit_up, NULL::DECIMAL(10,2) limit_down,
+                false is_suspended, NULL::VARCHAR special_treatment_status, 'example' source_name,
+                1 source_count, 100 quality_score, 'trusted' quality_status, false is_suspect,
+                1 selected_raw_id
+        """, [SYMBOL, DAYS])
+        yield db
+
+
+def events(con, states):
+    con.executemany(
+        "INSERT INTO control.market.security_status_event VALUES (?,?,?,'baostock',1)",
+        [(SYMBOL, DAYS[i], s) for i, s in states],
+    )
+
+
+def quotes(con):
+    return WarmResearchReadRepository(con).list_daily_bars(
+        start_date=DAYS[0], end_date=DAYS[-1], adjust_type="none", symbols=[SYMBOL],
+    )
+
+
+@pytest.mark.parametrize("count", [0, 1, 1024, 1025, 2050])
+def test_bounded_digest_preserves_original_evidence_encoding(count):
+    rows = [(SYMBOL, DAYS[i % len(DAYS)], "正常", Decimal("10.00"), i) for i in range(count)]
+    original = json.dumps(rows, default=str, sort_keys=True).encode()
+    assert _digest(iter(rows)) == hashlib.sha256(original).hexdigest()
+
+
+@pytest.mark.parametrize("batch_size", [1, 2, 4, 1024])
+def test_source_evidence_and_same_day_conflicts_survive_fetch_boundaries(
+    con, monkeypatch, batch_size,
+):
+    monkeypatch.setattr("scripts.research.stock_status_audit._CHUNK_SIZE", batch_size)
+    rows = [
+        (SYMBOL, DAYS[0], "normal", "a", 1),
+        (SYMBOL, DAYS[1], "normal", "a", 1),
+        (SYMBOL, DAYS[1], "st", "b", 2),
+        (SYMBOL, DAYS[2], "normal", "a", 1),
+        (SYMBOL, DAYS[2], "normal", "b", None),
+        (SYMBOL, DAYS[3], "suspended", "a", 1),
+        (SYMBOL, DAYS[4], "normal", "a", 1),
+        (SYMBOL, DAYS[4], "normal", "b", 2),
+    ]
+    con.executemany(
+        "INSERT INTO control.market.security_status_event VALUES (?,?,?,?,?)", rows[::-1]
+    )
+    # One day is outside the symbol's calendar but still part of the source digest.
+    calendar = {SYMBOL: [*DAYS[:3], DAYS[4]]}
+    audit = StatusAudit(con, calendar, {}, Decimal(2))
+    assert audit.status == {
+        (SYMBOL, DAYS[i]): state
+        for i, state in [(0, "normal"), (1, "conflict"), (2, "unknown"), (4, "normal")]
+    }
+    assert audit.evidence["source_rows"] == {"a": 5, "b": 3}
+    assert audit.evidence["source_batches"] == 2
+    expected = hashlib.sha256(json.dumps(rows, default=str, sort_keys=True).encode()).hexdigest()
+    assert audit.evidence["observations_sha256"] == expected
+
+
+def test_missing_conflicting_and_nontradable_statuses_never_fill(con):
+    events(con, [(0, "normal"), (2, "st"), (2, "normal"), (3, "suspended"), (4, "delisted")])
+    audit = StatusAudit(con, {SYMBOL: DAYS}, {}, Decimal(2))
+    bars = quotes(con)
+    assert audit.check(bars[0]).can_buy
+    assert [audit.check(b).reason for b in bars[1:]] == [
+        "status:unknown", "status:conflict", "status:suspended", "status:delisted",
+    ]
+    assert all(not audit.check(b).can_buy and not audit.check(b).can_sell for b in bars[1:])
+    assert audit.evidence["security_days"] == 5
+    assert audit.evidence["states"]["unknown"] == 1
+    prior = audit.evidence["observations_sha256"]
+    events(con, [(1, "normal")])
+    assert StatusAudit(con, {SYMBOL: DAYS}, {}, Decimal(2)).evidence["observations_sha256"] != prior
+
+
+def test_bands_are_paired_and_st_ex_date_references_are_rebuilt(con):
+    events(con, list(enumerate(["st", "star_st", "normal", "normal", "normal"])))
+    con.execute("UPDATE market.daily_bar SET pre_close=NULL WHERE trade_date=?", [DAYS[2]])
+    con.execute("UPDATE market.daily_bar SET limit_up=11 WHERE trade_date>=?", [DAYS[3]])
+    con.execute("UPDATE market.daily_bar SET limit_down=9,open=11 WHERE trade_date=?", [DAYS[4]])
+    action = ExDateEvent(Decimal(1), Decimal(0), "cash_dividend")
+    audit = StatusAudit(con, {SYMBOL: DAYS}, {DAYS[1]: {SYMBOL: action}}, Decimal(2))
+    bars = quotes(con)
+    assert not audit.check(bars[0]).can_buy and audit.check(bars[0]).can_sell
+    assert audit.bands[SYMBOL, DAYS[0]] == ("inferred_pre_close", Decimal("10.50"), Decimal("9.50"))
+    assert audit.bands[SYMBOL, DAYS[1]] == ("inferred_ex_date", Decimal("9.45"), Decimal("8.55"))
+    assert audit.check(bars[1]).reason == "limits:inconsistent_open"
+    assert audit.check(bars[2]).reason == "limits:missing_reference"
+    assert audit.check(bars[3]).reason == "limits:invalid_stored"
+    assert not audit.check(bars[4]).can_buy and audit.check(bars[4]).can_sell
+    bars[4].open = Decimal("10.999")
+    assert not audit.check(bars[4]).can_buy
+    bars[4].open = Decimal("9.001")
+    assert not audit.check(bars[4]).can_sell
+    assert audit.evidence["bands"]["stored_unverified"] == 1
+
+
+def test_real_engine_preserves_baseline_and_retries_a_blocked_sell(con):
+    events(con, list(enumerate(["normal", "normal", "suspended", "st", "st"])))
+    calendar = {SYMBOL: DAYS}
+    audit = StatusAudit(con, calendar, {}, Decimal(2))
+    bars = quotes(con)
+    signals = [TargetWeightSignal(DAYS[i], SYMBOL, Decimal(weight))
+               for i, weight in [(0, 1), (1, 0), (3, 1)]]
+    inputs = dict(bars=bars, signals=signals, execution_calendar=calendar)
+    capital = Decimal(100000)
+    base = DailyEventBacktestEngine(initial_cash=capital).run(**inputs)
+    constrained = DailyEventBacktestEngine(
+        initial_cash=capital, tradability_policy=audit
+    ).run(**inputs)
+    assert [t.trade_date for t in base.trades] == [DAYS[1], DAYS[2], DAYS[4]]
+    assert [t.trade_date for t in constrained.trades] == [DAYS[1], DAYS[3]]
+    assert constrained.trades[-1].side == "sell"
+    info = audit.report(bars, base, constrained)
+    assert info["blocked_attempts"] == {"status:suspended": 1, "status:st_buy": 1}
+    assert info["baseline_restricted_fills"] == info["blocked_attempts"]
+    assert info["fill_bands"] == {"inferred_pre_close": 2}
+    assert DailyEventBacktestEngine(initial_cash=capital).run(**inputs) == base
+    with pytest.raises(ValueError, match="violated constraints"):
+        audit.report(bars, base, SimpleNamespace(trades=base.trades))

@@ -392,3 +392,15 @@ uv run --no-sync python -B -m scripts.ingest.probe_delist_history
 - 暂不发布供应商历史字段。历史股票列表简称的当时可得性已经被反例否定；逐股日线 isST 样本与公告吻合仍需扩展审计。日线与分钟聚合低点冲突保持待核，不能直接当作条件单触发或成交证据。
 - [短窗两份后采分钟样本](../research/20261128-2349-stock-short-window-minute-budget.md)按同一留存合同追加。两份四价聚合与可信日线均有差异，股数和成交额吻合，保留分源诊断。
 - [预算递补的日线与分钟后采样本](../research/20261129-1123-stock-replacement-touch-timing.md)沿用同一 raw 契约。两份独立日线与可信日线价量相符，一份分钟聚合的高点不同。选定原件缺原始价带及 ST 字段，推算结果单列。
+
+## 18. 全市场退市日期、ST 与停牌日频状态
+
+`scripts.ingest.collect_baostock_status_history` 使用 BaoStock SDK 采集，只覆盖沪市和深市股票；北交所证券不在 BaoStock 返回范围内。
+
+- `--collect-basic` 请求 `query_stock_basic` 全量列表（实测 9,079 行，其中股票 5,568 只、退市 345 只），整份回包写 `raw.import_batch` 与 `raw.vendor_snapshot`（dataset=`baostock_security_basic`），保留 UTC 实采时间与内容哈希。
+- `--collect-history` 按证券逐只串行请求 `query_history_k_data_plus` 的 `date,tradestatus,isST`（未复权 `adjustflag=3`，默认 2016-10-26 至 2026-12-21）。每累计最多 200 只证券持写锁写一次 raw（dataset=`baostock_status_history`），可用快照写入 `success` 批次，失败快照另写 `failed` 批次留痕，避免成功批次混入不可用快照。相同内容复用既有收据，已成功采集的证券自动跳过；网络失败或超时后重新登录重试一次，仍失败则留痕待重跑。采集只写 raw，`publication_scope=raw_only`、`pit_verified=false`。
+- `--publish` 才写 `market`，在同一事务内完成：
+  - 由最新成功基础信息快照更新 `market.security`：已有股票按 BaoStock `outDate` 写入 `delist_date` 并置 `is_active=false`；本地缺失的退市证券按代码、简称、上市日、退市日补入 `is_active=false` 记录。已有 `delist_date` 与来源冲突时保留原值并报告。
+  - 由最新成功逐股快照写入 `market.security_status_event` 日频状态：`tradestatus=0` 记 `suspended`，否则 `isST=1` 记 `st`，其余记 `normal`；退市证券在 `outDate` 之后的交易日补 `delisted`。BaoStock 只返回 0/1，`st` 与 `*ST` 未细分，非正常状态在 `note` 注明。
+  - 与既有 Tushare 退市名单快照（11234）对账，差异逐条报告，不静默覆盖。
+- 本次不回填 `market.daily_bar` 的 `limit_up`、`limit_down`、`special_treatment_status`；下游按 `security_status_event` 判断停牌、ST 与退市状态。发布不认证历史首次可得时间，`source_name='baostock'` 与 `batch_id` 保留血缘，详见[状态回填证据](20261222-1600-baostock-status-backfill.md)。
