@@ -28,6 +28,11 @@ def _positive_decimal(value: object) -> TypeGuard[Decimal]:
     return isinstance(value, Decimal) and value.is_finite() and value > 0
 
 
+def _is_open_date(days: tuple[date, ...], day: date) -> bool:
+    index = bisect_left(days, day)
+    return index < len(days) and days[index] == day
+
+
 @dataclass(frozen=True)
 class TargetWeightSignal:
     signal_date: date
@@ -347,12 +352,12 @@ class DailyEventBacktestEngine:
         closing_opening_orders: dict[date, tuple[PendingOpeningOrder, ...]] = {}
 
         for trade_date in timeline:
-            daily_bars = bars_by_date[trade_date]
+            daily_bars = bars_by_date.get(trade_date, {})
             missing_held_bars = sorted(
                 symbol for symbol, quantity in quantities.items()
                 if quantity > 0
-                and trade_date in calendars[symbol]
                 and symbol not in daily_bars
+                and _is_open_date(calendars[symbol], trade_date)
             )
             if missing_held_bars:
                 raise ValueError(
@@ -361,27 +366,32 @@ class DailyEventBacktestEngine:
                 )
             dividend_ledger.accrue_at_open(trade_date)
             distribution = Decimal()
-            if stock_scenario is not None:
+            if stock_scenario is not None and trade_date in stock_scenario.events:
                 distribution = stock_scenario.apply_at_open(
                     trade_date, quantities,
-                    {s for s, bar in daily_bars.items() if not bar.is_suspended},
-                )
-            if research_opening_orders is None:
-                open_prices = {symbol: bar.open for symbol, bar in daily_bars.items()}
-                opening_equity = cash + dividend_ledger.receivable + sum(
-                    Decimal(quantity) * open_prices.get(symbol, last_close.get(symbol, Decimal()))
-                    for symbol, quantity in quantities.items()
+                    {s for s in stock_scenario.events[trade_date]
+                     if s in daily_bars and not daily_bars[s].is_suspended},
                 )
             executable = {
                 symbol: target
                 for symbol, target in pending_targets.items()
                 if target[2] == trade_date
             }
-            missing_execution_bars = sorted(set(executable) - set(daily_bars))
+            missing_execution_bars = sorted(s for s in executable if s not in daily_bars)
             if missing_execution_bars:
                 raise ValueError(
                     "missing trusted execution bar on scheduled trade date "
                     f"{trade_date.isoformat()}: {', '.join(missing_execution_bars)}"
+                )
+            # Only opening-time sizing needs NAV. Preserve the position summation
+            # order after share distributions and before cash settles at the close.
+            if executable and research_opening_orders is None:
+                opening_equity = cash + dividend_ledger.receivable + sum(
+                    Decimal(quantity) * (
+                        daily_bars[symbol].open if symbol in daily_bars
+                        else last_close.get(symbol, Decimal())
+                    )
+                    for symbol, quantity in quantities.items()
                 )
             plan_targets: dict[str, PortfolioTarget] = {}
             if self.portfolio_constraints is not None and executable:
@@ -505,7 +515,7 @@ class DailyEventBacktestEngine:
                     if not is_buy and quantity > quantities[symbol]:
                         raise ValueError(f"frozen sell exceeds shares held: {symbol}")
                 elif is_buy:
-                    quantity = self._affordable_quantity(
+                    quantity, fee_result = self._affordable_buy(
                         desired_quantity=quantity_delta,
                         reference_price=reference_price,
                         cash=cash,
@@ -745,15 +755,10 @@ class DailyEventBacktestEngine:
             return FrozenOpeningOrder(
                 signal.signal_date, execution_date, signal.symbol, quantity, limit, reserve,
             )
-        delta = self._affordable_quantity(
+        delta, quote = self._affordable_buy(
             desired_quantity=delta, reference_price=ceiling, cash=cash, **fee_args,
         )
-        reserve = Decimal(0)
-        if delta:
-            quote = self.fee_model.apply(
-                reference_price=ceiling, quantity=delta, side="buy", **fee_args,
-            )
-            reserve = delta * quote.fill_price + quote.total_fee
+        reserve = delta * quote.fill_price + quote.total_fee if quote is not None else Decimal(0)
         return FrozenOpeningOrder(
             signal.signal_date, execution_date, signal.symbol, delta, ceiling, reserve
         )
@@ -898,7 +903,7 @@ class DailyEventBacktestEngine:
             )
         return constrained, targets
 
-    def _affordable_quantity(
+    def _affordable_buy(
         self,
         *,
         desired_quantity: int,
@@ -907,12 +912,13 @@ class DailyEventBacktestEngine:
         symbol: str,
         security_type: str | None,
         trade_date: date,
-    ) -> int:
-        # Supported fee models have monotonic order costs. Search whole lots
-        # using the actual fill cost so minimum commissions are charged once.
+    ) -> tuple[int, FeeResult | None]:
+        # Most buys fit at the largest whole lot. Only bisect if it is too
+        # expensive. Keep the exact quote for this order and this price only.
         low, high = 0, desired_quantity // self.lot_size
+        candidate = high
+        best_quote = None
         while low < high:
-            candidate = (low + high + 1) // 2
             quantity = candidate * self.lot_size
             fee = self.fee_model.apply(
                 reference_price=reference_price, quantity=quantity, side="buy",
@@ -920,9 +926,11 @@ class DailyEventBacktestEngine:
             )
             if Decimal(quantity) * fee.fill_price + fee.total_fee <= cash:
                 low = candidate
+                best_quote = fee
             else:
                 high = candidate - 1
-        return low * self.lot_size
+            candidate = (low + high + 1) // 2
+        return low * self.lot_size, best_quote
 
     def _round_lot(self, quantity: Decimal) -> int:
         return int(quantity) // self.lot_size * self.lot_size

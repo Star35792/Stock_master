@@ -4,7 +4,7 @@ import argparse
 import hashlib
 import json
 from collections import defaultdict
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -43,10 +43,21 @@ from scripts.research.dynamic_stock_universe import (
     decisions,
     select_window,
 )
+from scripts.research.stock_status_audit import STATUS_POLICY, StatusAudit
 
 PARENT = Path("data/warm/exported/20261021-1800/market/daily_bar")
 BASELINE = "20261024-selfevo-seg2022-ext16"
 CAPITAL = Decimal("1000000")
+
+
+@dataclass(frozen=True)
+class ReplayInputs:
+    quotes: dict[tuple[str, date], SimpleNamespace]
+    calendar: dict[str, list[date]]
+    marks: dict[tuple[str, date], SimpleNamespace]
+    events: dict[date, dict[str, ExDateEvent]]
+    industries: dict[date, dict[str, str]]
+    audit: StatusAudit | None = None
 
 
 def digest(value) -> str:
@@ -187,7 +198,7 @@ def baseline(con, run_id: int, train: list[date], test: list[date]):
 
 def frozen_marks(bars, calendar, action_keys):
     """A missing quote has no execution. Carry the prior observed mark for at most 2 days."""
-    observed = {(b.symbol, b.trade_date): b for b in bars}
+    observed = bars if isinstance(bars, dict) else {(b.symbol, b.trade_date): b for b in bars}
     marks = {}
     for symbol, days in calendar.items():
         prior, gap = None, 0
@@ -212,16 +223,20 @@ def frozen_marks(bars, calendar, action_keys):
     return marks
 
 
-def market_inputs(con, signals, test):
+def market_inputs(con, signals, test, *, audit_slippage_bps: Decimal | None = None) -> ReplayInputs:
     repo = WarmResearchReadRepository(con)
     symbols = sorted({s.symbol for s in signals})
+    if not symbols or not test:
+        raise ValueError("stock replay requires signals and trading days")
     bounds = dict(start_date=test[0], end_date=test[-1], symbols=symbols)
-    bars = repo.list_daily_bars(**bounds, adjust_type="none")
+    bars = repo.list_daily_bars(**bounds, adjust_type="none", enrich_price_limits=False)
     calendar = repo.load_execution_calendar(**bounds)
     if any(days != test for days in calendar.values()):
         raise ValueError("stock exchange calendar differs from reference")
     events = defaultdict(dict)
     by_key = {(b.symbol, b.trade_date): b for b in bars}
+    if len(by_key) != len(bars):
+        raise ValueError("duplicate trusted quote in stock replay")
     actions = repo.list_corporate_actions(**bounds)
     for a in actions:
         if a.symbol in events[a.ex_date] or a.ex_date not in calendar[a.symbol]:
@@ -233,10 +248,18 @@ def market_inputs(con, signals, test):
             kind,
         )
         events[a.ex_date][a.symbol] = event
+    audit = None
+    if audit_slippage_bps is not None:
+        audit = StatusAudit(con, calendar, events, audit_slippage_bps, stored_quotes=by_key)
+    # Freeze the audit bands before the baseline enriches the same in-memory bars.
+    for bar in bars:
+        repo.enrich_bar_price_limits(bar)
+    for a in actions:
+        event = events[a.ex_date][a.symbol]
         bar = by_key.get((a.symbol, a.ex_date))
         # This parent stores the unadjusted previous close even on ex dates.
         # Rebuild inferred bands from the ex reference, never from a future close.
-        if bar and bar.pre_close and kind in {"cash_dividend", "bonus_share", "mixed"}:
+        if bar and bar.pre_close and event.kind in {"cash_dividend", "bonus_share", "mixed"}:
             reference = (bar.pre_close - event.cash_per_share) / (1 + event.extra_shares)
             bar.limit_up, bar.limit_down = derive_price_limits(
                 reference.quantize(Decimal("0.01"), ROUND_HALF_UP),
@@ -246,7 +269,7 @@ def market_inputs(con, signals, test):
                 trade_date=a.ex_date,
             )
     keys = {(a.symbol, a.ex_date) for a in actions}
-    marks = frozen_marks(bars, calendar, keys)
+    marks = frozen_marks(by_key, calendar, keys)
     intervals = defaultdict(list)
     for symbol, start, end, industry in con.execute(
         """
@@ -258,13 +281,14 @@ def market_inputs(con, signals, test):
     ).fetchall():
         intervals[symbol].append(IndustryInterval(start, end, industry))
     industries = resolve_industries_by_date(intervals, test)
-    return bars, calendar, marks, events, industries
+    return ReplayInputs(by_key, calendar, marks, events, industries, audit)
 
 
-def engine(config):
+def engine(config, *, tradability_policy=None):
     limits = ("max_symbol_weight", "max_industry_weight", "cash_reserve_rate")
     return DailyEventBacktestEngine(
         initial_cash=CAPITAL,
+        tradability_policy=tradability_policy,
         lot_size=config["lot_size"],
         fee_model=build_fee_model(
             fee_model_version=config["fee_model_version"],
@@ -318,21 +342,24 @@ def verify_execution(con, result, marks, events):
             raise ValueError(f"unsupported held mark for {symbol} on {day}")
 
 
-def replay(con, config, signals, inputs, tax=Decimal(0), *, use_plan_quantities=False):
-    bars, calendar, marks, events, industries = inputs
-    result = engine(config).run(
-        bars=bars + list(marks.values()),
+def replay(
+    con, config, signals, inputs, tax=Decimal(0), *, use_plan_quantities=False,
+    tradability_policy=None,
+):
+    result = engine(config, tradability_policy=tradability_policy).run(
+        bars=[*inputs.quotes.values(), *inputs.marks.values()],
         signals=signals,
-        execution_calendar=calendar,
+        execution_calendar=inputs.calendar,
         stock_scenario=StockReplayScenario(
-            events, industries, tax, use_plan_quantities=use_plan_quantities
+            inputs.events, inputs.industries, tax, use_plan_quantities=use_plan_quantities
         ),
     )
     if any(
-        t.trade_date <= t.signal_date or (t.symbol, t.trade_date) in marks for t in result.trades
+        t.trade_date <= t.signal_date or (t.symbol, t.trade_date) in inputs.marks
+        for t in result.trades
     ):
         raise ValueError("execution date or missing-quote violation")
-    verify_execution(con, result, marks, events)
+    verify_execution(con, result, inputs.marks, inputs.events)
     return result
 
 
@@ -375,68 +402,118 @@ def selected(signals):
     return {(s.signal_date, s.symbol) for s in signals if s.target_weight > 0}
 
 
-def compare_continuous(con, windows, days, first_reset):
+def _check_baseline_limits(result, quotes):
+    missing = 0
+    for trade in result.trades:
+        bar = quotes[trade.symbol, trade.trade_date]
+        if (bar.limit_down is not None and trade.fill_price < bar.limit_down) or (
+            bar.limit_up is not None and trade.fill_price > bar.limit_up
+        ):
+            raise ValueError(f"modeled fill outside inferred limits: {trade}")
+        if bar.limit_down is None or bar.limit_up is None:
+            missing += 1
+    return missing
+
+
+def _continuous_report(result, windows, inputs, *, terms, missing_limits):
+    # Treat the entire account as one curve, including the first P&L of each refit.
+    details = continuous_summary(result, windows)
+    curve = combined([result])
+    held = {(p.symbol, p.trade_date) for p in result.positions}
+    days = curve.trade_dates
+    return dict(
+        group=terms["group"],
+        sizing=terms["sizing"],
+        dividend_tax=terms["dividend_tax"],
+        days=len(days),
+        trades=len(result.trades),
+        total=curve.total_return,
+        annual=curve.annualized_return,
+        drawdown=curve.maximum_drawdown,
+        sharpe=curve.sharpe_ratio,
+        two_sided_turnover=curve.turnover_rate,
+        explicit_fees=curve.total_commission,
+        changed=terms["changed"],
+        fills_missing_limits=missing_limits,
+        missing_marks=sorted(held & inputs.marks.keys()),
+        unknown_industry=sum(s not in inputs.industries[d] for s, d in held),
+        held_actions=sum(
+            (s, prior) in held for prior, d in zip(days, days[1:], strict=False)
+            for s in inputs.events.get(d, {})
+        ),
+        signals_sha256=terms["signals_sha256"],
+        equity_sha256=digest(curve.total_equity),
+        **details,
+    )
+
+
+def compare_continuous(
+    con, windows, days, first_reset, *, status_audit=False, first_audited_reset=None,
+):
     validate_windows(windows, days)
+    config = windows[0].config
     reset_picks = selected([s for w in windows for s in w.reset_signals])
     reports = []
     for label, buffer in (("continuous_top20", False), ("continuous_top20_keep40", True)):
         signals = continuous_signals(con, windows, rank_buffer=buffer)
-        inputs = market_inputs(con, signals, days)
-        bars, _, marks, events, industries = inputs
-        quotes = {(b.symbol, b.trade_date): b for b in bars}
+        inputs = market_inputs(
+            con, signals, days,
+            audit_slippage_bps=Decimal(config["slippage_bps"]) if status_audit else None,
+        )
+        signals_hash = digest(signals)
+        changed = len(selected(signals) - reset_picks)
         scenarios = [(True, Decimal(0)), (True, Decimal("0.20"))]
         if not buffer:
             # Change only account continuity before changing lot sizing.
             scenarios.insert(0, (False, Decimal(0)))
         for use_plan, tax in scenarios:
-            result = replay(
-                con, windows[0].config, signals, inputs, tax, use_plan_quantities=use_plan
+            terms = dict(
+                group=label, sizing="plan_quantity" if use_plan else "legacy_weight",
+                dividend_tax=tax, changed=changed, signals_sha256=signals_hash,
             )
+            result = replay(con, config, signals, inputs, tax, use_plan_quantities=use_plan)
             if not use_plan and (
                 result.equity_curve[:len(windows[0].days)] != first_reset.equity_curve
             ):
                 raise ValueError("continuous Top 20 differs from first reset window")
-            missing_limits = 0
-            for trade in result.trades:
-                bar = quotes[trade.symbol, trade.trade_date]
-                if (
-                    bar.limit_down is not None and trade.fill_price < bar.limit_down
-                ) or (bar.limit_up is not None and trade.fill_price > bar.limit_up):
-                    raise ValueError(f"modeled fill outside inferred limits: {trade}")
-                if bar.limit_down is None or bar.limit_up is None:
-                    missing_limits += 1
-            details = continuous_summary(result, windows)
-            # A single unbroken curve. Never rebase the first day of a later window.
-            curve = combined([result])
-            held = {(p.symbol, p.trade_date) for p in result.positions}
-            reports.append(dict(
-                group=label,
-                sizing="plan_quantity" if use_plan else "legacy_weight",
-                dividend_tax=tax,
-                days=len(days),
-                trades=len(result.trades),
-                total=curve.total_return,
-                annual=curve.annualized_return,
-                drawdown=curve.maximum_drawdown,
-                sharpe=curve.sharpe_ratio,
-                two_sided_turnover=curve.turnover_rate,
-                explicit_fees=curve.total_commission,
-                changed=len(selected(signals) - reset_picks),
-                fills_missing_limits=missing_limits,
-                missing_marks=sorted(held & set(marks)),
-                unknown_industry=sum(s not in industries[d] for s, d in held),
-                held_actions=sum(
-                    (s, prior) in held for prior, d in zip(days, days[1:], strict=False)
-                    for s in events.get(d, {})
-                ),
-                signals_sha256=digest(signals),
-                equity_sha256=digest(curve.total_equity),
-                **details,
-            ))
+            report = _continuous_report(
+                result, windows, inputs, terms=terms,
+                missing_limits=_check_baseline_limits(result, inputs.quotes),
+            )
+            if status_audit:
+                if inputs.audit is None:
+                    raise ValueError("missing status audit for continuous replay")
+                constrained = replay(
+                    con, config, signals, inputs, tax, use_plan_quantities=use_plan,
+                    tradability_policy=inputs.audit,
+                )
+                if not use_plan and first_audited_reset is not None and (
+                    constrained.equity_curve[:len(windows[0].days)]
+                    != first_audited_reset.equity_curve
+                ):
+                    raise ValueError("audited continuous Top 20 differs from first audited reset")
+                # Check the scenario's own paired bands, including ST and ex-date rules.
+                evidence = inputs.audit.report(inputs.quotes, result, constrained)
+                audit = _continuous_report(
+                    constrained, windows, inputs, terms=terms, missing_limits=0,
+                )
+                audit.update(
+                    **evidence, research_only=True, pit_verified=False, tradability_verified=False,
+                    survivorship_bias_resolved=False, status_policy=STATUS_POLICY,
+                    baseline_equity_sha256=report["equity_sha256"],
+                    total_delta=audit["total"] - report["total"],
+                    drawdown_delta=audit["drawdown"] - report["drawdown"],
+                    trades_sha256=digest(constrained.trades),
+                    execution_events_sha256=digest(constrained.execution_events),
+                )
+                report["status_audit"] = {**audit, "audit_sha256": digest(audit)}
+            reports.append(report)
+        # Release this signal group's quote and status maps before loading the next.
+        del inputs
     return reports
 
 
-def run(con, *, continuous=False):
+def run(con, *, continuous=False, status_audit=False):
     files = verified_files()
     days = prepare(con, files)
     identity = control_digest(con)
@@ -456,6 +533,9 @@ def run(con, *, continuous=False):
         )
     )
     groups = {"reference": [], "dynamic": [], "tax20": []}
+    audits = []
+    if status_audit:
+        groups["dynamic_status_audit"] = []
     windows = []
     for i, run_id in enumerate(range(89, 95)):
         train = days[60 * i : 60 * i + 120]
@@ -472,13 +552,25 @@ def run(con, *, continuous=False):
         signals, sizes = decisions(con, selection.selected_specs, dates, config["top_n"])
         if continuous:
             windows.append(StockWindow(config, test, dates, selection.selected_specs, signals))
-        inputs = market_inputs(con, signals, test)
+        inputs = market_inputs(
+            con, signals, test,
+            audit_slippage_bps=Decimal(config["slippage_bps"]) if status_audit else None,
+        )
         current = replay(con, config, signals, inputs)
         taxed = replay(con, config, signals, inputs, Decimal("0.20"))
         groups["reference"].append(control)
         groups["dynamic"].append(current)
         groups["tax20"].append(taxed)
-        _, _, marks, events, industries = inputs
+        extra = {}
+        if status_audit:
+            if inputs.audit is None:
+                raise ValueError("missing status audit for reset replay")
+            constrained = replay(con, config, signals, inputs, tradability_policy=inputs.audit)
+            report = inputs.audit.report(inputs.quotes, current, constrained)
+            audits.append(report)
+            groups["dynamic_status_audit"].append(constrained)
+            extra["status_audit"] = {**report, **summary(constrained)}
+        marks, events, industries = inputs.marks, inputs.events, inputs.industries
         held = {(p.symbol, p.trade_date): p.quantity for p in current.positions}
         exposed = [
             (s, d, event.kind, qty, event.cash_per_share, event.extra_shares)
@@ -502,18 +594,35 @@ def run(con, *, continuous=False):
                     actions=exposed,
                     missing_marks=sorted(set(held) & set(marks)),
                     unknown_industry=sum(s not in industries[d] for s, d in held),
+                    **extra,
                 ),
                 default=str,
             ),
             flush=True,
         )
-    reports = (
-        compare_continuous(con, windows, days[120:], groups["dynamic"][0]) if continuous else []
-    )
+    reports = []
+    if continuous:
+        reports = compare_continuous(
+            con, windows, days[120:], groups["dynamic"][0], status_audit=status_audit,
+            first_audited_reset=groups["dynamic_status_audit"][0] if status_audit else None,
+        )
     if files != verified_files() or control_digest(con) != identity:
         raise ValueError("market inputs changed during replay")
     for label, results in groups.items():
         curve = combined(results)
+        extra = {}
+        if label == "dynamic_status_audit":
+            original = combined(groups["dynamic"])
+            extra = dict(
+                research_only=True,
+                pit_verified=False,
+                tradability_verified=False,
+                status_policy=STATUS_POLICY,
+                baseline="dynamic",
+                total_delta=curve.total_return - original.total_return,
+                drawdown_delta=curve.maximum_drawdown - original.maximum_drawdown,
+                audit_sha256=digest(audits),
+            )
         print(
             json.dumps(
                 dict(
@@ -525,6 +634,7 @@ def run(con, *, continuous=False):
                     drawdown=curve.maximum_drawdown,
                     sharpe=curve.sharpe_ratio,
                     equity_sha256=digest(curve.total_equity),
+                    **extra,
                 ),
                 default=str,
             )
@@ -539,6 +649,10 @@ if __name__ == "__main__":
         "--continuous", action="store_true",
         help="Also compare uninterrupted Top 20 and Top 20 with a rank-40 retention buffer.",
     )
+    parser.add_argument(
+        "--status-audit", "--status-aware", action="store_true",
+        help="Compare exact-day status and price bands on reset and requested continuous runs.",
+    )
     args = parser.parse_args()
     with duckdb.connect(
         config={
@@ -547,4 +661,4 @@ if __name__ == "__main__":
             "max_temp_directory_size": "0B",
         }
     ) as connection:
-        run(connection, continuous=args.continuous)
+        run(connection, continuous=args.continuous, status_audit=args.status_audit)

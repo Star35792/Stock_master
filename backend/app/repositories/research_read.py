@@ -121,20 +121,27 @@ class WarmResearchReadRepository:
     @staticmethod
     def _to_bar(record: tuple[Any, ...], *, enrich_price_limits: bool) -> SimpleNamespace:
         values = dict(zip(_BAR_COLUMNS, record, strict=True))
-        if enrich_price_limits and values["limit_up"] is None:
-            limit_up, limit_down = derive_price_limits(
-                values.get("pre_close"),
-                symbol=values["symbol"],
-                security_type=values.get("security_type"),
-                special_treatment_status=values.get("special_treatment_status"),
-                trade_date=values["trade_date"],
-            )
-            if limit_up is not None and limit_down is not None:
-                values["limit_up"] = limit_up
-                values["limit_down"] = limit_down
         if values.get("is_suspended") is None:
             values["is_suspended"] = False
-        return SimpleNamespace(**values)
+        bar = SimpleNamespace(**values)
+        if enrich_price_limits:
+            WarmResearchReadRepository.enrich_bar_price_limits(bar)
+        return bar
+
+    @staticmethod
+    def enrich_bar_price_limits(bar: SimpleNamespace) -> None:
+        """Apply the normal research fallback after any stored-band audit."""
+        if bar.limit_up is not None:
+            return
+        upper, lower = derive_price_limits(
+            bar.pre_close,
+            symbol=bar.symbol,
+            security_type=bar.security_type,
+            special_treatment_status=bar.special_treatment_status,
+            trade_date=bar.trade_date,
+        )
+        if upper is not None and lower is not None:
+            bar.limit_up, bar.limit_down = upper, lower
 
     def reported_execution_keys(
         self, *, start_date: date, end_date: date, symbols: Sequence[str],

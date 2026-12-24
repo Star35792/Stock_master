@@ -2,6 +2,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import duckdb
 import pytest
@@ -203,10 +204,13 @@ def test_comparison_separates_sizing_and_tax_and_counts_costs_once(monkeypatch):
     for window in periods:
         window.config.update(commission_rate="0.001", slippage_bps="2")
 
-    def market_inputs(con, signals, days):
+    def market_inputs(con, signals, days, *, audit_slippage_bps=None):
+        assert audit_slippage_bps is None
         symbols = sorted({s.symbol for s in signals})
-        bars = [bar(d, s) for s in symbols for d in days]
-        return bars, {s: days for s in symbols}, {}, {}, {d: {} for d in days}
+        quotes = {(s, d): bar(d, s) for s in symbols for d in days}
+        return replay.ReplayInputs(
+            quotes, {s: days for s in symbols}, {}, {}, {d: {} for d in days}
+        )
 
     monkeypatch.setattr(replay, "market_inputs", market_inputs)
     with duckdb.connect() as con:
@@ -245,3 +249,133 @@ def test_comparison_separates_sizing_and_tax_and_counts_costs_once(monkeypatch):
             assert costs > 0 and row["total"] == -costs / replay.CAPITAL
         assert plain["traded_notional"] > kept["traded_notional"]
         assert plain["two_sided_turnover"] > kept["two_sided_turnover"]
+
+
+@pytest.fixture
+def replay_market():
+    """A refit replaces A with B. A pays a dividend and then cannot sell for one day."""
+    periods = windows()
+    for window, symbol in zip(periods, ("600001.SH", "600002.SH"), strict=True):
+        window.config.update(commission_rate="0.001", slippage_bps="2")
+        window.reset_signals[0] = replace(window.reset_signals[0], symbol=symbol)
+    with duckdb.connect(":memory:") as con:
+        con.execute("""
+            ATTACH ':memory:' AS control;
+            CREATE SCHEMA control.market;
+            CREATE SCHEMA market;
+            CREATE TABLE control.market.security_industry_history (
+                symbol VARCHAR, effective_from DATE, effective_to DATE, industry VARCHAR
+            );
+        """)
+        con.execute("""
+            CREATE TABLE market.trading_calendar AS
+            SELECT 'SH' exchange, unnest(?) trade_date, true is_open
+        """, [DAYS])
+        con.execute("""
+            CREATE TABLE panel AS SELECT trade_date, symbol,
+                (CASE WHEN (trade_date < ?) = (symbol='600001.SH')
+                      THEN 2 ELSE 1 END)::DECIMAL(24,10) ret_1d
+            FROM market.trading_calendar CROSS JOIN (VALUES ('600001.SH'), ('600002.SH')) t(symbol)
+        """, [DAYS[2]])
+        con.execute("""
+            CREATE VIEW security AS SELECT symbol, min(trade_date) list_date,
+                NULL::DATE delist_date FROM panel GROUP BY symbol;
+            CREATE TABLE market.daily_bar AS SELECT symbol, trade_date,
+                'stock' security_type, 'none' adjust_type, 10.00 AS open, 10.00 AS close,
+                10.00 AS low, 10.00 AS high, 10.00 AS pre_close, 1000 volume, 10000 amount,
+                NULL turnover_rate, NULL::DECIMAL(10,2) limit_up, NULL::DECIMAL(10,2) limit_down,
+                false is_suspended, NULL::VARCHAR special_treatment_status, 'test' source_name,
+                1 source_count, 100 quality_score, 'trusted' quality_status, false is_suspect,
+                1 selected_raw_id FROM panel;
+            CREATE TABLE market.corporate_action AS SELECT '600001.SH' symbol,
+                DATE '2023-01-11' ex_date, 'cash_dividend' action_type, 0.10 cash_dividend,
+                NULL bonus_share_ratio, NULL transfer_share_ratio, NULL rights_issue_ratio,
+                NULL rights_issue_price, NULL split_ratio, NULL record_date, NULL payment_date,
+                'fixture' source_name, NULL source_event_id, NULL note;
+            CREATE TABLE control.market.security_status_event AS
+                SELECT symbol, trade_date, 'baostock' source_name, 1 batch_id,
+                    CASE WHEN trade_date <> '2023-01-12' THEN 'normal'
+                         WHEN symbol='600001.SH' THEN 'suspended' ELSE 'st' END AS status
+                FROM panel;
+        """)
+        first = periods[0]
+        control = replay.replay(
+            con, first.config, first.reset_signals,
+            replay.market_inputs(con, first.reset_signals, first.days),
+        )
+        yield con, periods, control
+
+
+def test_continuous_status_audit_pairs_all_five_paths_and_shares_reads(replay_market):
+    con, periods, control = replay_market
+    spy = Mock(wraps=con)
+    baseline = replay.compare_continuous(spy, periods, DAYS, control)
+    assert not any("security_status_event" in c.args[0] for c in spy.execute.call_args_list)
+    spy.reset_mock()
+    paired = replay.compare_continuous(
+        spy, periods, DAYS, control, status_audit=True, first_audited_reset=control,
+    )
+    sql = [c.args[0] for c in spy.execute.call_args_list]
+    assert sum("FROM market.daily_bar" in q for q in sql) == 2
+    assert sum("FROM control.market.security_status_event" in q for q in sql) == 2
+    assert len(paired) == 5
+    audits = []
+    for original, report in zip(baseline, paired, strict=True):
+        audit = report.pop("status_audit")
+        audits.append(audit)
+        assert report == original
+        for field in ("group", "sizing", "dividend_tax", "signals_sha256", "days"):
+            assert audit[field] == original[field]
+        assert audit["research_only"] and not audit["pit_verified"]
+        assert not audit["tradability_verified"] and not audit["survivorship_bias_resolved"]
+        assert audit["baseline_equity_sha256"] == original["equity_sha256"]
+        assert audit["total_delta"] == audit["total"] - original["total"]
+        assert audit["drawdown_delta"] == audit["drawdown"] - original["drawdown"]
+        assert audit["bands"]["inferred_ex_date"] == 1
+        assert audit["periods"][1]["start_day_pnl"] == original["periods"][1]["start_day_pnl"]
+    assert len({a["audit_sha256"] for a in audits}) == 5
+    assert len({a["observations_sha256"] for a in audits}) == 2
+    for audit in audits[:3]:
+        assert audit["blocked_attempts"] == {"status:suspended": 1, "status:st_buy": 1}
+        assert audit["baseline_restricted_fills"] == audit["blocked_attempts"]
+        assert audit["trades"] == 2 and audit["terminal_market_value"] == 0
+    assert audits[1]["total"] > audits[2]["total"]
+    # Keeping A still generates a top-up order after the dividend. A suspension
+    # blocks that buy without removing the position from the previous window.
+    assert audits[3]["blocked_attempts"] == {"status:suspended": 1}
+    assert audits[3]["trades"] == 1 and baseline[3]["trades"] == 2
+    assert audits[3]["terminal_market_value"] == Decimal("998000")
+
+
+def test_no_history_blocks_all_continuous_buys_without_changing_baseline(replay_market):
+    con, periods, control = replay_market
+    con.execute("DELETE FROM control.market.security_status_event")
+    results = replay.compare_continuous(con, periods, DAYS, control, status_audit=True)
+    for report in results:
+        assert report["trades"] > 0
+        audit = report["status_audit"]
+        assert audit["trades"] == 0 and audit["total"] == 0
+        assert audit["states"] == {"unknown": audit["security_days"]}
+        assert audit["blocked_attempts"]["status:unknown"] > 0
+    with pytest.raises(ValueError, match="first audited reset"):
+        replay.compare_continuous(
+            con, periods, DAYS, control, status_audit=True, first_audited_reset=control,
+        )
+
+
+def test_audit_sees_stored_bands_before_fallback_and_ex_date_overrides(replay_market):
+    con, periods, _ = replay_market
+    con.execute("UPDATE market.daily_bar SET limit_down=9 WHERE trade_date=?", [DAYS[1]])
+    con.execute(
+        "UPDATE market.daily_bar SET limit_down=8,limit_up=12 WHERE trade_date=?", [DAYS[2]]
+    )
+    signals = periods[0].reset_signals
+    baseline = replay.market_inputs(con, signals, DAYS)
+    inputs = replay.market_inputs(con, signals, DAYS, audit_slippage_bps=Decimal(0))
+    assert baseline.quotes == inputs.quotes
+    assert inputs.audit.bands["600001.SH", DAYS[1]] == ("invalid_stored", None, None)
+    assert inputs.quotes["600001.SH", DAYS[1]].limit_up == 11
+    assert inputs.audit.bands["600001.SH", DAYS[2]] == ("stored_unverified", 12, 8)
+    assert inputs.quotes["600001.SH", DAYS[2]].limit_up == Decimal("10.89")
+    with pytest.raises(ValueError, match="requires signals"):
+        replay.market_inputs(con, [], DAYS)

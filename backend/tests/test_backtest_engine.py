@@ -1,6 +1,7 @@
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -388,6 +389,7 @@ def test_research_dividend_is_not_spendable_until_after_payment_day_fills() -> N
 
 @pytest.mark.parametrize("cash,expected_quantity", [
     ("10000", 900), ("10005", 1000), ("1004", 0), ("1005", 100),
+    ("10004.999999", 900), ("1004.999999", 0),
 ])
 def test_affordable_quantity_charges_minimum_commission_once_per_order(
     cash, expected_quantity,
@@ -404,6 +406,42 @@ def test_affordable_quantity_charges_minimum_commission_once_per_order(
     )
     assert sum(trade.quantity for trade in result.trades) == expected_quantity
     assert all(snapshot.cash >= 0 for snapshot in result.equity_curve)
+
+
+def test_full_buy_uses_one_fee_quote_and_frozen_auction_reprices_at_open():
+    days = _calendar("AAA")["AAA"]
+    inputs = dict(
+        bars=[_opening_bar(d, "AAA", "10", "10") for d in days],
+        signals=[TargetWeightSignal(days[0], "AAA", Decimal("0.5"))],
+        execution_calendar={"AAA": days},
+    )
+    fee_model = Mock(wraps=AShareCostFeeModel())
+    engine = DailyEventBacktestEngine(initial_cash=Decimal("100000"), fee_model=fee_model)
+    direct = engine.run(**inputs)
+    assert direct.trades[0].quantity == 5000
+    fee_model.apply.assert_called_once()
+    fee_model.reset_mock()
+    frozen = engine.run(**inputs, research_opening_orders=ResearchOpeningOrderPolicy())
+    assert frozen.trades == direct.trades
+    assert [call.kwargs["reference_price"] for call in fee_model.apply.call_args_list] == [11, 10]
+
+
+def test_buy_search_returns_matching_whole_lot_quote_for_odd_lots_and_tight_cash():
+    model = AShareCostFeeModel()
+    engine = DailyEventBacktestEngine(initial_cash=Decimal("10000"), fee_model=model)
+    context = dict(
+        symbol="600001.SH", reference_price=Decimal("12.34"),
+        trade_date=date(2026, 7, 1), security_type="stock",
+    )
+    for lots in range(11):
+        expected = model.apply(**context, quantity=lots * 100, side="buy") if lots else None
+        cash = lots * 100 * expected.fill_price + expected.total_fee if expected else Decimal()
+        assert engine._affordable_buy(desired_quantity=1050, cash=cash, **context) == (
+            lots * 100, expected,
+        )
+    assert engine._affordable_buy(desired_quantity=50, cash=Decimal(10000), **context) == (
+        0, None,
+    )
 
 
 def test_backtest_executes_signal_on_next_available_open() -> None:
