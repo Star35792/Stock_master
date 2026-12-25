@@ -10,6 +10,7 @@ from app.backtest.stock_scenario import ExDateEvent, StockReplayScenario
 from app.factors.rank_ic import rank_information_coefficient
 from app.portfolio import PortfolioConstraints
 from app.strategies import FactorScoreSpec
+from scripts.research import dynamic_stock_universe as universe
 from scripts.research.dynamic_stock_universe import (
     VERSION,
     build_history,
@@ -131,6 +132,47 @@ def test_rank_ic_uses_adjacent_sessions_and_excludes_last_label():
             {s: x for s, x, _, _ in rows}, {s: b / a - 1 for s, _, a, b in rows}
         )
         assert abs(evidence["ret_1d"][DAYS[65]] - expected) < Decimal("1e-24")
+
+
+def test_rank_ic_keeps_ties_and_return_ranks_local_to_each_factor_sample(monkeypatch):
+    names = ("ret_1d", "ma_gap_5", "momentum_5", "volatility_5")
+    monkeypatch.setattr(universe, "KNOWN_FACTORS", names)
+    with duckdb.connect() as con:
+        con.execute("""
+            CREATE TABLE panel AS
+            SELECT symbol, seq, DATE '2022-01-01' + seq AS trade_date,
+                   (CASE WHEN seq=0 THEN 100 ELSE 100+gain END)::DECIMAL(14,4) AS close,
+                   x AS ret_1d, y AS ma_gap_5, 1 AS momentum_5,
+                   CASE WHEN symbol='A' THEN 1 END AS volatility_5
+            FROM (VALUES ('A',1,1,1), ('B',2,1,NULL), ('C',2,2,2),
+                         ('D',4,3,4), ('E',4,3,4), ('F',3,NULL,3)) t(symbol,gain,x,y)
+            CROSS JOIN (VALUES (0),(1),(2)) d(seq)
+        """)
+        # Day 0 has different samples of five. Day 1 has constant returns.
+        # First factor's twice-centered ranks are (-3,-3,0,3,3) and (-4,-1,-1,3,3).
+        assert daily_ics(con, DAYS[0], DAYS[2]) == {
+            "ret_1d": {DAYS[0]: Decimal(33) / 36},
+            "ma_gap_5": {DAYS[0]: Decimal(1)},
+            "momentum_5": {},
+            "volatility_5": {},
+        }
+
+
+def test_rank_ic_releases_only_its_temporary_pairs_on_error(monkeypatch):
+    def fail_ranking(con):
+        assert con.execute("SELECT count(*) FROM temp.pairs").fetchone()[0] > 0
+        raise RuntimeError("interrupted ranking")
+
+    with duckdb.connect() as con:
+        history(con, 75)
+        con.execute("CREATE TABLE pairs AS SELECT 42 AS original")
+        with monkeypatch.context() as patch:
+            patch.setattr(universe, "_rank_ics", fail_ranking)
+            with pytest.raises(RuntimeError, match="interrupted ranking"):
+                daily_ics(con, DAYS[0], DAYS[66])
+        assert con.execute("FROM pairs").fetchall() == [(42,)]
+        assert daily_ics(con, DAYS[0], DAYS[66])["ret_1d"]
+        assert con.execute("FROM pairs").fetchall() == [(42,)]
 
 
 def test_overlapping_windows_do_not_share_the_final_forward_label():

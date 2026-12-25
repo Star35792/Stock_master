@@ -15,6 +15,7 @@ from scripts.research import replay_dynamic_stock_pool as replay
 from scripts.research.continuous_stock_replay import (
     FEE_RATES,
     StockWindow,
+    continuous_signal_paths,
     continuous_signals,
     continuous_summary,
     validate_windows,
@@ -92,6 +93,32 @@ def test_buffer_tie_at_rank_40_missing_coverage_and_future_data():
         assert sum(s.target_weight for s in buffered) == 1
         con.execute("INSERT INTO panel VALUES (?, 'S41', 999, 999)", [DAYS[1]])
         assert decisions(*args, previous_symbols=previous, rank_buffer=True)[0] == buffered
+
+
+def test_shared_frames_keep_each_selection_history_across_refits():
+    rankings = ["ABC", "BAC", "CBA", "BCA", "ABC"]
+    periods = windows()
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE panel (trade_date DATE, symbol VARCHAR, ret_1d DECIMAL(24,10))")
+        con.executemany("INSERT INTO panel VALUES (?, ?, ?)", [
+            (day, symbol, -rank)
+            for day, order in zip(DAYS, rankings, strict=True)
+            for rank, symbol in enumerate(order)
+        ])
+        for window in periods:
+            window.config["rebalance_interval"] = 1
+            window.dates[:] = window.days
+            window.reset_signals[:] = decisions(con, SPECS, window.dates, 1)[0]
+        validate_windows(periods, DAYS)
+        spy = Mock(wraps=con)
+        paths = continuous_signal_paths(spy, periods)
+        assert spy.execute.call_count == len(DAYS)
+        for buffer, expected in [(False, "ABCBA"), (True, "AACCA")]:
+            assert paths[buffer] == continuous_signals(con, periods, rank_buffer=buffer)
+            assert [s.symbol for s in paths[buffer] if s.target_weight] == list(expected)
+        # Both paths buy C at the refit, but they must exit different prior targets.
+        assert paths[False][3] == TargetWeightSignal(DAYS[2], "B", Decimal(0))
+        assert paths[True][2] == TargetWeightSignal(DAYS[2], "A", Decimal(0))
 
 
 def test_refit_keeps_targets_separate_and_carries_positions_until_sell_can_fill():
@@ -316,6 +343,7 @@ def test_continuous_status_audit_pairs_all_five_paths_and_shares_reads(replay_ma
         spy, periods, DAYS, control, status_audit=True, first_audited_reset=control,
     )
     sql = [c.args[0] for c in spy.execute.call_args_list]
+    assert sum("FROM panel WHERE trade_date" in q for q in sql) == 2
     assert sum("FROM market.daily_bar" in q for q in sql) == 2
     assert sum("FROM control.market.security_status_event" in q for q in sql) == 2
     assert len(paired) == 5

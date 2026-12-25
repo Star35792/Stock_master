@@ -32,7 +32,7 @@ from scripts.factors.backfill_warm_factors import KNOWN_FACTORS
 from scripts.research.continuous_stock_replay import (
     FEE_RATES,
     StockWindow,
-    continuous_signals,
+    continuous_signal_paths,
     continuous_summary,
     validate_windows,
 )
@@ -454,8 +454,9 @@ def compare_continuous(
     config = windows[0].config
     reset_picks = selected([s for w in windows for s in w.reset_signals])
     reports = []
+    paths = continuous_signal_paths(con, windows)
     for label, buffer in (("continuous_top20", False), ("continuous_top20_keep40", True)):
-        signals = continuous_signals(con, windows, rank_buffer=buffer)
+        signals = paths[buffer]
         inputs = market_inputs(
             con, signals, days,
             audit_slippage_bps=Decimal(config["slippage_bps"]) if status_audit else None,

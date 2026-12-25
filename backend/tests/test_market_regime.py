@@ -99,8 +99,11 @@ def test_repeating_decimal_constant_is_not_a_signal():
     assert stats["reason"] == "zero_variance" and stats["z"] is None
 
 
-@pytest.mark.parametrize("missing", [True, False])
-def test_unusable_warm_ancestor_blocks_release(tmp_path, monkeypatch, missing):
+@pytest.mark.parametrize(
+    ("missing", "reason"),
+    [(True, "missing warm release parent: parent"), (False, "Incomplete warm lineage: parent")],
+)
+def test_unusable_warm_ancestor_blocks_release(tmp_path, monkeypatch, missing, reason):
     monkeypatch.setattr(settings, "warm_layer_root", str(tmp_path))
     for name in ["child"] if missing else ["child", "parent"]:
         root = tmp_path / "exported" / name
@@ -109,7 +112,7 @@ def test_unusable_warm_ancestor_blocks_release(tmp_path, monkeypatch, missing):
         if name == "child":
             meta["base_release_tag"] = "parent"
         (root / "export_summary.json").write_text(json.dumps(meta), encoding="utf-8")
-    with pytest.raises(ValueError, match="Incomplete warm lineage: parent"):
+    with pytest.raises(ValueError, match=reason):
         read_market(None, START, HISTORY, "child")
 
 

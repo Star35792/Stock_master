@@ -127,6 +127,35 @@ def build_history(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("DROP TABLE metrics")
 
 
+def _rank_ics(con: duckdb.DuckDBPyConnection) -> dict[str, dict[date, Decimal]]:
+    evidence = {}
+    for name in KNOWN_FACTORS:
+        # On each factor's own sample, rank gives the first position in a tie
+        # and the RANGE count gives the last. Their sum minus (N + 1) is
+        # twice the centered average rank, with just one ordering per axis.
+        rows = con.execute(f"""
+            WITH ranks AS (
+                SELECT trade_date,
+                    rank() OVER factor_order + count(*) OVER factor_order
+                        - 1 - count(*) OVER day_sample AS x,
+                    rank() OVER return_order + count(*) OVER return_order
+                        - 1 - count(*) OVER day_sample AS y
+                FROM temp.pairs WHERE {name} IS NOT NULL
+                WINDOW day_sample AS (PARTITION BY trade_date),
+                    factor_order AS (day_sample ORDER BY {name}
+                        RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),
+                    return_order AS (day_sample ORDER BY forward_return
+                        RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+            )
+            SELECT trade_date, sum(x*y), sum(x*x), sum(y*y)
+            FROM ranks GROUP BY trade_date ORDER BY trade_date
+        """).fetchall()
+        evidence[name] = {
+            day: Decimal(xy) / Decimal(xx * yy).sqrt() for day, xy, xx, yy in rows if xx and yy
+        }
+    return evidence
+
+
 def daily_ics(con: duckdb.DuckDBPyConnection, start: date, end: date):
     """Compute each calendar pair once. Target prices are never a pool filter."""
     # DuckDB '/' promotes DECIMAL to DOUBLE. Divide once per pair with
@@ -138,9 +167,10 @@ def daily_ics(con: duckdb.DuckDBPyConnection, start: date, end: date):
     )
     try:
         con.execute(
-            """
-            CREATE OR REPLACE TEMP TABLE pairs AS
-            SELECT p.*, training_return(n.close, p.close) AS forward_return
+            f"""
+            CREATE TEMP TABLE pairs AS
+            SELECT p.trade_date, {", ".join(f"p.{name}" for name in KNOWN_FACTORS)},
+                   training_return(n.close, p.close) AS forward_return
             FROM panel p JOIN panel n ON n.symbol=p.symbol AND n.seq=p.seq+1
             WHERE p.trade_date>=? AND n.trade_date<=?
         """,
@@ -148,28 +178,10 @@ def daily_ics(con: duckdb.DuckDBPyConnection, start: date, end: date):
         )
     finally:
         con.remove_function("training_return")
-    evidence = {}
-    for name in KNOWN_FACTORS:
-        # Twice the demeaned average rank is integral, including ties.
-        rows = con.execute(f"""
-            WITH ranks AS (
-                SELECT trade_date,
-                    2*rank() OVER (PARTITION BY trade_date ORDER BY {name})
-                    + count(*) OVER (PARTITION BY trade_date,{name}) - 2
-                    - count(*) OVER (PARTITION BY trade_date) AS x,
-                    2*rank() OVER (PARTITION BY trade_date ORDER BY forward_return)
-                    + count(*) OVER (PARTITION BY trade_date,forward_return) - 2
-                    - count(*) OVER (PARTITION BY trade_date) AS y
-                FROM pairs WHERE {name} IS NOT NULL
-            )
-            SELECT trade_date, sum(x*y), sum(x*x), sum(y*y)
-            FROM ranks GROUP BY trade_date ORDER BY trade_date
-        """).fetchall()
-        evidence[name] = {
-            day: Decimal(xy) / Decimal(xx * yy).sqrt() for day, xy, xx, yy in rows if xx and yy
-        }
-    con.execute("DROP TABLE pairs")
-    return evidence
+    try:
+        return _rank_ics(con)
+    finally:
+        con.execute("DROP TABLE temp.pairs")
 
 
 def select_window(candidates: list[FactorScoreSpec], evidence: dict, days: list[date]):
@@ -209,13 +221,31 @@ def decisions(
     previous_symbols: set[str] | None = None,
     rank_buffer: bool = False,
 ):
-    strategy_type = _RankBufferStrategy if rank_buffer else MultiFactorStrategy
-    strategy = strategy_type(top_n=top_n, allowed_security_types={"stock"})
+    return decision_paths(
+        con, specs, dates, top_n, previous_by_buffer={rank_buffer: previous_symbols or set()}
+    )[rank_buffer]
+
+
+def decision_paths(
+    con,
+    specs: list[FactorScoreSpec],
+    dates: list[date],
+    top_n: int,
+    *,
+    previous_by_buffer: dict[bool, set[str]],
+):
+    """Share only the day's immutable factor frame across selection policies."""
+    strategies = {
+        buffer: (_RankBufferStrategy if buffer else MultiFactorStrategy)(
+            top_n=top_n, allowed_security_types={"stock"}
+        )
+        for buffer in previous_by_buffer
+    }
     names = [s.factor_name for s in specs]
     if not names or not set(names).issubset(KNOWN_FACTORS):
         raise ValueError("invalid historical factor specification")
-    signals, sizes = [], []
-    previous = set(previous_symbols or ())
+    paths = {buffer: ([], []) for buffer in strategies}
+    previous = previous_by_buffer.copy()
     for day in dates:
         rows = con.execute(
             f"SELECT symbol, {', '.join(names)} FROM panel WHERE trade_date=? ORDER BY symbol",
@@ -232,14 +262,15 @@ def decisions(
                 for i, spec in enumerate(specs, 1)
             },
         )
-        decision = strategy.decide(
-            frame=frame,
-            security_types={r[0]: "stock" for r in rows},
-            previous_symbols=previous,
-        )
-        if not decision.scored_symbols:
-            raise ValueError(f"empty decision pool on {day}")
-        sizes.append(decision.scored_symbols)
-        signals.extend(decision.signals)
-        previous = {s.symbol for s in decision.signals if s.target_weight > 0}
-    return signals, sizes
+        security_types = {r[0]: "stock" for r in rows}
+        for buffer, strategy in strategies.items():
+            decision = strategy.decide(
+                frame=frame, security_types=security_types, previous_symbols=previous[buffer]
+            )
+            if not decision.scored_symbols:
+                raise ValueError(f"empty decision pool on {day}")
+            signals, sizes = paths[buffer]
+            sizes.append(decision.scored_symbols)
+            signals.extend(decision.signals)
+            previous[buffer] = {s.symbol for s in decision.signals if s.target_weight > 0}
+    return paths

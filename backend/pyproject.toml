@@ -25,18 +25,22 @@ data = [
 ]
 backtest = [
     "backtrader>=1.9.78.123",
+    # DuckDB's Python UDF registration for Decimal returns needs NumPy.
+    "numpy>=2.1",
 ]
 viz = [
     "plotly>=6.0.0",
 ]
 dev = [
     "httpx>=0.28.0",
+    "numpy>=2.1",
     "pytest>=8.4.0",
     "ruff>=0.12.0",
 ]
 all = [
     "akshare>=1.20.1",
     "backtrader>=1.9.78.123",
+    "numpy>=2.1",
     "pandas>=2.3.0",
     "plotly>=6.0.0",
     "httpx>=0.28.0",

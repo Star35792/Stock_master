@@ -1050,6 +1050,7 @@ all = [
     { name = "akshare" },
     { name = "backtrader" },
     { name = "httpx" },
+    { name = "numpy" },
     { name = "pandas" },
     { name = "plotly" },
     { name = "pytest" },
@@ -1057,6 +1058,7 @@ all = [
 ]
 backtest = [
     { name = "backtrader" },
+    { name = "numpy" },
 ]
 data = [
     { name = "akshare" },
@@ -1064,6 +1066,7 @@ data = [
 ]
 dev = [
     { name = "httpx" },
+    { name = "numpy" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -1083,6 +1086,9 @@ requires-dist = [
     { name = "fastapi", extras = ["standard"], specifier = ">=0.116.0" },
     { name = "httpx", marker = "extra == 'all'", specifier = ">=0.28.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.28.0" },
+    { name = "numpy", marker = "extra == 'all'", specifier = ">=2.1" },
+    { name = "numpy", marker = "extra == 'backtest'", specifier = ">=2.1" },
+    { name = "numpy", marker = "extra == 'dev'", specifier = ">=2.1" },
     { name = "pandas", marker = "extra == 'all'", specifier = ">=2.3.0" },
     { name = "pandas", marker = "extra == 'data'", specifier = ">=2.3.0" },
     { name = "plotly", marker = "extra == 'all'", specifier = ">=6.0.0" },
