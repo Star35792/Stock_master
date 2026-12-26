@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（148 份）
+## 现行有效 `status: current`（149 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -48,6 +48,7 @@ note: >-
 | [`plans/20261120-1424-agent-streaming-and-query-default.md`](plans/20261120-1424-agent-streaming-and-query-default.md) | decision | 2026-11-20 | — | 普通提问默认查询与解释，新增真实SSE答复及实际工具过程；先规划仍单独选择。 取代第二阶段的默认先规划入口，权限、计划冻结与事实源合同继续适用。 |
 | [`plans/20261120-1551-agent-chat-data-maintenance.md`](plans/20261120-1551-agent-chat-data-maintenance.md) | decision | 2026-11-20 | — | 普通聊天可提交维护计划，数据维护和研究写权限分开；批准、预检和逐项确认继续分离。 同步行情与因子复用既有日级闭环，部分失败保留实际产物与原因，不能视为全部问题已修复。 |
 | [`plans/20261226-0754-survivorship-bias-fix-plan.md`](plans/20261226-0754-survivorship-bias-fix-plan.md) | plan | 2026-12-26 | — | 幸存者偏差修复方案。基于 2026-12-26 数据现状侦察：退市日期与状态事件已补入主档 （12-18 后），初判的「信达/东兴 2 条误标退市」经上交所公告核实为真实的吸收合并退市、 数据正确无需修复。数据库专家独立复核发现 P0 阻断：退市股历史日线全平台缺失 （回测窗口内 95 只退市股 bar 数为 0），时点还原候选池 inner join daily_bar， 补 delist_date 仍无法让退市股入池。金融行业专家独立复核（第二次运行成功）补齐 独立性缺口，另发现 4 项 P1：吸收合并权益转换未建模、LTD 截止口径、回补血缘与 复权口径、验收口径不足以为 true 的充分条件。方案已重构为前置数据回补 → 重跑 → 改真实判定，P0 与相关 P1 关闭前不得动工。 |
+| [`plans/20261226-0814-delisted-history-backfill-t2.md`](plans/20261226-0814-delisted-history-backfill-t2.md) | plan | 2026-12-26 | — | 步骤 2「回补退市股历史日线」的单独 T2 方案与评审材料。基于 2026-12-26 技术侦察： Tushare daily 端点 4/4 有界窗口实测可取到退市股历史 OHLCV，suspend_d/stock_st/stk_limit 端点被 provider_rejected；回测读取的温层 2022-2024 分区 95 只窗口内退市股 0 行。 评审通过后动工，不关闭本步骤 P0 不得进入步骤 3/4。 |
 | [`relations/20261024-1427-research-database-split.md`](relations/20261024-1427-research-database-split.md) | decision | 2026-10-24 | — | 决策不变；文中「6 张表」现为 7 张，研究库另含 strategy.external_observation。 |
 | [`relations/20261111-0300-intraday-snapshot-guard.md`](relations/20261111-0300-intraday-snapshot-guard.md) | decision | 2026-11-11 | — | — |
 | [`relations/20261111-1458-multi-source-reconciliation-activation.md`](relations/20261111-1458-multi-source-reconciliation-activation.md) | decision | 2026-11-11 | — | — |
@@ -249,4 +250,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 201 份带时间戳文档。
+合计 202 份带时间戳文档。
