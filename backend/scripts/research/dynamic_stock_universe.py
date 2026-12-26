@@ -6,14 +6,17 @@ windows but cannot change earlier ranks.  Corporate actions enter on the first
 observed ex session, without a future normalization date.
 """
 
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
-from types import SimpleNamespace
 
 import duckdb
 
+from app.backtest import TargetWeightSignal
 from app.services.training_factor_selector import TrainingSelectionPolicy, _select_from_daily_ics
 from app.strategies import FactorScoreSpec, MultiFactorStrategy, StrategyFactorFrame
+from app.strategies.inputs import StrategyFactorObservation
 from scripts.factors.backfill_warm_factors import KNOWN_FACTORS, _metrics_sql, factor_expressions
 
 VERSION = "pv16-asof-v1"
@@ -101,9 +104,15 @@ def build_history(con: duckdb.DuckDBPyConnection) -> None:
         if denominator <= 0 or shares <= 0:
             raise ValueError(f"invalid adjustment for {symbol} on {day}")
         factors[symbol] = factors.get(symbol, Decimal(1)) * prev * shares / denominator
-        changes.append((symbol, day, factors[symbol]))
+        changes.append((symbol, day, format(factors[symbol], "f")))
     if changes:
-        con.executemany("INSERT INTO adjustments VALUES (?, ?, ?)", changes)
+        # Bind columns once. Fixed-point text avoids exponent conversion in
+        # DuckDB and leaves the running multiplier unrounded between events.
+        symbols, dates, multipliers = zip(*changes, strict=True)
+        con.execute(
+            "INSERT INTO adjustments SELECT unnest(?), unnest(?), unnest(?)::DECIMAL(24,14)",
+            [symbols, dates, multipliers],
+        )
     con.execute("""
         CREATE TEMP TABLE base AS
         SELECT b.symbol, b.trade_date, b.security_type, b.volume, b.amount, b.segment,
@@ -156,21 +165,22 @@ def _rank_ics(con: duckdb.DuckDBPyConnection) -> dict[str, dict[date, Decimal]]:
     return evidence
 
 
+def _training_return(target: str, base: str) -> str:
+    # DuckDB '/' promotes DECIMAL to DOUBLE. Use exact text at the UDF boundary
+    # to avoid per-row Decimal marshalling and retain the selector's return ties.
+    return format(Decimal(target) / Decimal(base) - 1, "f")
+
+
 def daily_ics(con: duckdb.DuckDBPyConnection, start: date, end: date):
     """Compute each calendar pair once. Target prices are never a pool filter."""
-    # DuckDB '/' promotes DECIMAL to DOUBLE. Divide once per pair with
-    # the original selector's Decimal arithmetic to preserve return ties.
-    con.create_function(
-        "training_return",
-        lambda target, base: target / base - 1,
-        return_type=duckdb.decimal_type(38, 30),
-    )
+    con.create_function("training_return", _training_return)
     try:
         con.execute(
             f"""
             CREATE TEMP TABLE pairs AS
             SELECT p.trade_date, {", ".join(f"p.{name}" for name in KNOWN_FACTORS)},
-                   training_return(n.close, p.close) AS forward_return
+                   training_return(n.close::VARCHAR, p.close::VARCHAR)::DECIMAL(38,30)
+                       AS forward_return
             FROM panel p JOIN panel n ON n.symbol=p.symbol AND n.seq=p.seq+1
             WHERE p.trade_date>=? AND n.trade_date<=?
         """,
@@ -205,11 +215,20 @@ def select_window(candidates: list[FactorScoreSpec], evidence: dict, days: list[
 class _RankBufferStrategy(MultiFactorStrategy):
     """Research only. Retain prior targets still in the top 2N, then fill by rank."""
 
-    def _select_ranked(self, ranked: list[str], prior_selection: set[str]) -> list[str]:
+    def _select_ranked(self, ranked: Sequence[str], prior_selection: set[str]) -> list[str]:
         band = ranked[: 2 * self.top_n]
         retained = [s for s in band if s in prior_selection]
         entrants = [s for s in band if s not in prior_selection]
         return (retained + entrants)[: self.top_n]
+
+
+@dataclass
+class SelectionPath:
+    """A single target history, never shared between reset and continuous accounts."""
+
+    rank_buffer: bool = False
+    previous: set[str] = field(default_factory=set)
+    signals: list[TargetWeightSignal] = field(default_factory=list)
 
 
 def decisions(
@@ -221,56 +240,46 @@ def decisions(
     previous_symbols: set[str] | None = None,
     rank_buffer: bool = False,
 ):
-    return decision_paths(
-        con, specs, dates, top_n, previous_by_buffer={rank_buffer: previous_symbols or set()}
-    )[rank_buffer]
+    path = SelectionPath(rank_buffer, set(previous_symbols or ()))
+    sizes = append_decisions(con, specs, dates, top_n, [path])
+    return path.signals, sizes
 
 
-def decision_paths(
+def append_decisions(
     con,
     specs: list[FactorScoreSpec],
     dates: list[date],
     top_n: int,
-    *,
-    previous_by_buffer: dict[bool, set[str]],
-):
-    """Share only the day's immutable factor frame across selection policies."""
-    strategies = {
-        buffer: (_RankBufferStrategy if buffer else MultiFactorStrategy)(
-            top_n=top_n, allowed_security_types={"stock"}
-        )
-        for buffer in previous_by_buffer
-    }
+    paths: Sequence[SelectionPath],
+) -> list[int]:
+    """Rank once per date. Only selection and exits depend on a path's prior targets."""
+    plain = MultiFactorStrategy(top_n=top_n, allowed_security_types={"stock"})
+    buffered = _RankBufferStrategy(top_n=top_n, allowed_security_types={"stock"})
     names = [s.factor_name for s in specs]
     if not names or not set(names).issubset(KNOWN_FACTORS):
         raise ValueError("invalid historical factor specification")
-    paths = {buffer: ([], []) for buffer in strategies}
-    previous = previous_by_buffer.copy()
+    sizes = []
     for day in dates:
         rows = con.execute(
             f"SELECT symbol, {', '.join(names)} FROM panel WHERE trade_date=? ORDER BY symbol",
             [day],
         ).fetchall()
-        frame = StrategyFactorFrame.from_rows(
+        frame = StrategyFactorFrame(
             as_of_date=day,
             rows_by_factor={
-                spec: [
-                    SimpleNamespace(symbol=r[0], trade_date=day, value=r[i])
-                    for r in rows
-                    if r[i] is not None
-                ]
+                spec: tuple(StrategyFactorObservation(r[0], day, r[i]) for r in rows
+                            if r[i] is not None)
                 for i, spec in enumerate(specs, 1)
             },
         )
         security_types = {r[0]: "stock" for r in rows}
-        for buffer, strategy in strategies.items():
-            decision = strategy.decide(
-                frame=frame, security_types=security_types, previous_symbols=previous[buffer]
-            )
-            if not decision.scored_symbols:
-                raise ValueError(f"empty decision pool on {day}")
-            signals, sizes = paths[buffer]
-            sizes.append(decision.scored_symbols)
-            signals.extend(decision.signals)
-            previous[buffer] = {s.symbol for s in decision.signals if s.target_weight > 0}
-    return paths
+        ranking = plain._rank_frame(frame, security_types)
+        if not ranking.scores:
+            raise ValueError(f"empty decision pool on {day}")
+        sizes.append(len(ranking.scores))
+        for path in paths:
+            strategy = buffered if path.rank_buffer else plain
+            decision = strategy._decide_ranked(ranking, path.previous)
+            path.signals.extend(decision.signals)
+            path.previous = {s.symbol for s in decision.signals if s.target_weight > 0}
+    return sizes

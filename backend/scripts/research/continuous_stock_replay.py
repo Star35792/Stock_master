@@ -3,10 +3,11 @@
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from itertools import groupby
 
 from app.backtest import BacktestResult, TargetWeightSignal
 from app.strategies import FactorScoreSpec
-from scripts.research.dynamic_stock_universe import decision_paths
+from scripts.research.dynamic_stock_universe import SelectionPath, append_decisions
 
 FEE_RATES = (
     "commission_rate",
@@ -62,31 +63,40 @@ def continuous_signal_paths(
     con, windows: list[StockWindow], *, buffers: tuple[bool, ...] = (False, True)
 ) -> dict[bool, list[TargetWeightSignal]]:
     """Carry selections, including across refits. Only the engine knows actual holdings."""
-    previous: dict[bool, set[str]] = {buffer: set() for buffer in buffers}
-    paths: dict[bool, list[TargetWeightSignal]] = {buffer: [] for buffer in buffers}
+    paths = {buffer: SelectionPath(buffer) for buffer in buffers}
     for window in windows:
-        decisions = decision_paths(
-            con,
-            window.specs,
-            window.dates,
-            window.config["top_n"],
-            previous_by_buffer=previous,
+        append_decisions(
+            con, window.specs, window.dates, window.config["top_n"], list(paths.values())
         )
-        for buffer, (signals, _) in decisions.items():
-            if not buffer:
-                # Continuity may add exits at a refit, never change a Top N pick.
-                positive = [s for s in signals if s.target_weight > 0]
-                if positive != [s for s in window.reset_signals if s.target_weight > 0]:
-                    raise ValueError("continuous Top N differs from reset targets")
-            for day in window.dates:
-                daily = [s for s in signals if s.signal_date == day]
-                selected = {s.symbol for s in daily if s.target_weight > 0}
-                exits = {s.symbol for s in daily if s.target_weight == 0}
-                if not selected or exits != previous[buffer] - selected:
-                    raise ValueError(f"incomplete target transition on {day}")
-                previous[buffer] = selected
-            paths[buffer].extend(signals)
-    return paths
+    return validate_signal_paths(windows, paths)
+
+
+def validate_signal_paths(
+    windows: list[StockWindow], paths: dict[bool, SelectionPath],
+) -> dict[bool, list[TargetWeightSignal]]:
+    # Check precomputed paths as strictly as standalone replays, independent of the
+    # selection objects' final state. A refit may add exits, never change a Top N pick.
+    dates = [day for window in windows for day in window.dates]
+    reset = [s for w in windows for s in w.reset_signals if s.target_weight > 0]
+    for buffer, path in paths.items():
+        if path.rank_buffer != buffer:
+            raise ValueError("mismatched continuous selection policy")
+        if not buffer and [s for s in path.signals if s.target_weight > 0] != reset:
+            raise ValueError("continuous Top N differs from reset targets")
+        previous = set()
+        groups = groupby(path.signals, key=lambda s: s.signal_date)
+        for day, (actual, group) in zip(dates, groups, strict=True):
+            daily = list(group)
+            selected = {s.symbol for s in daily if s.target_weight > 0}
+            exits = {s.symbol for s in daily if s.target_weight == 0}
+            if day != actual or not selected or exits != previous - selected:
+                raise ValueError(f"incomplete target transition on {day}")
+            if not previous and daily != [s for s in reset if s.signal_date == day]:
+                raise ValueError("first continuous selection differs from reset targets")
+            if len(daily) != len(selected | exits):
+                raise ValueError(f"ambiguous target transition on {day}")
+            previous = selected
+    return {buffer: path.signals for buffer, path in paths.items()}
 
 
 def continuous_summary(result: BacktestResult, windows: list[StockWindow]) -> dict:

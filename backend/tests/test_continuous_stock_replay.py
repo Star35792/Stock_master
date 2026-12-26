@@ -10,7 +10,7 @@ import pytest
 from app.backtest import AShareCostFeeModel, DailyEventBacktestEngine, TargetWeightSignal
 from app.backtest.stock_scenario import ExDateEvent, StockReplayScenario
 from app.portfolio import PortfolioConstraints
-from app.strategies import FactorScoreSpec
+from app.strategies import FactorScoreSpec, MultiFactorStrategy
 from scripts.research import replay_dynamic_stock_pool as replay
 from scripts.research.continuous_stock_replay import (
     FEE_RATES,
@@ -18,9 +18,15 @@ from scripts.research.continuous_stock_replay import (
     continuous_signal_paths,
     continuous_signals,
     continuous_summary,
+    validate_signal_paths,
     validate_windows,
 )
-from scripts.research.dynamic_stock_universe import VERSION, decisions
+from scripts.research.dynamic_stock_universe import (
+    VERSION,
+    SelectionPath,
+    append_decisions,
+    decisions,
+)
 
 DAYS = [date(2023, 1, 9) + timedelta(days=i) for i in range(5)]
 SPECS = [FactorScoreSpec("ret_1d", VERSION)]
@@ -95,7 +101,7 @@ def test_buffer_tie_at_rank_40_missing_coverage_and_future_data():
         assert decisions(*args, previous_symbols=previous, rank_buffer=True)[0] == buffered
 
 
-def test_shared_frames_keep_each_selection_history_across_refits():
+def test_shared_frames_keep_each_selection_history_across_refits(monkeypatch):
     rankings = ["ABC", "BAC", "CBA", "BCA", "ABC"]
     periods = windows()
     with duckdb.connect() as con:
@@ -119,6 +125,27 @@ def test_shared_frames_keep_each_selection_history_across_refits():
         # Both paths buy C at the refit, but they must exit different prior targets.
         assert paths[False][3] == TargetWeightSignal(DAYS[2], "B", Decimal(0))
         assert paths[True][2] == TargetWeightSignal(DAYS[2], "A", Decimal(0))
+
+        # The combined CLI path also computes the reset targets on that same ranking.
+        rank = Mock(wraps=MultiFactorStrategy._percentile_ranks)
+        monkeypatch.setattr(MultiFactorStrategy, "_percentile_ranks", staticmethod(rank))
+        carried = {buffer: SelectionPath(buffer) for buffer in (False, True)}
+        spy.reset_mock()
+        for window in periods:
+            reset = SelectionPath()
+            sizes = append_decisions(spy, SPECS, window.dates, 1, [reset, *carried.values()])
+            assert sizes == [3] * len(window.dates)
+            assert reset.signals == window.reset_signals
+        assert rank.call_count == spy.execute.call_count == len(DAYS)
+        assert validate_signal_paths(periods, carried) == paths
+        first = carried[True].signals[0]
+        carried[True].signals[0] = replace(first, symbol="B")
+        with pytest.raises(ValueError, match="first continuous selection"):
+            validate_signal_paths(periods, carried)
+        carried[True].signals[0] = first
+        carried[True].signals.pop(2)
+        with pytest.raises(ValueError, match="incomplete target transition"):
+            validate_signal_paths(periods, carried)
 
 
 def test_refit_keeps_targets_separate_and_carries_positions_until_sell_can_fill():
@@ -239,7 +266,13 @@ def test_comparison_separates_sizing_and_tax_and_counts_costs_once(monkeypatch):
             quotes, {s: days for s in symbols}, {}, {}, {d: {} for d in days}
         )
 
-    monkeypatch.setattr(replay, "market_inputs", market_inputs)
+    def market_groups(con, groups, days, *, audit_slippage_bps):
+        return [
+            market_inputs(con, signals, days, audit_slippage_bps=audit_slippage_bps)
+            for signals in groups
+        ]
+
+    monkeypatch.setattr(replay, "_market_groups", market_groups)
     with duckdb.connect() as con:
         con.execute(
             """
@@ -344,7 +377,7 @@ def test_continuous_status_audit_pairs_all_five_paths_and_shares_reads(replay_ma
     )
     sql = [c.args[0] for c in spy.execute.call_args_list]
     assert sum("FROM panel WHERE trade_date" in q for q in sql) == 2
-    assert sum("FROM market.daily_bar" in q for q in sql) == 2
+    assert sum("FROM market.daily_bar" in q for q in sql) == 1
     assert sum("FROM control.market.security_status_event" in q for q in sql) == 2
     assert len(paired) == 5
     audits = []
@@ -373,6 +406,28 @@ def test_continuous_status_audit_pairs_all_five_paths_and_shares_reads(replay_ma
     assert audits[3]["blocked_attempts"] == {"status:suspended": 1}
     assert audits[3]["trades"] == 1 and baseline[3]["trades"] == 2
     assert audits[3]["terminal_market_value"] == Decimal("998000")
+
+
+def test_grouped_market_inputs_match_isolated_reads_including_original_bands(replay_market):
+    con, periods, _ = replay_market
+    a, b = (window.reset_signals[0] for window in periods)
+    con.execute("UPDATE market.daily_bar SET limit_up=11 WHERE trade_date=?", [DAYS[1]])
+    con.execute("DELETE FROM market.daily_bar WHERE symbol=? AND trade_date=?", [b.symbol, DAYS[2]])
+    con.execute("""
+        INSERT INTO control.market.security_industry_history
+        VALUES (?, ?, NULL, 'Finance'), (?, ?, NULL, 'Materials')
+    """, [a.symbol, DAYS[0], b.symbol, DAYS[1]])
+    signals = [[a, b], [a]]
+    actual = replay._market_groups(con, signals, DAYS, audit_slippage_bps=Decimal(2))
+    for group, inputs in zip(signals, actual, strict=True):
+        expected = replay.market_inputs(con, group, DAYS, audit_slippage_bps=Decimal(2))
+        assert replace(inputs, audit=None) == replace(expected, audit=None)
+        assert inputs.audit.evidence == expected.audit.evidence
+        assert inputs.audit.bands == expected.audit.bands
+        assert inputs.audit.status == expected.audit.status
+        assert inputs.audit.bands[a.symbol, DAYS[1]][0] == "invalid_stored"
+    assert (b.symbol, DAYS[2]) in actual[0].marks
+    assert (b.symbol, DAYS[2]) not in actual[1].marks
 
 
 def test_no_history_blocks_all_continuous_buys_without_changing_baseline(replay_market):

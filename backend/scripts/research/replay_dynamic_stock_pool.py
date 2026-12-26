@@ -34,13 +34,15 @@ from scripts.research.continuous_stock_replay import (
     StockWindow,
     continuous_signal_paths,
     continuous_summary,
+    validate_signal_paths,
     validate_windows,
 )
 from scripts.research.dynamic_stock_universe import (
     VERSION,
+    SelectionPath,
+    append_decisions,
     build_history,
     daily_ics,
-    decisions,
     select_window,
 )
 from scripts.research.stock_status_audit import STATUS_POLICY, StatusAudit
@@ -224,10 +226,16 @@ def frozen_marks(bars, calendar, action_keys):
 
 
 def market_inputs(con, signals, test, *, audit_slippage_bps: Decimal | None = None) -> ReplayInputs:
+    return _market_groups(con, [signals], test, audit_slippage_bps=audit_slippage_bps)[0]
+
+
+def _market_groups(con, groups, test, *, audit_slippage_bps: Decimal | None) -> list[ReplayInputs]:
+    """Read the union once. Account calendars, status evidence and exposures stay separate."""
     repo = WarmResearchReadRepository(con)
-    symbols = sorted({s.symbol for s in signals})
-    if not symbols or not test:
+    members = [{s.symbol for s in signals} for signals in groups]
+    if not members or not all(members) or not test:
         raise ValueError("stock replay requires signals and trading days")
+    symbols = sorted(set.union(*members))
     bounds = dict(start_date=test[0], end_date=test[-1], symbols=symbols)
     bars = repo.list_daily_bars(**bounds, adjust_type="none", enrich_price_limits=False)
     calendar = repo.load_execution_calendar(**bounds)
@@ -248,10 +256,15 @@ def market_inputs(con, signals, test, *, audit_slippage_bps: Decimal | None = No
             kind,
         )
         events[a.ex_date][a.symbol] = event
-    audit = None
-    if audit_slippage_bps is not None:
-        audit = StatusAudit(con, calendar, events, audit_slippage_bps, stored_quotes=by_key)
-    # Freeze the audit bands before the baseline enriches the same in-memory bars.
+    calendars = [
+        {s: days for s, days in calendar.items() if s in group} for group in members
+    ]
+    # Freeze each group's evidence on the original paired limits before enriching any bar.
+    audits = [
+        StatusAudit(con, cal, events, audit_slippage_bps, stored_quotes=by_key)
+        if audit_slippage_bps is not None else None
+        for cal in calendars
+    ]
     for bar in bars:
         repo.enrich_bar_price_limits(bar)
     for a in actions:
@@ -280,8 +293,26 @@ def market_inputs(con, signals, test, *, audit_slippage_bps: Decimal | None = No
         [symbols],
     ).fetchall():
         intervals[symbol].append(IndustryInterval(start, end, industry))
-    industries = resolve_industries_by_date(intervals, test)
-    return ReplayInputs(by_key, calendar, marks, events, industries, audit)
+    if len(members) == 1:
+        industries = resolve_industries_by_date(intervals, test)
+        return [ReplayInputs(by_key, calendar, marks, events, industries, audits[0])]
+
+    inputs = []
+    for group, cal, audit in zip(members, calendars, audits, strict=True):
+        group_events = defaultdict(dict)
+        for day, actions_by_symbol in events.items():
+            for symbol, action in actions_by_symbol.items():
+                if symbol in group:
+                    group_events[day][symbol] = action
+        inputs.append(ReplayInputs(
+            {key: bar for key, bar in by_key.items() if key[0] in group},
+            cal,
+            {key: bar for key, bar in marks.items() if key[0] in group},
+            group_events,
+            resolve_industries_by_date({s: v for s, v in intervals.items() if s in group}, test),
+            audit,
+        ))
+    return inputs
 
 
 def engine(config, *, tradability_policy=None):
@@ -319,7 +350,7 @@ def verify_execution(con, result, marks, events):
             [symbols, min(days), max(days)],
         ).fetchall()
     )
-    if fills - eligible or fills & set(marks):
+    if not fills.issubset(eligible) or not fills.isdisjoint(marks):
         raise ValueError("execution without an eligible trusted stock bar")
     if any(
         events[d][s].kind not in {"cash_dividend", "bonus_share", "mixed"}
@@ -327,16 +358,19 @@ def verify_execution(con, result, marks, events):
         if s in events.get(d, {})
     ):
         raise ValueError("execution on unsupported ex date")
+    missing = active - eligible
+    if not missing:
+        return
     lifetime = {
         s: (start, end)
         for s, start, end in con.execute(
             """
         SELECT symbol,list_date,delist_date FROM security WHERE symbol IN (SELECT unnest(?))
     """,
-            [symbols],
+            [sorted({s for s, _ in missing})],
         ).fetchall()
     }
-    for symbol, day in active - eligible:
+    for symbol, day in missing:
         start, end = lifetime[symbol]
         if (symbol, day) not in marks or not start or day < start or (end and day >= end):
             raise ValueError(f"unsupported held mark for {symbol} on {day}")
@@ -451,16 +485,25 @@ def compare_continuous(
     con, windows, days, first_reset, *, status_audit=False, first_audited_reset=None,
 ):
     validate_windows(windows, days)
+    return _compare_paths(
+        con, windows, days, first_reset, continuous_signal_paths(con, windows),
+        status_audit=status_audit, first_audited_reset=first_audited_reset,
+    )
+
+
+def _compare_paths(
+    con, windows, days, first_reset, paths, *, status_audit, first_audited_reset,
+):
     config = windows[0].config
     reset_picks = selected([s for w in windows for s in w.reset_signals])
     reports = []
-    paths = continuous_signal_paths(con, windows)
+    groups = _market_groups(
+        con, [paths[False], paths[True]], days,
+        audit_slippage_bps=Decimal(config["slippage_bps"]) if status_audit else None,
+    )
     for label, buffer in (("continuous_top20", False), ("continuous_top20_keep40", True)):
         signals = paths[buffer]
-        inputs = market_inputs(
-            con, signals, days,
-            audit_slippage_bps=Decimal(config["slippage_bps"]) if status_audit else None,
-        )
+        inputs = groups.pop(0)
         signals_hash = digest(signals)
         changed = len(selected(signals) - reset_picks)
         scenarios = [(True, Decimal(0)), (True, Decimal("0.20"))]
@@ -509,7 +552,7 @@ def compare_continuous(
                 )
                 report["status_audit"] = {**audit, "audit_sha256": digest(audit)}
             reports.append(report)
-        # Release this signal group's quote and status maps before loading the next.
+        # Release this group's private maps before running the next account.
         del inputs
     return reports
 
@@ -538,6 +581,7 @@ def run(con, *, continuous=False, status_audit=False):
     if status_audit:
         groups["dynamic_status_audit"] = []
     windows = []
+    paths = {buffer: SelectionPath(buffer) for buffer in (False, True)} if continuous else {}
     for i, run_id in enumerate(range(89, 95)):
         train = days[60 * i : 60 * i + 120]
         test = days[60 * i + 120 : 60 * i + 180]
@@ -550,7 +594,11 @@ def run(con, *, continuous=False, status_audit=False):
                 test, rule=config["rebalance_rule"], interval=config["rebalance_interval"]
             )
         )
-        signals, sizes = decisions(con, selection.selected_specs, dates, config["top_n"])
+        reset = SelectionPath()
+        sizes = append_decisions(
+            con, selection.selected_specs, dates, config["top_n"], [reset, *paths.values()]
+        )
+        signals = reset.signals
         if continuous:
             windows.append(StockWindow(config, test, dates, selection.selected_specs, signals))
         inputs = market_inputs(
@@ -603,8 +651,10 @@ def run(con, *, continuous=False, status_audit=False):
         )
     reports = []
     if continuous:
-        reports = compare_continuous(
-            con, windows, days[120:], groups["dynamic"][0], status_audit=status_audit,
+        validate_windows(windows, days[120:])
+        reports = _compare_paths(
+            con, windows, days[120:], groups["dynamic"][0], validate_signal_paths(windows, paths),
+            status_audit=status_audit,
             first_audited_reset=groups["dynamic_status_audit"][0] if status_audit else None,
         )
     if files != verified_files() or control_digest(con) != identity:

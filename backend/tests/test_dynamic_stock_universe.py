@@ -24,7 +24,7 @@ START = date(2022, 1, 1)
 DAYS = [START + timedelta(days=i) for i in range(75)]
 
 
-def history(con, count, *, invalid_rights=False, zero_volume=False):
+def _history_inputs(con, count):
     con.execute(
         """
         CREATE SCHEMA market;
@@ -54,11 +54,15 @@ def history(con, count, *, invalid_rights=False, zero_volume=False):
                    AS close, 100 + seq AS volume, 200 + seq AS amount
             FROM sessions CROSS JOIN security WHERE NOT (symbol='C' AND seq=67);
         CREATE TABLE actions AS SELECT 'A' AS symbol, DATE '2022-03-08' AS ex_date,
-            1::DECIMAL(12,4) AS cash_dividend, 0 AS bonus_share_ratio,
+            1::DECIMAL(18,6) AS cash_dividend, 0 AS bonus_share_ratio,
             NULL AS transfer_share_ratio, 0 AS rights_issue_ratio, 0 AS rights_issue_price,
             NULL AS split_ratio, 'cash_dividend' AS action_type
             WHERE EXISTS (SELECT 1 FROM sessions WHERE trade_date='2022-03-08')
     """)
+
+
+def history(con, count, *, invalid_rights=False, zero_volume=False):
+    _history_inputs(con, count)
     if invalid_rights:
         con.execute("UPDATE actions SET action_type='rights_issue', cash_dividend=0")
     if zero_volume:
@@ -114,6 +118,52 @@ def test_incomplete_rights_break_history_on_ex_date_only():
             SELECT seq,ret_1d IS NULL FROM panel WHERE symbol='A'
             AND seq BETWEEN 66 AND 68 ORDER BY seq
         """).fetchall() == [(66, False), (68, True)]
+
+
+def test_adjustments_preserve_symbol_dates_exponents_and_unrounded_running_product():
+    with duckdb.connect() as con:
+        _history_inputs(con, 75)
+        con.execute("""
+            INSERT INTO actions BY NAME
+            SELECT * REPLACE (DATE '2022-03-09' AS ex_date, 0.02 AS cash_dividend) FROM actions
+            UNION ALL
+            SELECT * REPLACE ('B' AS symbol, DATE '2022-03-06' AS ex_date, 9 AS cash_dividend)
+            FROM actions
+        """)
+        build_history(con)
+        # A's second multiplier would end in 615 if the first were rounded
+        # before compounding. B's 10.0000 / 1.000000 has a positive exponent.
+        assert con.execute("FROM adjustments ORDER BY symbol, effective").fetchall() == [
+            ("A", DAYS[66], Decimal("1.10869565217391")),
+            ("A", DAYS[67], Decimal("1.11085264760616")),
+            ("B", DAYS[64], Decimal("10")),
+        ]
+
+
+def test_duplicate_ex_date_rejects_the_entire_adjustment_batch():
+    with duckdb.connect() as con:
+        _history_inputs(con, 75)
+        con.execute("INSERT INTO actions SELECT * FROM actions")
+        with pytest.raises(duckdb.ConstraintException):
+            build_history(con)
+        assert con.execute("FROM adjustments").fetchall() == []
+
+
+def test_training_return_keeps_sub_float_differences_and_exact_ratio_ties(monkeypatch):
+    monkeypatch.setattr(universe, "KNOWN_FACTORS", ("ret_1d",))
+    with duckdb.connect() as con:
+        con.execute("""
+            CREATE TABLE panel AS
+            SELECT symbol, seq, DATE '2022-01-01' + seq AS trade_date,
+                   (CASE WHEN seq=0 THEN base ELSE target END)::DECIMAL(38,18) AS close,
+                   score AS ret_1d
+            FROM (VALUES ('A',10,9.999999999999999999,-1),
+                         ('B',10,10.000000000000000000,0),
+                         ('C',10,10.000000000000000001,1),
+                         ('D',20,20.000000000000000002,1)) t(symbol,base,target,score)
+            CROSS JOIN (VALUES (0),(1)) d(seq)
+        """)
+        assert daily_ics(con, DAYS[0], DAYS[1]) == {"ret_1d": {DAYS[0]: Decimal(1)}}
 
 
 def test_rank_ic_uses_adjacent_sessions_and_excludes_last_label():
