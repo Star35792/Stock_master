@@ -13,8 +13,11 @@ note: >-
   三键去重视图、血缘校验扩至父链全部物理层、契约测试覆盖 95 只新增与重叠键逐字段比对；
   `BASELINE` 保持为 data_version/血缘锚、只做依赖链成员断言，父选择取当前 checkpoint。
   2026-12-26 实测闭合：契约测试 4 项通过，真实温层默认发布 1 层/367 文件、
-  checkpoint 8 层/560 文件全量校验与血缘锚断言通过，默认发布完整回放 #89-94
-  `check_control()` 逐日净值比对通过。P0-1/P1-3 与上游 4 项 P1 关闭前仍不得进入数据回补动工。
+  checkpoint 8 层/560 文件全量校验与血缘锚断言通过，  默认发布完整回放 #89-94
+  `check_control()` 逐日净值比对通过。动工前只读核实已完成：95 只 PIT 快照 24,404/24,404
+  全覆盖，但 LTD 与摘牌日差 1～81 日历日、温层涨跌停参考价全 NULL，证据见
+  `aiDoc/data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md`。
+  P0-1/P1-3 与上游 4 项 P1 关闭前仍不得进入数据回补动工。
 ---
 
 # 步骤 2 专项 T2：退市股历史日线回补
@@ -144,7 +147,9 @@ note: >-
 - 清单：`market.security` 中 `delist_date BETWEEN '2022-01-01' AND '2024-04-23'` 的 95 只
   （SH 34 / SZ 61、无 BJ、`list_date` 无 NULL）。
 - 区间：**仅窗口内** —— 每只 `max(list_date, 2022-01-01)` 至 **LTD（最后交易日）**；
-  硬约束 `max(trade_date) < delist_date`（更宜 < LTD）并断言，防退市后信息混入。
+  硬约束 `max(trade_date) < delist_date`，且**须逐只取 LTD 作上界并断言**（实测 LTD 与
+  摘牌日差 1～81 日历日，仅按 `delist_date` 截断会把 1,036 个停牌状态日写成可交易 bar），
+  防退市后信息混入；逐只清单与 SQL 见 [PIT 覆盖与涨跌停暴露](../data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md)。
 - **`delist_reason` 落点（P1-3）**：`market.security` 无该列、全库亦无该列，而本文明确
   不改 schema。故分类**不改表**，改为在 `aiDoc/data/` 回填策略文档中以可复核清单记录
   （强制退市 / 主动退市 / 吸收合并退市），并在 raw 批次的 `request_params` 附分类标签；
@@ -235,8 +240,10 @@ note: >-
    `response_sha256`/`row_hash` 可复核，源复权参数与 `observed_at_utc` 有记录；
    重复跑同窗口不增 raw 行、`batch_no` 唯一。
 2. **market 层**：95 只窗口内退市股在 `market.daily_bar` 有 bar，给出**清单覆盖率阈值**与
-   逐只缺失原因；`max(trade_date) < delist_date`（更宜 < LTD）在 market 与 Parquet 双侧断言
-   通过；PIT 状态未用当前值回填；`actions`/`invalid_rights` 同期到位；唯一键断言无冲突。
+   逐只缺失原因；`max(trade_date) < delist_date` 且**逐只 LTD 上界**在 market 与 Parquet
+   双侧断言通过；PIT 状态未用当前值回填（全量核实 24,404/24,404 覆盖）；
+   `pre_close` 保留、`missing_limits` 显式声明；`actions`/`invalid_rights` 同期到位；
+   唯一键断言无冲突。
 3. **温层**：新发布分区行数与 manifest SHA-256 核对通过，血缘与 12-18 基线可区分，
    旧发布 108 文件 SHA-256 全量不变；`verified_files()` 对新发布校验通过。
 4. **消费链（P0-2，已验收）**：新发布下回放能读到 95 只 bar 且父层历史不丢
@@ -299,8 +306,10 @@ note: >-
 - **金融硬检查**：
   - `raw -> market` 血缘：通过（沿用 `import_batch`/`vendor_snapshot` 留痕 + 跨源对账）。
   - 公告/采集/首次可得/信号生效时间：有条件通过；回补系事后抓取，须以
-    `security_status_event` 的 PIT 快照与 LTD 上界断言防未来函数；95 只在 LTD 前
-    PIT 覆盖完整性为**未验证**，须在动工前抽样核实。
+    `security_status_event` 的 PIT 快照与逐只 LTD 上界断言防未来函数。2026-12-26 全量核实：
+    95 只窗口内 24,404/24,404 快照全覆盖（0 缺失），但 LTD 与 `delist_date` 相差
+    1～81 日历日、LTD 之后仍有 1,036 个 `suspended` 状态日，故上界必须取 LTD；
+    证据见 [PIT 覆盖与涨跌停参考价暴露](../data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md)。
   - 复权、公司行为、停牌涨跌停、上市退市、历史成分、幸存者偏差：有条件通过；
     换股合并权益转换未建模属**上游步骤 3 的 P1**，本步骤只在 `aiDoc/data/` 清单留分类，
     不宣称无偏。
@@ -317,7 +326,9 @@ note: >-
     raw 标签；若步骤 3 需机读字段另提 T2。
   - P1：Tushare 状态端点 `provider_rejected`（改由 `security_status_event` 提供 PIT 状态）；
     约 1,286 次请求的频限与 URLError 重试策略、写锁争用；BJ 符号不在支持范围；
-    源复权参数声明与血缘分离；95 只在 LTD 前的 PIT 状态覆盖完整性尚未抽样核实。
+    源复权参数声明与血缘分离；逐只 LTD 上界清单与双侧断言、全程停牌样本单列、
+    `pre_close` 保留与 `missing_limits` 声明（动工前必做，见上引证据文档）。
+    95 只在 LTD 前的 PIT 状态覆盖完整性已全量核实关闭（24,404/24,404）。
   - P1（金融专家，上游）：吸收合并权益转换未建模、验收充分性，属步骤 3/4。
 - **P2 优化建议（最多 3 条）**：
   1. 回补脚本与 `probe_delist_history.py` 的捕获/留痕逻辑收敛为共享模块，避免两套口径。
@@ -339,10 +350,14 @@ note: >-
   重跑 `scripts/doc_status_index.py` 并 `--check`。
 - **明确不做**：不改因子准入闸门、策略内核参数、`a_share_cost_v1`、schema/迁移；
   不改写既有温层发布与 12-18 基线；不做全历史回补（§1 裁决）；不做 7 表 snapshot 全量
-  重导出；不处理涨跌停参考价缺口（另一独立 P0），但须只读量化窗口内退市股在该缺口的
-  暴露并声明；不建模换股合并权益转换（上游步骤 3 的 P1）；不宣称幸存者偏差已消除。
+  重导出；不处理涨跌停参考价缺口（另一独立 P0），其暴露已只读量化并声明
+  （温层 2022-2024 分区 100% NULL、依赖 `pre_close` 推导，见上引证据文档）；
+  不建模换股合并权益转换（上游步骤 3 的 P1）；不宣称幸存者偏差已消除。
 - **最终结论**：**修正后提交 / 有条件通过**。数据库专家、架构师复核均为「有条件通过」，
   本版已闭合 P0-1 口径裁决、P1-3~8 的方案层修正与 **P0-2 消费链实施及验收 4**；
   **数据回补动工前的剩余阻断**：P0-1 范围口径的最终确认、P1-3 `delist_reason`
-  文档清单落点、上游金融专家 4 项 P1 及 LTD 前 PIT 覆盖抽样核实。
+  文档清单落点、上游金融专家 4 项 P1，以及本轮核实新增的必做项（逐只 LTD 上界清单、
+  全程停牌样本单列、`pre_close` 保留与 `missing_limits` 声明）。PIT 覆盖完整性与
+  涨跌停缺口暴露已由 [证据文档](../data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md)
+  关闭。
   P0 关闭后仍需上游步骤 3/4 闭合金融专家 4 项 P1，方可让 `survivorship_bias_resolved=true`。

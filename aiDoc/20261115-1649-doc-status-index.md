@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（149 份）
+## 现行有效 `status: current`（150 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -41,6 +41,7 @@ note: >-
 | [`data/20261203-0605-etf-518880-historical-publication.md`](data/20261203-0605-etf-518880-historical-publication.md) | evidence | 2026-12-03 | — | — |
 | [`data/20261210-0213-cv20-forward-daily-data-recovery.md`](data/20261210-0213-cv20-forward-daily-data-recovery.md) | evidence | 2026-12-10 | — | — |
 | [`data/20261218-1417-factor-ic-evidence-backfill-complete.md`](data/20261218-1417-factor-ic-evidence-backfill-complete.md) | evidence | 2026-12-18 | — | 因子 IC 证据全量补跑完成的结果记录：有 rank_ic_1d 的因子从 10 个涨到 51 个， 7 个因子域全覆盖，「有值无证据」的原始因子清零。取代 ../data/20261218-1040-data-completion-audit.md 中「10 个因子有 IC 证据」的 过时结论（该文档其余部分仍有效）。 |
+| [`data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md`](data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md) | evidence | 2026-12-26 | — | 步骤 2 动工前的只读核实证据：95 只窗口内退市股在 2022-01-01～2024-04-23 的 security_status_event PIT 快照 24,404/24,404 全覆盖；但最后可交易日 LTD 与 delist_date 相差 1～81 日历日，按摘牌日作回补上界会把停牌空窗写成可交易 bar； 温层 2022-2024 分区 limit_up/limit_down 全为 NULL，依赖 pre_close 推导。 |
 | [`plans/20261119-1014-operations-recovery-and-index-consistency.md`](plans/20261119-1014-operations-recovery-and-index-consistency.md) | decision | 2026-11-19 | — | — |
 | [`plans/20261119-1448-agent-recovery-and-evidence.md`](plans/20261119-1448-agent-recovery-and-evidence.md) | decision | 2026-11-19 | — | 智能体第四阶段：有限只读重试、精确确认身份查询、原产物绑定及受控恢复。 已整合第二/第三阶段稳定源；默认写关闭，生产全流程仍留到第五阶段。 |
 | [`plans/20261120-0748-agent-result-evidence-and-full-flow.md`](plans/20261120-0748-agent-result-evidence-and-full-flow.md) | decision | 2026-11-20 | — | 智能体第五阶段：写后复查实际产物、事实/缺失/推断三分离、执行观察注入解释上下文， 以及前端结果证据面板与原页面详情入口。默认写关闭；真实模型与浏览器全流程验收留待最后执行。 |
@@ -48,7 +49,7 @@ note: >-
 | [`plans/20261120-1424-agent-streaming-and-query-default.md`](plans/20261120-1424-agent-streaming-and-query-default.md) | decision | 2026-11-20 | — | 普通提问默认查询与解释，新增真实SSE答复及实际工具过程；先规划仍单独选择。 取代第二阶段的默认先规划入口，权限、计划冻结与事实源合同继续适用。 |
 | [`plans/20261120-1551-agent-chat-data-maintenance.md`](plans/20261120-1551-agent-chat-data-maintenance.md) | decision | 2026-11-20 | — | 普通聊天可提交维护计划，数据维护和研究写权限分开；批准、预检和逐项确认继续分离。 同步行情与因子复用既有日级闭环，部分失败保留实际产物与原因，不能视为全部问题已修复。 |
 | [`plans/20261226-0754-survivorship-bias-fix-plan.md`](plans/20261226-0754-survivorship-bias-fix-plan.md) | plan | 2026-12-26 | — | 幸存者偏差修复方案。基于 2026-12-26 数据现状侦察：退市日期与状态事件已补入主档 （12-18 后），初判的「信达/东兴 2 条误标退市」经上交所公告核实为真实的吸收合并退市、 数据正确无需修复。数据库专家独立复核发现 P0 阻断：退市股历史日线全平台缺失 （回测窗口内 95 只退市股 bar 数为 0），时点还原候选池 inner join daily_bar， 补 delist_date 仍无法让退市股入池。金融行业专家独立复核（第二次运行成功）补齐 独立性缺口，另发现 4 项 P1：吸收合并权益转换未建模、LTD 截止口径、回补血缘与 复权口径、验收口径不足以为 true 的充分条件。方案已重构为前置数据回补 → 重跑 → 改真实判定，P0 与相关 P1 关闭前不得动工。 |
-| [`plans/20261226-0814-delisted-history-backfill-t2.md`](plans/20261226-0814-delisted-history-backfill-t2.md) | plan | 2026-12-26 | — | 步骤 2「回补退市股历史日线」的单独 T2 方案与评审材料。基于 2026-12-26 技术侦察： Tushare daily 端点 4/4 有界窗口实测可取到退市股历史 OHLCV，状态类端点被 provider_rejected； 回测读取的温层 2022-2024 分区 95 只窗口内退市股 0 行。数据库专家独立复核为「有条件通过」， 发现 P0-1（范围口径矛盾）、P0-2（温层重导出消费链未打通）及 P1-3~8。本版已按复核修正 基线数字、明确「仅窗口内」口径、补容量/写锁/恢复 runbook 与消费链打通方案。 架构师独立复核已完成（有条件通过，推荐选项 1 的限定形态），其 5 项 P0 澄清已落地； P0-2 消费链已实施闭合：`--release-tag` 参数化、复用 `WarmLayerStore.connect()` 生成的 三键去重视图、血缘校验扩至父链全部物理层、契约测试覆盖 95 只新增与重叠键逐字段比对； `BASELINE` 保持为 data_version/血缘锚、只做依赖链成员断言，父选择取当前 checkpoint。 2026-12-26 实测闭合：契约测试 4 项通过，真实温层默认发布 1 层/367 文件、 checkpoint 8 层/560 文件全量校验与血缘锚断言通过，默认发布完整回放 #89-94 `check_control()` 逐日净值比对通过。P0-1/P1-3 与上游 4 项 P1 关闭前仍不得进入数据回补动工。 |
+| [`plans/20261226-0814-delisted-history-backfill-t2.md`](plans/20261226-0814-delisted-history-backfill-t2.md) | plan | 2026-12-26 | — | 步骤 2「回补退市股历史日线」的单独 T2 方案与评审材料。基于 2026-12-26 技术侦察： Tushare daily 端点 4/4 有界窗口实测可取到退市股历史 OHLCV，状态类端点被 provider_rejected； 回测读取的温层 2022-2024 分区 95 只窗口内退市股 0 行。数据库专家独立复核为「有条件通过」， 发现 P0-1（范围口径矛盾）、P0-2（温层重导出消费链未打通）及 P1-3~8。本版已按复核修正 基线数字、明确「仅窗口内」口径、补容量/写锁/恢复 runbook 与消费链打通方案。 架构师独立复核已完成（有条件通过，推荐选项 1 的限定形态），其 5 项 P0 澄清已落地； P0-2 消费链已实施闭合：`--release-tag` 参数化、复用 `WarmLayerStore.connect()` 生成的 三键去重视图、血缘校验扩至父链全部物理层、契约测试覆盖 95 只新增与重叠键逐字段比对； `BASELINE` 保持为 data_version/血缘锚、只做依赖链成员断言，父选择取当前 checkpoint。 2026-12-26 实测闭合：契约测试 4 项通过，真实温层默认发布 1 层/367 文件、 checkpoint 8 层/560 文件全量校验与血缘锚断言通过，  默认发布完整回放 #89-94 `check_control()` 逐日净值比对通过。动工前只读核实已完成：95 只 PIT 快照 24,404/24,404 全覆盖，但 LTD 与摘牌日差 1～81 日历日、温层涨跌停参考价全 NULL，证据见 `aiDoc/data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md`。 P0-1/P1-3 与上游 4 项 P1 关闭前仍不得进入数据回补动工。 |
 | [`relations/20261024-1427-research-database-split.md`](relations/20261024-1427-research-database-split.md) | decision | 2026-10-24 | — | 决策不变；文中「6 张表」现为 7 张，研究库另含 strategy.external_observation。 |
 | [`relations/20261111-0300-intraday-snapshot-guard.md`](relations/20261111-0300-intraday-snapshot-guard.md) | decision | 2026-11-11 | — | — |
 | [`relations/20261111-1458-multi-source-reconciliation-activation.md`](relations/20261111-1458-multi-source-reconciliation-activation.md) | decision | 2026-11-11 | — | — |
@@ -250,4 +251,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 202 份带时间戳文档。
+合计 203 份带时间戳文档。
