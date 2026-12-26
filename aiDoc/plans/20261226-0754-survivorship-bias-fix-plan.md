@@ -111,10 +111,15 @@ bar 数为 0**，温层 Parquet（`20261021-1800`）抽样 10 只同样 0 条。
 - **分级**：涉及 `raw -> market` 数据批量写入、温层重导出与数据契约，**本身属 T2**，须单独
   评审（含数据库专家复核存储容量/写锁/失败恢复）后动工；不关闭此 P0 则步骤 3、4 无意义。
 - **专项方案**：[步骤 2 专项 T2：退市股历史日线回补](20261226-0814-delisted-history-backfill-t2.md)
-  已完成技术侦察——Tushare `daily` 端点 4/4 有界窗口实测可取到退市股历史 OHLCV
-  （`suspend_d`/`stock_st`/`stk_limit` 被 `provider_rejected`，PIT 状态改由
-  `security_status_event` 提供）；回测实际读取的温层 2022-2024 分区 95 只退市股 0 行；
-  父发布 10,668,757 行 / 385.8 MB、基线 `excluded_symbols: 4473`。评审材料已附该文 §5。
+  已完成技术侦察与数据库专家独立复核——Tushare `daily` 端点 4/4 有界窗口实测可取到退市股
+  历史 OHLCV（状态类端点被 `provider_rejected`，PIT 状态改由 `security_status_event` 提供）；
+  回测实际读取的温层 2022-2024 分区（108 文件 / 375 万行）95 只退市股 0 行；父发布
+  10,668,757 行 / 385.8 MB、基线 `excluded_symbols: 4473`。复核结论「有条件通过」，
+  发现 **P0-1**（范围口径矛盾，已裁决「仅窗口内」并重算）、**P0-2**（温层重导出消费链未打通：
+  `replay_dynamic_stock_pool.py` 硬编码 PARENT/BASELINE 不走 `WarmLayerStore`，需改 `prepare()`
+  并做父链三键去重契约测试）及 P1-3~8（`delist_reason` 无 schema 落点、容量/恢复 runbook、
+  cleanup 守卫定位、CTAS 丢序列默认值、dangling 状态）。方案已按复核重写，
+  **P0-2 闭合且架构师复核补齐前不得动工**。
 
 ### 步骤 3：用补齐后的退市数据重跑时点还原回测
 
