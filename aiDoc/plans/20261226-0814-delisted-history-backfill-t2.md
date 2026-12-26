@@ -372,4 +372,7 @@ note: >-
   [证据文档](../data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md) 关闭，
   **P1-3 已由 [分类清单与回填策略](../data/20261226-1700-delisted-reason-classification-and-backfill-policy.md)
   闭合**（B/C 级证据须按级声明，不得当 A 级机读使用）。
-  P0 关闭后仍需上游步骤 3/4 闭合金融专家 4 项 P1，方可让 `survivorship_bias_resolved=true`。
+  P0 关闭后仍需上游步骤 3/4 闭合金融专家 4 项 P1，方可让 `survivorship_bias_resolved=true`；
+  4 项 P1 的可执行收紧条款与判定契约见
+  [步骤 3/4 上游 P1 收紧方案](20261226-1705-upstream-p1-tightening-for-steps-3-4.md)
+  （方案层，不动工、不关闭 P1）。
