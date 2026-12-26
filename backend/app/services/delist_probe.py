@@ -79,11 +79,17 @@ def _complete_band(row: dict) -> bool:
         return False
 
 
-def records(request: dict, response: dict) -> list[dict]:
+def records(request: dict, response: dict, *, max_rows: int = 128) -> list[dict]:
+    """Validate one provider response.
+
+    ``max_rows`` defaults to the probe contract (short 31-day windows).
+    The delisted-history backfill passes a larger explicit bound for its
+    year-long windows; probe callers keep the original limit unchanged.
+    """
     endpoint, params = request["api_name"], request["params"]
     if "error" in response or response.get("fields") != FIELDS[endpoint].split(","):
         raise ValueError("unavailable or unexpected fields")
-    if not isinstance(response.get("items"), list) or len(response["items"]) > 128:
+    if not isinstance(response.get("items"), list) or len(response["items"]) > max_rows:
         raise ValueError("invalid row count")
     rows, seen = [], set()
     for item in response["items"]:
@@ -107,13 +113,13 @@ def records(request: dict, response: dict) -> list[dict]:
     return rows
 
 
-def capture(token: str, request: dict) -> dict:
+def capture(token: str, request: dict, *, max_rows: int = 128) -> dict:
     response = fetch_history(request, token)
     observed = datetime.now(UTC)
     error = response.get("error")
     if not error:
         try:
-            records(request, response)
+            records(request, response, max_rows=max_rows)
         except (KeyError, TypeError, ValueError, InvalidOperation):
             error = "malformed_response"
     payload = {"request": request, "response": response}

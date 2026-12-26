@@ -17,7 +17,7 @@ def test_lock_acquires_and_releases(tmp_path: Path) -> None:
     with duckdb_write_lock(lock):
         assert lock.exists()
         assert lock.read_text(encoding="utf-8").splitlines()[0] == str(os.getpid())
-    assert not lock.exists()
+    assert lock.read_text(encoding="utf-8") == "0\nos_lock_v1\n"
 
 
 def test_second_process_times_out_with_holder_info(tmp_path: Path) -> None:
@@ -41,7 +41,7 @@ def test_stale_lock_is_seized(tmp_path: Path) -> None:
 
     with duckdb_write_lock(lock, timeout_seconds=1, stale_seconds=1800):
         assert lock.read_text(encoding="utf-8").splitlines()[0] == str(os.getpid())
-    assert not lock.exists()
+    assert lock.read_text(encoding="utf-8") == "0\nos_lock_v1\n"
 
 
 def test_exception_inside_lock_still_releases(tmp_path: Path) -> None:
@@ -49,7 +49,7 @@ def test_exception_inside_lock_still_releases(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="boom"):
         with duckdb_write_lock(lock):
             raise RuntimeError("boom")
-    assert not lock.exists()
+    assert lock.read_text(encoding="utf-8") == "0\nos_lock_v1\n"
 
 
 def test_old_live_holder_cannot_be_seized(tmp_path: Path) -> None:
@@ -61,7 +61,7 @@ def test_old_live_holder_cannot_be_seized(tmp_path: Path) -> None:
             with duckdb_write_lock(lock, timeout_seconds=0, stale_seconds=1):
                 pytest.fail("live holder was seized")
         assert lock.exists()
-    assert not lock.exists()
+    assert lock.read_text(encoding="utf-8") == "0\nos_lock_v1\n"
     assert Path(str(lock) + ".guard").exists()
 
 
@@ -86,7 +86,7 @@ def test_process_crash_releases_os_lock(tmp_path: Path) -> None:
     assert lock.exists()  # Abrupt exit leaves diagnostics, but no OS ownership.
     with duckdb_write_lock(lock, timeout_seconds=0):
         pass
-    assert not lock.exists()
+    assert lock.read_text(encoding="utf-8") == "0\nos_lock_v1\n"
 
 
 def test_other_process_cannot_take_live_lock(tmp_path: Path) -> None:

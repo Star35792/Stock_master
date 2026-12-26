@@ -404,3 +404,44 @@ uv run --no-sync python -B -m scripts.ingest.probe_delist_history
   - 由最新成功逐股快照写入 `market.security_status_event` 日频状态：`tradestatus=0` 记 `suspended`，否则 `isST=1` 记 `st`，其余记 `normal`；退市证券在 `outDate` 之后的交易日补 `delisted`。BaoStock 只返回 0/1，`st` 与 `*ST` 未细分，非正常状态在 `note` 注明。
   - 与既有 Tushare 退市名单快照（11234）对账，差异逐条报告，不静默覆盖。
 - 本次不回填 `market.daily_bar` 的 `limit_up`、`limit_down`、`special_treatment_status`；下游按 `security_status_event` 判断停牌、ST 与退市状态。发布不认证历史首次可得时间，`source_name='baostock'` 与 `batch_id` 保留血缘，详见[状态回填证据](20261222-1600-baostock-status-backfill.md)。
+
+## 19. 窗口内退市股历史日线回补（2026-12-26）
+
+`scripts.ingest.backfill_delisted_daily` 承接 [步骤 2 专项 T2](../plans/20261226-0814-delisted-history-backfill-t2.md)，
+只解决数据层 P0（退市股历史行情缺失），不宣称幸存者偏差已消除。
+
+- **范围（P0-1，2026-12-26 用户确认）**：`market.security` 中 `delist_date` 落在
+  2022-01-01～2024-04-23 的 95 只，从 `max(list_date, 2022-01-01)` 到**逐只 LTD 代理**
+  （`security_status_event` 中摘牌日前最后一个 `normal`/`st` 交易日），按**每只每年一段**
+  （365 个自然日）请求 Tushare `daily`；公共探测器 `history_request` 的 31 日上限只用于
+  退市后探测，回补脚本 `request_for()` 自行构造长窗口请求，`records`/`capture` 以显式
+  `max_rows` 参数放行年度响应（默认 128 行的探测契约不变）。`000780.SZ` 窗口内全停牌、
+  无可交易 LTD，列入不可覆盖清单；北交所符号不在 `[0-9]{6}.(SH|SZ)` 支持范围内。
+  L0 覆盖率阈值取 **≥0.95**，分母为
+  「95 − 无可交易日清单数」。
+- **raw 契约**：每次请求一个 `raw.import_batch` + `raw.vendor_snapshot`
+  （dataset=`delist_daily_backfill`），留 `observed_at_utc`、`response_sha256`、
+  `publication_scope=raw_only`、`pit_verified=false` 与 **`source_adjust_flag='none'`**
+  （Tushare `daily` 为未复权口径，防冒名 `none` 双重复权）；并按
+  [分类清单](20261226-1700-delisted-reason-classification-and-backfill-policy.md) 附
+  `delist_reason` / `delist_subtype` / `evidence_level` / `source_ref` 标签，B/C 级证据不得当 A 级机读使用。
+  成功快照按 `(dataset, snapshot_date, row_hash)` 复用，失败单独留痕并限次重试；
+  网络请求与限速等待都在写锁外，每窗口一个短事务（写锁 timeout 60 秒）。
+- **发布口径**：`raw.daily_bar` 与 `market.daily_bar` 在同一事务内幂等写入
+  （`source_name='tushare'`、`adjust_type='none'`、`quality_status='trusted'`、
+  `selected_raw_id` 指向同批次 raw 行），沿用 `DailyBarRepository.upsert_from_raw` 的
+  `manual_fixed` 保护；只 INSERT/upsert、不 CTAS 重建。`is_suspended` 与
+  `special_treatment_status` 由 `security_status_event` 的**逐交易日 PIT 快照**映射
+  （`st`→`st`、`normal`→`normal`），`suspended` 与状态缺失日跳过且计数留痕，不用当前值回填；
+  `trade_date > ltd_proxy` 直接抛错。Tushare 的 `vol`/`amount` 按手/千元转股/元，
+  `pre_close` 原样保留；`limit_up`/`limit_down` 保持 NULL，验收显式声明
+  「涨跌停边界由 `pre_close` 推导」（见 [PIT 覆盖与涨跌停暴露](20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md)）。
+- **温层**：用 `export_warm_layer.py --include-table market.daily_bar --base-release-tag
+  20261223-0926-checkpoint` 发新 release tag 作父链上的 delta 修订，不改写既有发布；
+  消费链复用已闭合的 `--release-tag` 与 `WarmLayerStore` 三键去重视图。
+- **验收入口**：`--plan` 只读列出窗口与清单，`--verify` 只读报告覆盖率、逐只 LTD 上界、
+  `pre_close` 保留、`missing_limits` 声明、批次与快照哈希；温层侧的 Parquet 上界与
+  manifest SHA-256 另按专项方案 §4 核对。
+- **已知缺口**：95 只在回补窗口内 `market.corporate_action` 为 0 行，不能据此证明历史上
+  无除权除息；消费端 `adjustments` 倍率对这些标的恒为 1 属未验证假设。换股合并权益转换
+  不建模，属上游步骤 3 的 P1，见 [步骤 3/4 收紧方案](../plans/20261226-1705-upstream-p1-tightening-for-steps-3-4.md)。

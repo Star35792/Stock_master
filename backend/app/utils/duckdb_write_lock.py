@@ -94,9 +94,14 @@ def duckdb_write_lock(
     stale_seconds: float = 1800.0,
     poll_interval_seconds: float = 1.0,
 ) -> Iterator[Path]:
-    """Hold a persistent .guard OS lock and publish a temporary PID file.
+    """Hold a persistent .guard OS lock and publish a diagnostic PID file.
 
     Never delete .guard: changing its inode would break mutual exclusion.
+    The PID file is also persistent: on release it is overwritten with a
+    "0\\nos_lock_v1" marker instead of being unlinked, so short-transaction
+    workloads do not churn file deletions (which trips host bulk-delete guards).
+    The second line lets ``_legacy_holder_alive`` recognise a released modern
+    holder without relying on the file's existence.
     stale_seconds remains accepted for compatibility; age never revokes ownership.
     Legacy PID-only files block while their process is alive or unknown.
     """
@@ -124,7 +129,9 @@ def duckdb_write_lock(
         try:
             yield path
         finally:
-            path.unlink(missing_ok=True)
+            # Keep the diagnostic file; mark the holder as released.
+            # The OS guard is still released by the outer finally.
+            path.write_text("0\nos_lock_v1\n", encoding="utf-8")
     finally:
         if locked:
             _unlock(fd)

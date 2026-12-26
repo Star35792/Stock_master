@@ -160,6 +160,22 @@ def test_band_and_request_limits():
         probe.records(REQ, {**GOOD, "items": [ITEM, ITEM]})
 
 
+def test_records_row_bound_is_explicit_for_long_windows():
+    long_req = {
+        "api_name": "daily",
+        "params": {"ts_code": SYMBOL, "start_date": "20220101", "end_date": "20241231"},
+        "fields": REQ["fields"],
+    }
+    items = [
+        [SYMBOL, (date(2022, 1, 4) + timedelta(days=i)).strftime("%Y%m%d"), *ITEM[2:]]
+        for i in range(129)
+    ]
+    response = {"fields": long_req["fields"].split(","), "items": items}
+    with pytest.raises(ValueError, match="invalid row count"):
+        probe.records(long_req, response)
+    assert len(probe.records(long_req, response, max_rows=512)) == 129
+
+
 def test_partial_http_read_does_not_discard_previous_observations(db, monkeypatch):
     class BrokenStream(BytesIO):
         def read(self, *args):
