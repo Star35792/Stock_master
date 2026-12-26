@@ -17,7 +17,10 @@ note: >-
   `check_control()` 逐日净值比对通过。动工前只读核实已完成：95 只 PIT 快照 24,404/24,404
   全覆盖，但 LTD 与摘牌日差 1～81 日历日、温层涨跌停参考价全 NULL，证据见
   `aiDoc/data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md`。
-  P0-1/P1-3 与上游 4 项 P1 关闭前仍不得进入数据回补动工。
+  P1-3 `delist_reason` 分类清单与回填策略已落地
+  `aiDoc/data/20261226-1700-delisted-reason-classification-and-backfill-policy.md`
+  （95 只：吸收合并 2 / 主动 1 / 强制 92，逐只证据等级 + 抽样复核）。
+  P0-1 范围口径最终确认与上游 4 项 P1 关闭前仍不得进入数据回补动工。
 ---
 
 # 步骤 2 专项 T2：退市股历史日线回补
@@ -140,7 +143,7 @@ note: >-
   仍是真风险）；本步骤的直接失败清理风险是 `export_warm_layer.py:364-369`。
   守卫本身为工作记忆（2026-10-26）记录，**未验证当前是否仍启用**。
 
-## 3. 实施方案（P0-1/P0-2/P1-3 闭合后执行）
+## 3. 实施方案（P0-2/P1-3 已闭合；P0-1 与上游 P1 闭合后执行）
 
 ### 3.1 范围与清单
 
@@ -150,9 +153,12 @@ note: >-
   硬约束 `max(trade_date) < delist_date`，且**须逐只取 LTD 作上界并断言**（实测 LTD 与
   摘牌日差 1～81 日历日，仅按 `delist_date` 截断会把 1,036 个停牌状态日写成可交易 bar），
   防退市后信息混入；逐只清单与 SQL 见 [PIT 覆盖与涨跌停暴露](../data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md)。
-- **`delist_reason` 落点（P1-3）**：`market.security` 无该列、全库亦无该列，而本文明确
-  不改 schema。故分类**不改表**，改为在 `aiDoc/data/` 回填策略文档中以可复核清单记录
-  （强制退市 / 主动退市 / 吸收合并退市），并在 raw 批次的 `request_params` 附分类标签；
+- **`delist_reason` 落点（P1-3，已闭合）**：`market.security` 无该列、全库亦无该列，
+  本文明确不改 schema。分类**不改表**，已落在
+  [分类清单与回填策略](../data/20261226-1700-delisted-reason-classification-and-backfill-policy.md)：
+  95 只逐只记录分类（强制退市 / 主动退市 / 吸收合并退市）、子类、证据等级与抽样复核；
+  回补时按该文 §5 在 raw 批次的 `request_params` 附 `delist_reason`、可选
+  `delist_subtype`、`evidence_level`、`source_ref` 标签。
   若步骤 3 需要机读字段，另提 T2 schema 评审，不在本步骤扩范围。
 - 北交所符号：`history_request` 只接受 SH/SZ；BJ 符号（如 `833874.BJ`、`833994.BJ`，
   12-18 文档记载的旧代码）单独列为不可覆盖清单，显式记录缺失原因（本清单实测无 BJ）。
@@ -322,8 +328,11 @@ note: >-
   - **P0-2（已实施闭合，2026-12-26）**：温层重导出消费链已按架构师裁决的
     选项 1 限定形态打通；`prepare()` / `verified_files()` 已改，契约测试与真实温层
     全量校验、默认发布完整回放均通过，验收 4 证据见 §4。
-  - **P1-3（待用户决策/实施确认）**：`delist_reason` 无 schema 落点，本版改为文档清单 +
-    raw 标签；若步骤 3 需机读字段另提 T2。
+  - **P1-3（已闭合，2026-12-26）**：`delist_reason` 无 schema 落点，已按裁决落为
+    [分类清单与回填策略文档](../data/20261226-1700-delisted-reason-classification-and-backfill-policy.md)
+    （95 只逐只 + 证据等级 + 4 只抽样复核）与 raw `request_params` 标签规格；
+    2023 年 43 只强制退市为 B 级年度汇总口径、`603555.SH` 为 C 级，动工时按级声明，
+    步骤 3 需机读字段另提 T2 schema 评审。
   - P1：Tushare 状态端点 `provider_rejected`（改由 `security_status_event` 提供 PIT 状态）；
     约 1,286 次请求的频限与 URLError 重试策略、写锁争用；BJ 符号不在支持范围；
     源复权参数声明与血缘分离；逐只 LTD 上界清单与双侧断言、全程停牌样本单列、
@@ -332,7 +341,9 @@ note: >-
   - P1（金融专家，上游）：吸收合并权益转换未建模、验收充分性，属步骤 3/4。
 - **P2 优化建议（最多 3 条）**：
   1. 回补脚本与 `probe_delist_history.py` 的捕获/留痕逻辑收敛为共享模块，避免两套口径。
-  2. 对 95 只做 `delist_reason` 分类的独立复核抽样（吸收合并 vs 强制退市各 2 只）。
+  2. ~~对 95 只做 `delist_reason` 分类的独立复核抽样（吸收合并 vs 强制退市各 2 只）~~
+     已于 2026-12-26 完成（`000780`/`002013` 吸收合并、`002503`/`000150` 强制交易类），
+     见 [分类清单 §4](../data/20261226-1700-delisted-reason-classification-and-backfill-policy.md)。
   3. 温层新发布的行数/哈希对账做成可重复的只读校验脚本，供步骤 3 直接复用。
 - **测试与验证**：见 §4；契约测试含「新发布下回放能读到 95 只 bar 且父层历史不丢
   （三键去重后行数 = 父层 + 新增）」「旧发布 108 文件 SHA-256 全量不变」「断点续采重复跑
@@ -355,9 +366,10 @@ note: >-
   不建模换股合并权益转换（上游步骤 3 的 P1）；不宣称幸存者偏差已消除。
 - **最终结论**：**修正后提交 / 有条件通过**。数据库专家、架构师复核均为「有条件通过」，
   本版已闭合 P0-1 口径裁决、P1-3~8 的方案层修正与 **P0-2 消费链实施及验收 4**；
-  **数据回补动工前的剩余阻断**：P0-1 范围口径的最终确认、P1-3 `delist_reason`
-  文档清单落点、上游金融专家 4 项 P1，以及本轮核实新增的必做项（逐只 LTD 上界清单、
-  全程停牌样本单列、`pre_close` 保留与 `missing_limits` 声明）。PIT 覆盖完整性与
-  涨跌停缺口暴露已由 [证据文档](../data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md)
-  关闭。
+  **数据回补动工前的剩余阻断**：P0-1 范围口径的最终确认、上游金融专家 4 项 P1，
+  以及本轮核实新增的必做项（逐只 LTD 上界清单、全程停牌样本单列、`pre_close` 保留与
+  `missing_limits` 声明）。PIT 覆盖完整性与涨跌停缺口暴露已由
+  [证据文档](../data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md) 关闭，
+  **P1-3 已由 [分类清单与回填策略](../data/20261226-1700-delisted-reason-classification-and-backfill-policy.md)
+  闭合**（B/C 级证据须按级声明，不得当 A 级机读使用）。
   P0 关闭后仍需上游步骤 3/4 闭合金融专家 4 项 P1，方可让 `survivorship_bias_resolved=true`。
