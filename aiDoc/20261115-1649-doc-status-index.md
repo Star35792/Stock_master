@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（146 份）
+## 现行有效 `status: current`（147 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -178,6 +178,7 @@ note: >-
 | [`research/20261218-1000-strategy-update-from-ima-quant-libraries.md`](research/20261218-1000-strategy-update-from-ima-quant-libraries.md) | analysis | 2026-12-18 | — | 对 Stock Master 与用户 IMA 订阅的 7 个量化知识库做逐层深度对比。上一份 `20261218-1000-strategy-update-from-ima-quant-libraries.md` 是概览性对照， 本文在其基础上按「因子体系 / 数据与防穿越 / 检验与准入 / 组合与风控 / 执行与容量 / 研究纪律」六层逐条比对，给出每层的「谁更深、缺什么、可借鉴什么」。 |
 | [`research/20261218-1458-dynamic-stock-universe-replay.md`](research/20261218-1458-dynamic-stock-universe-replay.md) | evidence | 2026-12-18 | — | 研究库 #89–94 的同参数动态池情景对照。以当日可见行情重算训练与信号，保留原选参门槛。退市样本缺失、历史状态及分红结算仍未核实，仅供研究。 |
 | [`research/20261218-1926-continuous-stock-replay.md`](research/20261218-1926-continuous-stock-replay.md) | evidence | 2026-12-18 | — | 在 #89–94 动态池六窗上分离账户延续、整手取整和排名留存的影响。旧样本仅供研究，退市行情、历史状态与实际结算仍缺证。 |
+| [`research/20261226-0747-training-ic-v1-oos-review.md`](research/20261226-0747-training-ic-v1-oos-review.md) | analysis | 2026-12-26 | — | 对 training_ic_v1 滚动回测（2025-12-30～2026-12-25，240 交易日）两份独立评审的整合。 结论：风控闸门有效、因子选股未通过样本外检验；PIT/可交易性/幸存者偏差三项仍未验证。 |
 
 ## 一次性快照 `status: snapshot`（13 份）
 
@@ -247,4 +248,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 199 份带时间戳文档。
+合计 200 份带时间戳文档。
