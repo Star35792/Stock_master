@@ -105,6 +105,40 @@ def test_rank_ic_matches_perfect_and_inverse_orderings() -> None:
     assert rank_ic.rank_information_coefficient(factor, inverse) == Decimal(-1)
 
 
+def test_ic_preserves_decimal_order_and_reranks_only_the_common_sample():
+    factors = {
+        "X": Decimal("-345000"), "E": Decimal("10.0000000000000001"), "B": Decimal("-2"),
+        "D": Decimal("10.0000000000000001"), "C": Decimal("10"), "A": Decimal("-2.00"),
+    }
+    forward = dict(zip("ABCDEY", map(Decimal, ("1", "2", "2.0", "4", "-3", "10000")), strict=True))
+    ranks = rank_ic.rank_values(factors)
+    assert list(ranks) == list("XABCDE")
+    assert list(ranks.values()) == list(map(Decimal, ("0", "0.3", "0.3", "0.6", "0.9", "0.9")))
+    # Neither X nor Y is paired. Re-rank each axis on A..E and keep v1 Decimal rounding.
+    assert rank_ic.rank_information_coefficient(factors, forward) == Decimal(
+        "0.08111071056538126908223937343"
+    )
+    assert rank_ic.information_coefficient(factors, forward) == Decimal(
+        "-0.1058018423787897417900343505"
+    )
+    assert rank_ic.rank_information_coefficient(factors, dict.fromkeys("ABC", Decimal(3))) is None
+
+
+def test_ic_preserves_decimal_square_rounding_at_the_precision_boundary():
+    left = list(map(Decimal, (
+        "-10.5000", "1.000000000000000000000000002", "1.000000000000000000000000001", "0E-23",
+    )))
+    right = list(map(Decimal, ("2", "-1E-25", "2.00", "99999999999999999999999999.99")))
+    assert rank_ic.correlation(left, right) == Decimal("0.2528317832853280857315690858")
+    # Average ranks can reach the same boundary even with small integer observations.
+    factors = [2, 5, 6, 2, 4, 1, 2, 6, 1, 3, 1, 4, 2]
+    returns = [6, 4, 3, 2, 5, 1, 3, 3, 3, 2, 6, 3, 3]
+    assert rank_ic.rank_information_coefficient(
+        {str(i): Decimal(v) for i, v in enumerate(factors)},
+        {str(i): Decimal(v) for i, v in enumerate(returns)},
+    ) == Decimal("0.09337853487323079651151456128")
+
+
 def test_selector_maintains_prior_aligned_factor() -> None:
     spec = FactorScoreSpec("alpha_1", "v1-qfq", higher_is_better=True)
     result = _select(spec, _aligned_rows("alpha_1"))

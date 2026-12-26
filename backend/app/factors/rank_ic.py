@@ -31,12 +31,16 @@ def correlation(left: list[Decimal], right: list[Decimal]) -> Decimal | None:
     right_mean = mean(right)
     if left_mean is None or right_mean is None:
         return None
-    covariance = sum(
-        ((left_value - left_mean) * (right_value - right_mean))
-        for left_value, right_value in zip(left, right, strict=True)
-    )
-    left_sum_squares = sum(((value - left_mean) ** 2 for value in left), Decimal())
-    right_sum_squares = sum(((value - right_mean) ** 2 for value in right), Decimal())
+    # Keep the same accumulation order on each axis while centering each value only once.
+    covariance = left_sum_squares = right_sum_squares = Decimal()
+    for left_value, right_value in zip(left, right, strict=True):
+        x = left_value - left_mean
+        y = right_value - right_mean
+        covariance += x * y
+        # Keep the original Decimal power operation. Multiplication can round
+        # the last digit differently at the precision boundary.
+        left_sum_squares += x ** 2
+        right_sum_squares += y ** 2
     if not left_sum_squares or not right_sum_squares:
         return None
     with localcontext() as context:
@@ -47,23 +51,33 @@ def correlation(left: list[Decimal], right: list[Decimal]) -> Decimal | None:
 
 def rank_values(values: dict[str, Decimal]) -> dict[str, Decimal]:
     """Average-rank percentiles in [0, 1]; ties share the average rank."""
-    ordered = sorted(values.items(), key=lambda item: (item[1], item[0]))
+    return _rank_sample(values, sorted(values))
+
+
+def _rank_sample(values: dict[str, Decimal], symbols: list[str]) -> dict[str, Decimal]:
+    # A stable value sort preserves the supplied alphabetical order within ties.
+    ordered = sorted(symbols, key=values.__getitem__)
     count = len(ordered)
     if count == 0:
         return {}
     if count == 1:
-        return {ordered[0][0]: Decimal("0.5")}
+        return {ordered[0]: Decimal("0.5")}
+    denominator = Decimal(count - 1)
     ranks: dict[str, Decimal] = {}
     index = 0
     while index < count:
-        end = index
-        while end + 1 < count and ordered[end + 1][1] == ordered[index][1]:
+        symbol = ordered[index]
+        end = index + 1
+        value = values[symbol]
+        while end < count and values[ordered[end]] == value:
             end += 1
-        average_rank = Decimal(index + end) / Decimal(2)
-        percentile = average_rank / Decimal(count - 1)
-        for position in range(index, end + 1):
-            ranks[ordered[position][0]] = percentile
-        index = end + 1
+        if end == index + 1:
+            ranks[symbol] = Decimal(index) / denominator
+        else:
+            percentile = (Decimal(index + end - 1) / 2) / denominator
+            for position in range(index, end):
+                ranks[ordered[position]] = percentile
+        index = end
     return ranks
 
 
@@ -71,7 +85,7 @@ def information_coefficient(
     factor_values: dict[str, Decimal],
     forward_returns: dict[str, Decimal],
 ) -> Decimal | None:
-    common_symbols = sorted(set(factor_values) & set(forward_returns))
+    common_symbols = sorted(factor_values.keys() & forward_returns.keys())
     if len(common_symbols) < 2:
         return None
     return correlation(
@@ -84,11 +98,11 @@ def rank_information_coefficient(
     factor_values: dict[str, Decimal],
     forward_returns: dict[str, Decimal],
 ) -> Decimal | None:
-    common_symbols = sorted(set(factor_values) & set(forward_returns))
+    common_symbols = sorted(factor_values.keys() & forward_returns.keys())
     if len(common_symbols) < 2:
         return None
-    factor_ranks = rank_values({symbol: factor_values[symbol] for symbol in common_symbols})
-    return_ranks = rank_values({symbol: forward_returns[symbol] for symbol in common_symbols})
+    factor_ranks = _rank_sample(factor_values, common_symbols)
+    return_ranks = _rank_sample(forward_returns, common_symbols)
     return correlation(
         [factor_ranks[symbol] for symbol in common_symbols],
         [return_ranks[symbol] for symbol in common_symbols],

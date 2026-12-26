@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -36,6 +37,7 @@ from app.services.training_diagnostics import (
     build_training_diagnostics,
 )
 from app.strategies import FactorScoreSpec
+from app.strategies.inputs import StrategyFactorObservation
 
 POLICY_VERSION = "training_ic_v1"
 
@@ -219,7 +221,7 @@ def select_training_factors(
     *,
     policy: TrainingSelectionPolicy,
     candidates: list[FactorScoreSpec],
-    rows_by_spec: dict[FactorScoreSpec, list[SimpleNamespace]],
+    rows_by_spec: Mapping[FactorScoreSpec, Sequence[StrategyFactorObservation | SimpleNamespace]],
     qfq_closes: dict[str, dict[object, Decimal]],
     training_open_dates: list[object],
     training_start_date: object,
@@ -285,10 +287,13 @@ def select_training_factors(
                         DailyRankICEvidence(signal_date, None, 0, "no_factor_values")
                     )
                 continue
-            common_count = len(set(factor_values) & set(forward_returns))
             daily_ic = rank_ic.rank_information_coefficient(factor_values, forward_returns)
             if daily_ic is not None:
                 daily_ics.append(daily_ic)
+            if diagnostics_policy is None or not isinstance(signal_date, date):
+                continue
+            common_count = len(factor_values.keys() & forward_returns.keys())
+            if daily_ic is not None:
                 status = "recorded"
             elif not forward_returns:
                 status = "missing_forward_prices"
@@ -296,10 +301,7 @@ def select_training_factors(
                 status = "insufficient_pairs"
             else:
                 status = "zero_dispersion"
-            if diagnostics_policy is not None and isinstance(signal_date, date):
-                daily_evidence.append(
-                    DailyRankICEvidence(signal_date, daily_ic, common_count, status)
-                )
+            daily_evidence.append(DailyRankICEvidence(signal_date, daily_ic, common_count, status))
 
         if diagnostics_policy is not None:
             evidence_by_identity[(spec.factor_name, spec.factor_version)] = daily_evidence
