@@ -4,7 +4,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
-from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -45,6 +44,7 @@ from app.strategies import (
     StrategyFactorFrame,
     WeightingMode,
 )
+from app.strategies.inputs import StrategyFactorObservation
 
 
 class StrategyResearchService:
@@ -287,7 +287,10 @@ class StrategyResearchService:
         factor_specs: list[FactorScoreSpec],
         start_date: date,
         end_date: date,
-    ) -> dict[FactorScoreSpec, list[SimpleNamespace]]:
+        *,
+        allow_missing_candidates: bool = False,
+    ) -> dict[FactorScoreSpec, list[StrategyFactorObservation]]:
+        """Only empty candidate reads may be dropped. Never retry a failed release piecemeal."""
         with self._factor_read(db) as read_factor_rows:
             factor_rows = {
                 spec: self._normalize_factor_rows(
@@ -300,6 +303,14 @@ class StrategyResearchService:
                 )
                 for spec in factor_specs
             }
+        if allow_missing_candidates:
+            available = {spec: rows for spec, rows in factor_rows.items() if rows}
+            if not available:
+                raise ValueError(
+                    f"factor values not found for any candidate between "
+                    f"{start_date.isoformat()} and {end_date.isoformat()}"
+                )
+            return available
         for spec, rows in factor_rows.items():
             if not rows:
                 raise ValueError(
@@ -320,7 +331,7 @@ class StrategyResearchService:
         factor_specs: list[FactorScoreSpec],
         training_start_date: date,
         training_end_date: date,
-        training_rows: dict[FactorScoreSpec, list[SimpleNamespace]],
+        training_rows: dict[FactorScoreSpec, list[StrategyFactorObservation]],
         security_types: dict[str, str],
         selection_summary: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
@@ -368,7 +379,7 @@ class StrategyResearchService:
         window: RollingWindowRead,
         strategy_name: str,
         factor_specs: list[FactorScoreSpec],
-        training_rows: dict[FactorScoreSpec, list[SimpleNamespace]],
+        training_rows: dict[FactorScoreSpec, list[StrategyFactorObservation]],
         security_types: dict[str, str],
         code_version: str,
         data_version: str,
@@ -488,6 +499,7 @@ class StrategyResearchService:
             as_of_date=end_date,
             rows_by_factor=factor_rows,
         )
+        del factor_rows
         if allowed_boards is not None:
             strategy_frame = strategy_frame.for_symbols(investable_symbols)
         decision_dates: set[date] | None = None
@@ -595,6 +607,7 @@ class StrategyResearchService:
             selection=selection,
             allowed_boards=allowed_boards,
         )
+        del strategy_frame
         return self.backtest_service.run(
             db,
             research_db=research_db,
@@ -785,12 +798,12 @@ class StrategyResearchService:
         )
         results: list[RollingBacktestWindowResult] = []
         for window in windows:
-            training_rows = self._load_factor_rows_or_candidates(
+            training_rows = self._load_factor_rows(
                 db,
                 normalized_specs,
                 window.training_start_date,
                 window.training_end_date,
-                selection_policy=selection_policy,
+                allow_missing_candidates=selection_policy is not None,
             )
             selection_summary: dict[str, Any] | None = None
             selection: dict[str, Any] | None = None
@@ -812,8 +825,8 @@ class StrategyResearchService:
                 for spec, rows in training_rows.items()
             }
             if selection_policy is None:
-                for spec, rows in training_rows.items():
-                    if not rows:
+                for spec in training_rows:
+                    if not training_rows[spec]:
                         raise ValueError(
                             "no eligible training observations for "
                             f"{spec.factor_name}@{spec.factor_version}"
@@ -854,6 +867,7 @@ class StrategyResearchService:
                     price_source=price_source,
                     diagnostics_policy=diagnostics_policy,
                 )
+                del closes
                 selection_summary = selection_result.summary()
                 run_selection_summary = dict(selection_summary)
                 recorded_diagnostics = run_selection_summary.pop("diagnostics", None)
@@ -892,6 +906,7 @@ class StrategyResearchService:
                 data_version=data_version,
                 selection_summary=selection_summary,
             )
+            del training_rows
             if selection is not None:
                 diagnostics_ref = selection["result"].get("diagnostics_ref")
                 if isinstance(diagnostics_ref, dict):
@@ -985,41 +1000,6 @@ class StrategyResearchService:
         return RollingBacktestResult(
             windows=results, combined=combined, declarations=declarations
         )
-
-    def _load_factor_rows_or_candidates(
-        self,
-        db: Session,
-        factor_specs: list[FactorScoreSpec],
-        start_date: date,
-        end_date: date,
-        *,
-        selection_policy: TrainingSelectionPolicy | None,
-    ) -> dict[FactorScoreSpec, list[SimpleNamespace]]:
-        """Load candidate rows, tolerating candidates missing in this window.
-
-        Without a selection policy the historical fail-closed behavior applies
-        unchanged: any spec without rows aborts the run.  With selection, a
-        candidate that simply has no values in this training window is dropped
-        there and recorded by the selector instead of killing the whole run;
-        the test window still fails closed on missing *selected* factors.
-        """
-        try:
-            return self._load_factor_rows(db, factor_specs, start_date, end_date)
-        except ValueError:
-            if selection_policy is None:
-                raise
-        loaded: dict[FactorScoreSpec, list[SimpleNamespace]] = {}
-        for spec in factor_specs:
-            try:
-                loaded.update(self._load_factor_rows(db, [spec], start_date, end_date))
-            except ValueError:
-                continue
-        if not loaded:
-            raise ValueError(
-                f"factor values not found for any candidate between "
-                f"{start_date.isoformat()} and {end_date.isoformat()}"
-            )
-        return loaded
 
     def _build_quantile_layer_signals(
         self,
@@ -1156,13 +1136,13 @@ class StrategyResearchService:
         return stitch_equity_curves(window_curves, window_costs, initial_cash)
 
     @staticmethod
-    def _normalize_factor_rows(rows: list[Any]) -> list[SimpleNamespace]:
+    def _normalize_factor_rows(rows: list[Any]) -> list[StrategyFactorObservation]:
         return [
-            SimpleNamespace(
+            StrategyFactorObservation(
                 trade_date=row.trade_date,
                 symbol=row.symbol.upper(),
                 value=row.value,
-                run_id=getattr(row, "run_id", None),
+                factor_run_id=getattr(row, "run_id", None),
             )
             for row in rows
         ]

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
+from collections import defaultdict
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from itertools import batched
 from types import MappingProxyType
 from typing import Any
 
@@ -18,7 +20,7 @@ class FutureStrategyDataError(StrategyInputError):
     """Raised when a strategy input contains observations after its as-of date."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class StrategyFactorObservation:
     symbol: str
     trade_date: date
@@ -35,22 +37,13 @@ class StrategyFactorFrame:
 
     def __post_init__(self) -> None:
         normalized: dict[Any, tuple[StrategyFactorObservation, ...]] = {}
-        seen: set[tuple[Any, str, date]] = set()
         for factor_spec, source_rows in self.rows_by_factor.items():
+            seen: set[tuple[str, date]] = set()
             rows = []
             for source_row in source_rows:
-                row = StrategyFactorObservation(
-                    symbol=str(getattr(source_row, "symbol", "")).strip().upper(),
-                    trade_date=getattr(source_row, "trade_date", None),
-                    value=getattr(source_row, "value", None),
-                    factor_run_id=getattr(
-                        source_row,
-                        "factor_run_id",
-                        getattr(source_row, "run_id", None),
-                    ),
-                )
-                symbol = str(getattr(row, "symbol", "")).strip().upper()
-                trade_date = getattr(row, "trade_date", None)
+                symbol = str(getattr(source_row, "symbol", "")).strip().upper()
+                trade_date = getattr(source_row, "trade_date", None)
+                value = getattr(source_row, "value", None)
                 if not symbol:
                     raise StrategyInputError("strategy factor row symbol must not be empty")
                 if not isinstance(trade_date, date):
@@ -60,23 +53,29 @@ class StrategyFactorFrame:
                         "strategy factor frame contains future data: "
                         f"{symbol} {trade_date.isoformat()} > {self.as_of_date.isoformat()}"
                     )
-                if not isinstance(row.value, Decimal):
+                if not isinstance(value, Decimal):
                     raise StrategyInputError(
                         "strategy factor row value must be a Decimal"
                     )
-                if not row.value.is_finite():
+                if not value.is_finite():
                     raise StrategyInputError(
                         f"strategy factor row value must be finite; "
-                        f"{symbol} {trade_date.isoformat()} got {row.value}"
+                        f"{symbol} {trade_date.isoformat()} got {value}"
                     )
-                key = (factor_spec, symbol, trade_date)
+                key = (symbol, trade_date)
                 if key in seen:
                     raise StrategyInputError(
                         "duplicate strategy factor observation: "
                         f"{symbol} {trade_date.isoformat()}"
                     )
                 seen.add(key)
-                rows.append(row)
+                if type(source_row) is StrategyFactorObservation and source_row.symbol == symbol:
+                    rows.append(source_row)
+                else:
+                    rows.append(StrategyFactorObservation(
+                        symbol, trade_date, value,
+                        getattr(source_row, "factor_run_id", getattr(source_row, "run_id", None)),
+                    ))
             normalized[factor_spec] = tuple(rows)
         object.__setattr__(self, "rows_by_factor", MappingProxyType(normalized))
 
@@ -95,48 +94,46 @@ class StrategyFactorFrame:
     def snapshot(self) -> dict[str, Any]:
         """Return a stable content digest for the exact factor observations consumed."""
 
-        records = []
-        for factor_spec, rows in self.rows_by_factor.items():
-            factor_name = str(getattr(factor_spec, "factor_name", ""))
-            factor_version = str(getattr(factor_spec, "factor_version", ""))
-            for row in rows:
-                records.append(
+        # The v1 digest is one canonical JSON array. Sort references per identity,
+        # including specs that differ only by weight/direction, and encode bounded chunks.
+        groups: dict[tuple[str, str], list[StrategyFactorObservation]] = defaultdict(list)
+        for spec, rows in self.rows_by_factor.items():
+            key = str(getattr(spec, "factor_name", "")), str(getattr(spec, "factor_version", ""))
+            groups[key].extend(rows)
+
+        digest = hashlib.sha256(b"[")
+        run_ids = set()
+        count = 0
+        for name, version in sorted(groups):
+            rows = groups.pop((name, version))
+            rows.sort(key=lambda row: (row.trade_date.isoformat(), row.symbol))
+            for batch in batched(rows, 1024, strict=False):
+                if count:
+                    digest.update(b",")
+                records = [
                     {
-                        "factor_name": factor_name,
-                        "factor_version": factor_version,
-                        "symbol": str(row.symbol).upper(),
+                        "factor_name": name,
+                        "factor_version": version,
+                        "symbol": row.symbol,
                         "trade_date": row.trade_date.isoformat(),
                         "value": _canonical_value(row.value),
                         "factor_run_id": row.factor_run_id,
                     }
+                    for row in batch
+                ]
+                content = json.dumps(
+                    records, ensure_ascii=True, sort_keys=True, separators=(",", ":")
                 )
-        records.sort(
-            key=lambda item: (
-                item["factor_name"],
-                item["factor_version"],
-                item["trade_date"],
-                item["symbol"],
-            )
-        )
-        content = json.dumps(
-            records,
-            ensure_ascii=True,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
+                digest.update(content[1:-1].encode("utf-8"))
+                count += len(batch)
+                run_ids.update(row.factor_run_id for row in batch if row.factor_run_id is not None)
+        digest.update(b"]")
         return {
             "contract_version": "strategy_factor_frame_v1",
             "as_of_date": self.as_of_date.isoformat(),
-            "row_count": len(records),
-            "factor_run_ids": sorted(
-                {
-                    row.factor_run_id
-                    for rows in self.rows_by_factor.values()
-                    for row in rows
-                    if row.factor_run_id is not None
-                }
-            ),
-            "sha256": hashlib.sha256(content).hexdigest(),
+            "row_count": count,
+            "factor_run_ids": sorted(run_ids),
+            "sha256": digest.hexdigest(),
         }
 
     @property
@@ -174,6 +171,28 @@ class StrategyFactorFrame:
                 for factor_spec, rows in self.rows_by_factor.items()
             },
         )
+
+    def iter_dates(self, dates: Iterable[date] | None = None) -> Iterator[StrategyFactorFrame]:
+        """Group requested observations once, retaining factors absent on a given day."""
+        requested = None if dates is None else set(dates)
+        grouped: dict[date, dict[Any, list[StrategyFactorObservation]]] = defaultdict(
+            lambda: defaultdict(list)
+        )
+        for spec, rows in self.rows_by_factor.items():
+            for row in rows:
+                if requested is None or row.trade_date in requested:
+                    grouped[row.trade_date][spec].append(row)
+        if requested is not None and (unknown := requested - grouped.keys()):
+            raise ValueError(
+                "decision dates must be factor observation dates: "
+                + ", ".join(day.isoformat() for day in sorted(unknown))
+            )
+        for day in sorted(grouped):
+            daily = grouped.pop(day)
+            yield StrategyFactorFrame(
+                as_of_date=day,
+                rows_by_factor={spec: tuple(daily.get(spec, ())) for spec in self.rows_by_factor},
+            )
 
     def require_exact_as_of(self) -> None:
         non_exact = sorted(

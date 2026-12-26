@@ -55,15 +55,24 @@ def fixture_service():
     return service, run, frame
 
 
-def test_verified_run_passes_only_declared_scope_without_mutating_contract():
+def test_verified_run_passes_only_declared_scope_without_mutating_contract(monkeypatch):
     service, run, _ = fixture_service()
     original = deepcopy(run.parameters)
+    snapshots = []
+    snapshot = StrategyFactorFrame.snapshot
+
+    def counted(frame):
+        snapshots.append(frame)
+        return snapshot(frame)
+
+    monkeypatch.setattr(StrategyFactorFrame, "snapshot", counted)
     report = service.build_report(None, run_id=1)
     assert report.status == "passed", report.reason
     assert report.input_verified and report.baseline_matches_run
     assert report.scope == "factor_frame_to_signal"
     assert report.historical_replay_verified is False
     assert run.parameters == original
+    assert service.research.load_signal_audit_frame.call_count == len(snapshots) == 2
 
 
 @pytest.mark.parametrize("kind", ["code", "snapshot", "selection", "unsupported", "signals",
@@ -131,6 +140,16 @@ def test_within_request_drift_invalidates_report(kind):
     report = service.build_report(None, run_id=1)
     assert report.status == "insufficient", report.reason
     assert not report.input_verified
+
+
+def test_failed_second_read_keeps_the_digest_but_does_not_verify_it():
+    service, run, frame = fixture_service()
+    service.research.load_signal_audit_frame.side_effect = [frame, ValueError("read failed")]
+    report = service.build_report(None, run_id=1)
+    assert report.status == "insufficient" and "read failed" in report.reason
+    assert report.input_sha256 == run.parameters["strategy_input_snapshot"]["sha256"]
+    assert not report.input_verified
+    assert not module._AUDIT_LOCK.locked()
 
 
 def test_global_single_flight_returns_busy_and_releases_after_failure():

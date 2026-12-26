@@ -177,11 +177,11 @@ class SignalAuditService:
                 invested_weight=self._decimal(parameters["invested_weight"]),
             )
             frame, types, open_dates = self._inputs(db, run, specs)
-            report.input_rows = frame.snapshot()["row_count"]
-            report.input_sha256 = frame.snapshot()["sha256"]
-            if frame.snapshot() != snapshot:
+            initial_snapshot = frame.snapshot()
+            report.input_rows = initial_snapshot["row_count"]
+            report.input_sha256 = initial_snapshot["sha256"]
+            if initial_snapshot != snapshot:
                 raise ValueError("当前因子数据与原运行摘要不一致，不能核验该运行。")
-            report.input_verified = True
             rebalance = parameters["rebalance_rule"]
             selected_dates = None if rebalance == "daily" else select_rebalance_dates(
                 open_dates, rule=rebalance, interval=int(parameters["rebalance_interval"])
@@ -193,12 +193,14 @@ class SignalAuditService:
             )
 
             def evaluate(rows: tuple[AuditObservation, ...]) -> list[TargetWeightSignal]:
+                by_spec = {spec: [] for spec in specs}
+                for row in rows:
+                    by_spec[by_feature[row.feature]].append(
+                        StrategyFactorObservation(row.symbol, row.trade_date, row.value)
+                    )
                 rebuilt = StrategyFactorFrame.from_rows(
                     as_of_date=max(row.trade_date for row in rows),
-                    rows_by_factor={spec: [
-                        StrategyFactorObservation(row.symbol, row.trade_date, row.value)
-                        for row in rows if row.feature == feature
-                    ] for feature, spec in by_feature.items()},
+                    rows_by_factor=by_spec,
                 )
                 decisions = None if selected_dates is None else sorted(
                     selected_dates & set(rebuilt.observation_dates)
@@ -221,7 +223,9 @@ class SignalAuditService:
                     or self.code_version() != report.current_code_version):
                 report.status = "insufficient"
                 report.reason = "审计期间输入或源码发生变化，结果不可核验，请重试。"
-                report.input_verified = False
+            else:
+                # A failed second read must never leave the initial digest marked verified.
+                report.input_verified = True
             if monotonic() - started > MAX_SECONDS:
                 report.status = "insufficient"
                 report.reason = "达到协作式时间预算，检查未完成。"

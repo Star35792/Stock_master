@@ -27,7 +27,7 @@ Design rules kept from the four-role review:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -38,6 +38,8 @@ import duckdb
 from app.market.price_limit import derive_price_limits
 from app.repositories.market.price_limit_evidence import REPORTED_LIMITS_JOIN, TRUSTED_STOCK_BAR
 from app.utils.symbol import symbol_exchange
+
+_FETCH_SIZE = 4096
 
 _BAR_COLUMNS: tuple[str, ...] = (
     "symbol",
@@ -88,6 +90,19 @@ class WarmResearchReadRepository:
     def __init__(self, connection: duckdb.DuckDBPyConnection) -> None:
         self._con = connection
 
+    def _rows(
+        self, sql: str, params: list[Any], *, unavailable: str | None = None,
+    ) -> Iterator[tuple[Any, ...]]:
+        """Convert one batch at a time instead of keeping a second copy of all rows."""
+        try:
+            cursor = self._con.execute(sql, params)
+            while batch := cursor.fetchmany(_FETCH_SIZE):
+                yield from batch
+        except Exception as exc:
+            if unavailable is None:
+                raise
+            raise ValueError(unavailable) from exc
+
     # ------------------------------------------------------------------ bars
 
     def list_daily_bars(
@@ -115,7 +130,7 @@ class WarmResearchReadRepository:
             params.extend(symbols)
         sql += " ORDER BY symbol, trade_date"
 
-        rows = self._con.execute(sql, params).fetchall()
+        rows = self._rows(sql, params)
         return [self._to_bar(record, enrich_price_limits=enrich_price_limits) for record in rows]
 
     @staticmethod
@@ -192,7 +207,7 @@ class WarmResearchReadRepository:
             sql += f" AND symbol IN ({placeholders})"
             params.extend(symbol_list)
         sql += " ORDER BY symbol, ex_date"
-        rows = self._con.execute(sql, params).fetchall()
+        rows = self._rows(sql, params)
         return [
             SimpleNamespace(**dict(zip(_ACTION_COLUMNS, record, strict=True))) for record in rows
         ]
@@ -266,7 +281,7 @@ class WarmResearchReadRepository:
                 raise ValueError("factor read limit must be positive")
             sql += " LIMIT ?"
             parameters.append(limit)
-        rows = self._con.execute(sql, parameters).fetchall()
+        rows = self._rows(sql, parameters)
         return [
             SimpleNamespace(
                 trade_date=record[0],
@@ -289,18 +304,16 @@ class WarmResearchReadRepository:
         ``WarmLayerStore.connect``; a missing view raises so callers can fail
         closed instead of silently substituting another price vintage.
         """
-        try:
-            rows = self._con.execute(
-                "SELECT symbol, trade_date, close FROM market.prices_qfq "
-                "WHERE trade_date BETWEEN ? AND ? ORDER BY symbol, trade_date",
-                [start_date, end_date],
-            ).fetchall()
-        except Exception as exc:  # noqa: BLE001 - view may not exist at all
-            raise ValueError(
+        rows = self._rows(
+            "SELECT symbol, trade_date, close FROM market.prices_qfq "
+            "WHERE trade_date BETWEEN ? AND ? ORDER BY symbol, trade_date",
+            [start_date, end_date],
+            unavailable=(
                 "market.prices_qfq is not available in the bound warm-layer "
                 "release; training-window selection requires the curated "
                 "forward-adjusted price layer"
-            ) from exc
+            ),
+        )
         return [
             SimpleNamespace(
                 symbol=record[0].upper(),
@@ -339,23 +352,21 @@ class WarmResearchReadRepository:
             placeholders = ", ".join("?" for _ in symbols)
             symbol_filter = f" AND symbol IN ({placeholders})"
             params.extend(symbol.upper() for symbol in symbols)
-        try:
-            rows = self._con.execute(
-                "SELECT symbol, trade_date, close, pe_ttm, pb_mrq, ps_ttm, "
-                "total_market_cap, total_shares, free_shares_a, "
-                "float_market_cap, change_rate, pit_verified, source_name "
-                "FROM research.valuation_history "
-                "WHERE trade_date BETWEEN ? AND ?"
-                f"{symbol_filter} "
-                "ORDER BY trade_date, symbol, source_name",
-                params,
-            ).fetchall()
-        except Exception as exc:  # noqa: BLE001 - the table may not exist
-            raise ValueError(
+        rows = self._rows(
+            "SELECT symbol, trade_date, close, pe_ttm, pb_mrq, ps_ttm, "
+            "total_market_cap, total_shares, free_shares_a, "
+            "float_market_cap, change_rate, pit_verified, source_name "
+            "FROM research.valuation_history "
+            "WHERE trade_date BETWEEN ? AND ?"
+            f"{symbol_filter} "
+            "ORDER BY trade_date, symbol, source_name",
+            params,
+            unavailable=(
                 "research.valuation_history is not available in the bound "
                 "warm-layer release; a value factor needs the valuation "
                 "history dataset to be published first"
-            ) from exc
+            ),
+        )
         return [
             SimpleNamespace(
                 symbol=record[0].upper(),

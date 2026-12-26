@@ -1,9 +1,10 @@
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any
 
 from app.backtest import TargetWeightSignal
@@ -75,6 +76,18 @@ class CrossSectionDecision:
     below_minimum_score_count: int = 0
 
 
+@dataclass(frozen=True)
+class _RankedSection:
+    """Scores and ordering for one validated date, independent of previous targets."""
+
+    signal_date: date
+    scores: Mapping[str, Decimal]
+    ranked: tuple[str, ...]
+    eligible_symbols: int
+    coverage_threshold: Decimal
+    below_minimum_score_count: int
+
+
 class CrossSectionSelectionStrategy:
     def __init__(
         self,
@@ -136,58 +149,47 @@ class CrossSectionSelectionStrategy:
         security_types: dict[str, str],
         previous_symbols: set[str] | None = None,
     ) -> CrossSectionDecision:
+        ranking = self._rank_frame(frame, security_types)
+        return self._decide_ranked(ranking, set(previous_symbols or ()))
+
+    def _rank_frame(
+        self, frame: StrategyFactorFrame, security_types: dict[str, str],
+    ) -> _RankedSection:
         frame.require_exact_as_of()
         factor_rows = frame.rows_by_factor
-        scores_by_date: dict[date, dict[str, Decimal]] = defaultdict(
-            lambda: defaultdict(Decimal)
-        )
-        coverage_by_date: dict[date, dict[str, int]] = defaultdict(
-            lambda: defaultdict(int)
-        )
-        eligible_by_date: dict[date, set[str]] = defaultdict(set)
         total_weight = sum((abs(spec.weight) for spec in factor_rows), Decimal())
         if total_weight == 0:
             raise ValueError("factor weights must not all be zero")
-        factor_count = len(factor_rows)
-        coverage_threshold = (
-            self.coverage_ratio if self.coverage_ratio is not None else Decimal(1)
-        )
-
+        threshold = self.coverage_ratio if self.coverage_ratio is not None else Decimal(1)
+        required = Decimal(len(factor_rows)) * threshold
+        scores: dict[str, Decimal] = defaultdict(Decimal)
+        coverage: dict[str, int] = defaultdict(int)
         for spec, rows in factor_rows.items():
-            rows_by_date: dict[date, list[Any]] = defaultdict(list)
-            for row in rows:
-                if security_types.get(row.symbol) in self.allowed_security_types:
-                    rows_by_date[row.trade_date].append(row)
-                    eligible_by_date[row.trade_date].add(row.symbol)
-            for trade_date, daily_rows in rows_by_date.items():
-                ranked = self._percentile_ranks(
-                    {row.symbol: row.value for row in daily_rows},
-                    higher_is_better=spec.higher_is_better,
-                )
-                for symbol, rank in ranked.items():
-                    scores_by_date[trade_date][symbol] += rank * spec.weight
-                    coverage_by_date[trade_date][symbol] += 1
-
-        signals: list[TargetWeightSignal] = []
-        prior_selection = set(previous_symbols or set())
-        decisions: list[CrossSectionDecision] = []
-        for signal_date in sorted(scores_by_date):
-            daily = self._decide_date(
-                signal_date=signal_date,
-                scores=scores_by_date[signal_date],
-                coverage=coverage_by_date[signal_date],
-                eligible_symbols=eligible_by_date[signal_date],
-                prior_selection=prior_selection,
-                total_weight=total_weight,
-                factor_count=factor_count,
-                coverage_threshold=coverage_threshold,
-            )
-            decisions.append(daily)
-            signals.extend(daily.signals)
-            prior_selection = {
-                signal.symbol for signal in daily.signals if signal.target_weight > 0
+            values = {
+                row.symbol: row.value for row in rows
+                if security_types.get(row.symbol) in self.allowed_security_types
             }
-        return self._aggregate(decisions, frame)
+            ranks = self._percentile_ranks(values, higher_is_better=spec.higher_is_better)
+            for symbol, rank in ranks.items():
+                scores[symbol] += rank * spec.weight
+                coverage[symbol] += 1
+
+        covered = {}
+        below_minimum = 0
+        for symbol, score in scores.items():
+            if coverage[symbol] < required:
+                continue
+            normalized = score / total_weight
+            _require_finite_score(normalized, f"normalized score for {symbol!r}")
+            if self.minimum_score is not None and normalized < self.minimum_score:
+                below_minimum += 1
+            else:
+                covered[symbol] = normalized
+        ranked = sorted(covered, key=lambda symbol: (-covered[symbol], symbol))
+        return _RankedSection(
+            frame.as_of_date, MappingProxyType(covered), tuple(ranked),
+            len(scores), threshold, below_minimum,
+        )
 
     def generate_history(
         self,
@@ -216,20 +218,11 @@ class CrossSectionSelectionStrategy:
         by rebalance day, so exits land on the retained days instead of being
         emitted (and lost) on filtered-out days in between.
         """
-        resolved_dates: Sequence[date] = frame.observation_dates
-        if decision_dates is not None:
-            unknown = sorted(set(decision_dates) - set(frame.observation_dates))
-            if unknown:
-                raise ValueError(
-                    "decision dates must be factor observation dates: "
-                    + ", ".join(day.isoformat() for day in unknown)
-                )
-            resolved_dates = sorted(set(decision_dates))
         decisions: list[CrossSectionDecision] = []
         previous_symbols: set[str] = set()
-        for as_of_date in resolved_dates:
+        for daily_frame in frame.iter_dates(decision_dates):
             daily = self.decide(
-                frame=frame.for_date(as_of_date),
+                frame=daily_frame,
                 security_types=security_types,
                 previous_symbols=previous_symbols,
             )
@@ -241,63 +234,15 @@ class CrossSectionSelectionStrategy:
             }
         return self._aggregate(decisions, frame)
 
-    def _decide_date(
-        self,
-        *,
-        signal_date: date,
-        scores: dict[str, Decimal],
-        coverage: dict[str, int],
-        eligible_symbols: set[str],
-        prior_selection: set[str],
-        total_weight: Decimal,
-        factor_count: int,
-        coverage_threshold: Decimal,
+    def _decide_ranked(
+        self, ranking: _RankedSection, prior_selection: set[str],
     ) -> CrossSectionDecision:
-        covered: dict[str, Decimal] = {}
-        for symbol, score in scores.items():
-            covered_count = coverage.get(symbol, 0)
-            if not self._meets_coverage(
-                covered_count=covered_count,
-                factor_count=factor_count,
-                coverage_threshold=coverage_threshold,
-            ):
-                continue
-            normalized = score / total_weight
-            _require_finite_score(normalized, f"normalized score for {symbol!r}")
-            covered[symbol] = normalized
-        below_minimum_score_count = 0
-        if self.minimum_score is not None:
-            filtered: dict[str, Decimal] = {}
-            for symbol, score in covered.items():
-                if score >= self.minimum_score:
-                    filtered[symbol] = score
-                else:
-                    below_minimum_score_count += 1
-            covered = filtered
-        dropped_for_coverage = len(eligible_symbols) - len(covered) - below_minimum_score_count
-        if not covered:
-            return CrossSectionDecision(
-                signal_date=signal_date,
-                signals=[
-                    TargetWeightSignal(signal_date, symbol, Decimal())
-                    for symbol in sorted(prior_selection)
-                ],
-                eligible_symbols=len(eligible_symbols),
-                scored_symbols=0,
-                selected_symbols=0,
-                distinct_selected_symbols=0,
-                dropped_for_coverage=dropped_for_coverage,
-                invested_weight=Decimal(),
-                coverage_threshold=coverage_threshold,
-                weighting_mode=self.weighting_mode,
-                minimum_score_policy=self.minimum_score_policy,
-                below_minimum_score_count=below_minimum_score_count,
-            )
-
-        ranked = sorted(covered, key=lambda symbol: (-covered[symbol], symbol))
-        selected_symbols = self._select_ranked(ranked, prior_selection)
-
-        weights = self._target_weights(covered, selected_symbols)
+        signal_date = ranking.signal_date
+        if not ranking.eligible_symbols:
+            # No eligible observations means no decision, even with prior targets.
+            return CrossSectionDecision(signal_date=signal_date)
+        selected_symbols = self._select_ranked(ranking.ranked, prior_selection)
+        weights = self._target_weights(ranking.scores, selected_symbols)
         selected_set = set(selected_symbols)
         signals = [
             TargetWeightSignal(signal_date, symbol, Decimal())
@@ -310,24 +255,26 @@ class CrossSectionSelectionStrategy:
         return CrossSectionDecision(
             signal_date=signal_date,
             signals=signals,
-            eligible_symbols=len(eligible_symbols),
-            scored_symbols=len(covered),
+            eligible_symbols=ranking.eligible_symbols,
+            scored_symbols=len(ranking.scores),
             selected_symbols=len(selected_symbols),
-            distinct_selected_symbols=len(selected_symbols),
-            dropped_for_coverage=dropped_for_coverage,
+            distinct_selected_symbols=sum(weight > 0 for weight in weights.values()),
+            dropped_for_coverage=(
+                ranking.eligible_symbols - len(ranking.scores) - ranking.below_minimum_score_count
+            ),
             invested_weight=sum(weights.values(), Decimal()),
-            coverage_threshold=coverage_threshold,
+            coverage_threshold=ranking.coverage_threshold,
             weighting_mode=self.weighting_mode,
             minimum_score_policy=self.minimum_score_policy,
-            below_minimum_score_count=below_minimum_score_count,
+            below_minimum_score_count=ranking.below_minimum_score_count,
         )
 
-    def _select_ranked(self, ranked: list[str], prior_selection: set[str]) -> list[str]:
+    def _select_ranked(self, ranked: Sequence[str], prior_selection: set[str]) -> list[str]:
         """Choose among eligible names, before sizing and explicit exit generation."""
-        return ranked[: self.top_n]
+        return list(ranked[: self.top_n])
 
     def _target_weights(
-        self, scores: dict[str, Decimal], selected: list[str]
+        self, scores: Mapping[str, Decimal], selected: list[str]
     ) -> dict[str, Decimal]:
         if not selected:
             return {}
@@ -361,20 +308,6 @@ class CrossSectionSelectionStrategy:
             symbol: (residual if index == 0 else per_name)
             for index, symbol in enumerate(selected)
         }
-
-    def _meets_coverage(
-        self,
-        *,
-        covered_count: int,
-        factor_count: int,
-        coverage_threshold: Decimal,
-    ) -> bool:
-        if covered_count <= 0:
-            return False
-        if factor_count <= 0:
-            return False
-        required = Decimal(factor_count) * coverage_threshold
-        return Decimal(covered_count) >= required
 
     @staticmethod
     def _aggregate(
@@ -458,8 +391,8 @@ class IndexTimingStrategy:
     ) -> list[TargetWeightSignal]:
         return [
             signal
-            for as_of_date in frame.observation_dates
-            for signal in self.generate(frame=frame.for_date(as_of_date), symbol=symbol)
+            for daily in frame.iter_dates()
+            for signal in self.generate(frame=daily, symbol=symbol)
         ]
 
 

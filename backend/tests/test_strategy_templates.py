@@ -1,3 +1,5 @@
+import hashlib
+import json
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -285,6 +287,65 @@ def test_strategy_factor_frame_snapshot_is_order_independent() -> None:
 
     assert first == second
     assert first["row_count"] == 2
+
+
+def test_snapshot_matches_v1_json_across_batches_and_repeated_factor_identity():
+    day = date(2026, 7, 1)
+    rows = [_row(day, f"s{i:04}", "1.2300") for i in reversed(range(1025))]
+    rows[0].run_id = 12
+    extra = _row(day, "S0001", "1E-10")
+    extra.run_id = 3
+    frame = StrategyFactorFrame.from_rows(as_of_date=day, rows_by_factor={
+        FactorScoreSpec("价格", "v1"): rows,
+        FactorScoreSpec("价格", "v1", higher_is_better=False): [extra],
+        FactorScoreSpec("alpha", "v2"): [_row(day, " a ", "-1.50")],
+    })
+    # Locked v1 format, including stable ordering for repeated name/version keys.
+    records = [
+        dict(
+            factor_name=spec.factor_name, factor_version=spec.factor_version,
+            trade_date=day.isoformat(), symbol=row.symbol, value=str(row.value),
+            factor_run_id=row.factor_run_id,
+        )
+        for spec, items in frame.rows_by_factor.items() for row in items
+    ]
+    records.sort(key=lambda r: (
+        r["factor_name"], r["factor_version"], r["trade_date"], r["symbol"],
+    ))
+    content = json.dumps(records, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+    assert frame.snapshot() == {
+        "contract_version": "strategy_factor_frame_v1", "as_of_date": day.isoformat(),
+        "row_count": 1027, "factor_run_ids": [3, 12],
+        "sha256": hashlib.sha256(content.encode()).hexdigest(),
+    }
+    empty = StrategyFactorFrame.from_rows(as_of_date=day, rows_by_factor={})
+    assert empty.snapshot()["sha256"] == hashlib.sha256(b"[]").hexdigest()
+
+
+def test_history_groups_sparse_dates_without_dropping_absent_factors():
+    first, middle, last = [date(2026, 7, i) for i in (1, 2, 3)]
+    a, b = FactorScoreSpec("A", "v1"), FactorScoreSpec("B", "v1")
+    frame = StrategyFactorFrame.from_rows(as_of_date=last, rows_by_factor={
+        a: [_row(last, "X", "1"), _row(first, "X", "2"), _row(middle, "Y", "3")],
+        b: [_row(first, "X", "1"), _row(middle, "Y", "2")],
+    })
+    subset = [last, first, first]
+    frames = list(frame.iter_dates(subset))
+    assert frames == [frame.for_date(first), frame.for_date(last)]
+    assert frames[1].rows_by_factor[b] == ()
+    strategy = StockPoolStrategy(top_n=1)
+    result = strategy.decide_history(
+        frame=frame, security_types={"X": "stock", "Y": "stock"}, decision_dates=subset,
+    )
+    assert [(s.signal_date, s.symbol, s.target_weight) for s in result.signals] == [
+        (first, "X", Decimal(1)), (last, "X", Decimal(0)),
+    ]
+    assert result.dropped_for_coverage == 1
+    assert not strategy.decide(
+        frame=frames[1], security_types={"X": "etf"}, previous_symbols={"X"}
+    ).signals
+    with pytest.raises(ValueError, match="2026-07-04"):
+        next(frame.iter_dates([first, date(2026, 7, 4)]))
 
 
 def test_strategy_factor_frame_copies_mutable_source_rows() -> None:
