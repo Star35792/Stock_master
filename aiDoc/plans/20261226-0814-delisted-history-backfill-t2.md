@@ -8,7 +8,13 @@ note: >-
   回测读取的温层 2022-2024 分区 95 只窗口内退市股 0 行。数据库专家独立复核为「有条件通过」，
   发现 P0-1（范围口径矛盾）、P0-2（温层重导出消费链未打通）及 P1-3~8。本版已按复核修正
   基线数字、明确「仅窗口内」口径、补容量/写锁/恢复 runbook 与消费链打通方案。
-  P0-1/P0-2/P1-3 闭合前不得动工。
+  架构师独立复核已完成（有条件通过，推荐选项 1 的限定形态），其 5 项 P0 澄清已落地；
+  P0-2 消费链已实施闭合：`--release-tag` 参数化、复用 `WarmLayerStore.connect()` 生成的
+  三键去重视图、血缘校验扩至父链全部物理层、契约测试覆盖 95 只新增与重叠键逐字段比对；
+  `BASELINE` 保持为 data_version/血缘锚、只做依赖链成员断言，父选择取当前 checkpoint。
+  2026-12-26 实测闭合：契约测试 4 项通过，真实温层默认发布 1 层/367 文件、
+  checkpoint 8 层/560 文件全量校验与血缘锚断言通过，默认发布完整回放 #89-94
+  `check_control()` 逐日净值比对通过。P0-1/P1-3 与上游 4 项 P1 关闭前仍不得进入数据回补动工。
 ---
 
 # 步骤 2 专项 T2：退市股历史日线回补
@@ -107,7 +113,9 @@ note: >-
   不得 CTAS 重建**；`daily_bar.py:363-385` 已有 `on_conflict_do_update(symbol,trade_date,
   adjust_type)` + `manual_fixed` 保护；`industry_history_collection.py:354-424` 是「两步两事务
   规避 DuckDB 同事务 delete+insert 的 Duplicate key」的现成范式。
-- 温层链路：`WarmLayerStore` 的 `WARM_TABLE_KEYS[('market','daily_bar')]` 三键、
+- 温层链路（**路径更正**：`WarmLayerStore` 在 `backend/app/repositories/warm_layer.py`，
+  导出脚本在 `backend/scripts/maintenance/export_warm_layer.py`，不在 `app/lake/` 或
+  `scripts/lake/`）：`WARM_TABLE_KEYS[('market','daily_bar')]` 三键、
   `table_globs():364-435` 沿父链追加 glob、`connect():592-639` UNION ALL +
   `QUALIFY row_number()...__release_rank` 去重、`_MAX_RELEASE_DEPTH=16`；
   `export_warm_layer.py:121-133` 是 `COPY (SELECT * FROM 表)` 全表重导出，
@@ -115,7 +123,7 @@ note: >-
 - **但 `replay_dynamic_stock_pool.py:50,51,95,111` 硬编码 `PARENT`/`BASELINE`、
   `prepare():95` 断言 `base_release_tag == PARENT.parents[1].name`、直接
   `con.read_parquet(list(files))`，不走 `WarmLayerStore`** —— 这是 [P0-2](#5-评审材料t2-固定报告模板)
-  的核心，新发布下回放既读不到新增 bar 也读不到父层历史。
+  的核心，新发布下回放既读不到新增 bar 也读不到父层历史（**已于 2026-12-26 实施修复，见 §3.4**）。
 - 现成恢复工具（初版未引用）：`recover_duckdb_wal.py`、`reconcile_legacy_running_jobs.py`、
   `repair_index_consistency.py`；ATTACH + CHECKPOINT 口径见 `aiDoc/memory/README.md:66-68`。
 - 当前残留状态：`raw.import_batch` success 20007 / partial 196 / failed 88 / **running 2**
@@ -180,14 +188,34 @@ note: >-
   `AGENTS.md` 清理约束收尾并留痕；失败清理走 `export_warm_layer.py:364-369`，
   若触发宿主批量删除守卫，按 `AGENTS.md:39` **报告阻断、不绕过**。
 - **不改写既有发布**；旧发布 108 文件 SHA-256 全量不变，保留为对照基线。
-- **消费链打通（P0-2 必做）**：`replay_dynamic_stock_pool.py` 的 `prepare():95` 断言
-  `base_release_tag == PARENT.parents[1].name`、`verified_files()` 与 `control_digest`
-  血缘均绑定旧发布，仅改 `PARENT` 不够。步骤 3 消费机制二选一（评审裁决后固定）：
-  1. 改 `prepare()` 走 `WarmLayerStore.table_globs()` / `connect()`（UNION ALL +
-     `__release_rank` 三键去重 + 父链合并），并参数化 `verified_files()` 与 `BASELINE`；
-  2. 或自实现等价的三键去重 + 父链合并，契约测试证明「新发布下回放能读到 95 只 bar
-     且父层历史不丢，去重后行数 = 父层 + 新增」。
-  无论哪种，`prepare():95` 的 `base_release_tag` 断言与 `control_digest` 血缘处理须显式说明。
+- **消费链打通（P0-2，已实施闭合）**：架构师复核裁决采用**选项 1 的限定形态**——
+  复用 `WarmLayerStore` 而不自实现（选项 2 须复刻 `_aligned_select`/`missing_keys`/
+  lineage 上限，必然与上游漂移）。实施落在
+  `backend/scripts/research/replay_dynamic_stock_pool.py`：
+  1. 新增 `--release-tag`，默认 `20261021-1800`（原 pinned parent），保证 #89-94 净值
+     由 `check_control()` 逐日比对不变；`BASELINE` **不参数化**（它是 `warm-<BASELINE>`
+     data_version 与存档因子发布血缘锚，改则 `missing reference run #89`）。
+  2. `warm_daily_bar_view()` 用 `store.connect(release_tag=..., attach_control=False)`
+     生成纯 Parquet 连接，从 `duckdb_views()` 取出 `market.daily_bar` 的完整
+     `CREATE VIEW` 语句，在回放自己的连接上执行——完整复用 UNION ALL +
+     `__release_rank` 三键 QUALIFY 去重、列对齐与 16 层上限，且保留 `__main__` 的
+     5GB/threads=4/0B 配置、不重复 ATTACH 控制面（架构师 P1）。
+  3. `verified_files()` 改为遍历 `table_globs()` 的**全部物理层**，逐层以 manifest.json
+     校验全部 parquet SHA-256 与分区完整性，闭合「校验集 ⊂ 读入集」的血缘空洞
+     （架构师 P0-3）；`market_sha256` 口径随之由「窗口 108 文件」扩为「父链全部文件」。
+  4. `prepare()` 的等值断言改为 `check_baseline_anchor()`：`BASELINE` 的
+     `base_release_tag` 必须在 `store.release_dependencies(release_tag)` 内
+     （架构师 P0-2）；`control_digest()` **不含** `market.daily_bar`、新旧发布值相同，
+     错配的是 `market_sha256` 与原断言，故 `control_digest()` 保留不动（架构师 P0-5）。
+  5. 新发布父取**当前 checkpoint** `20261223-0926-checkpoint`（架构师 P0-1）：它记录
+     8 个物理 `market.daily_bar` 层；若父取 `20261021-1800` 会丢弃这些层。实测
+     `release_lineage("20261223-0926-checkpoint")=["20261223-0926-checkpoint"]`
+     （1 层，未触及 16 层上限）、`release_dependencies()` 17 项（含 `20261021-1800`
+     与 `20261024-selfevo-seg2022-ext16`）、`table_globs()` 8 层，每层 manifest.json 齐全。
+  6. 契约测试 `backend/tests/test_replay_warm_release_chain.py` 用临时真实 Parquet
+     release 证明：新发布下能读到 95 只新增 bar、父层非重叠键**逐字段**不变、
+     重叠键取最新层值、去重后行数 = 父层 + 新增（架构师 P0-4 要求不能只看行数），
+     并覆盖血缘全量校验/篡改拒绝、锚成员断言、默认 tag 锁定。
 
 ### 3.5 容量、峰值、写锁与失败恢复 runbook（P1-5）
 
@@ -211,8 +239,14 @@ note: >-
    通过；PIT 状态未用当前值回填；`actions`/`invalid_rights` 同期到位；唯一键断言无冲突。
 3. **温层**：新发布分区行数与 manifest SHA-256 核对通过，血缘与 12-18 基线可区分，
    旧发布 108 文件 SHA-256 全量不变；`verified_files()` 对新发布校验通过。
-4. **消费链（P0-2）**：新发布下回放能读到 95 只 bar 且父层历史不丢
-   （三键去重后行数 = 父层 + 新增）；`prepare():95` 断言与 `control_digest` 血缘处理有证据。
+4. **消费链（P0-2，已验收）**：新发布下回放能读到 95 只 bar 且父层历史不丢
+   （三键去重后行数 = 父层 + 新增）；`prepare()` 断言与 `control_digest` 血缘处理有证据。
+   实测：`backend/tests/test_replay_warm_release_chain.py` 4 项通过（95 只新增、
+   父层非重叠键逐字段不变、重叠键取最新层值、血缘全量校验与篡改拒绝、锚成员断言、
+   默认 tag 锁定）；真实温层 `20261021-1800` 1 层/367 文件、`20261223-0926-checkpoint`
+   8 层/560 文件 `verified_files()` 与 `check_baseline_anchor()` 通过，视图 SQL 含
+   `QUALIFY` 且无 `ctrl.`；默认发布完整回放 EXIT=0，`check_control()` 对 #89-94
+   逐日净值比对通过，`control_sha256=f05f2872…`（未改动）。
 5. **不改变既有回测结论**：12-18 基线与 #89-94 存档净值不被本次数据回补修改。
 
 ## 5. 评审材料（T2 固定报告模板）
@@ -253,10 +287,15 @@ note: >-
     但新发布须明确为 delta 修订、retired 目录收尾留痕。
   - **金融行业专家（上游方案已完成）**：4 项 P1（吸收合并权益转换未建模、LTD 截止、
     验收充分性、回补口径风险）已作为本方案既定输入；本步骤只做数据层，不闭合上述 P1。
-  - **架构师**：P0-2 消费链打通涉及事实源/跨层契约，动工前建议补一次独立复核。
+  - **架构师（已完成，结论：有条件通过）**：P0-2 涉及事实源/跨层契约，
+    独立复核推荐「选项 1 的限定形态」——复用 `WarmLayerStore` 的视图而非自实现。
+    5 项 P0 澄清已落地：新发布父取当前 checkpoint（否则丢弃 8 个物理 `daily_bar` 层）、
+    `BASELINE` 只做血缘锚成员断言、校验集须覆盖读入集全部物理层、契约测试不能只看行数、
+    `control_digest()` 不含 `market.daily_bar` 故保留不动；P1 要求不重复 ATTACH 控制面。
 - **主代理自查及独立性缺口**：本版侦察与修正为主代理只读自查（含 108 文件直读复核
-  375 万行、95 只 0 行、1,286 请求 / 24,499 行估算）；数据库专家独立复核已完成，
-  金融专家上游已完成；**架构师复核为建议项、尚未执行**，列为 P1 缺口，不静默放行。
+  375 万行、95 只 0 行、1,286 请求 / 24,499 行估算）；数据库专家（专项方案）、
+  金融行业专家（上游方案）、架构师（P0-2 消费链）三方独立复核均已完成；
+  实施与验收证据由主代理补齐，见 §3.4、§4 验收 4。
 - **金融硬检查**：
   - `raw -> market` 血缘：通过（沿用 `import_batch`/`vendor_snapshot` 留痕 + 跨源对账）。
   - 公告/采集/首次可得/信号生效时间：有条件通过；回补系事后抓取，须以
@@ -271,13 +310,14 @@ note: >-
   - 模拟推演人工确认：不适用（不触发交易/订单）。
 - **P0/P1 阻断项**：
   - **P0-1（已闭合口径裁决）**：范围二选一，已定「仅窗口内」并重算容量表。
-  - **P0-2（待实施闭合）**：温层重导出消费链未打通；§3.4 已给二选一机制与契约测试，
-    但需实际改 `prepare()`/`verified_files()` 并通过验收 4 才算闭合。
+  - **P0-2（已实施闭合，2026-12-26）**：温层重导出消费链已按架构师裁决的
+    选项 1 限定形态打通；`prepare()` / `verified_files()` 已改，契约测试与真实温层
+    全量校验、默认发布完整回放均通过，验收 4 证据见 §4。
   - **P1-3（待用户决策/实施确认）**：`delist_reason` 无 schema 落点，本版改为文档清单 +
     raw 标签；若步骤 3 需机读字段另提 T2。
   - P1：Tushare 状态端点 `provider_rejected`（改由 `security_status_event` 提供 PIT 状态）；
     约 1,286 次请求的频限与 URLError 重试策略、写锁争用；BJ 符号不在支持范围；
-    源复权参数声明与血缘分离；架构师复核（建议项）未执行。
+    源复权参数声明与血缘分离；95 只在 LTD 前的 PIT 状态覆盖完整性尚未抽样核实。
   - P1（金融专家，上游）：吸收合并权益转换未建模、验收充分性，属步骤 3/4。
 - **P2 优化建议（最多 3 条）**：
   1. 回补脚本与 `probe_delist_history.py` 的捕获/留痕逻辑收敛为共享模块，避免两套口径。
@@ -289,6 +329,10 @@ note: >-
   quality_status 不用当前值回填抽样」；另需回归 `test_doc_status_index.py`、受影响
   ingestion/lake 测试，按 `AGENTS.md` 用 `uv run --project backend python scripts/ci_check.py
   --scope backend`（本机用 `backend/.venv/Scripts/python.exe` 或备用解释器直跑）。
+  P0-2 本轮实测：契约测试 4 项通过；`test_warm_layer_release_resolution.py` /
+  `test_export_warm_layer_storage.py` / `test_continuous_stock_replay.py` /
+  `test_doc_status_index.py` 等 49 项回归通过（索引重建后 `--check` 无漂移）；
+  ruff 检查通过；默认发布完整回放 EXIT=0、`check_control()` 对 #89-94 逐日净值比对通过。
 - **文档同步**：新增 `aiDoc/data/` 回填策略与血缘证据文档（补容量/峰值/写锁/恢复 runbook、
   `delist_reason` 分类落点，满足 `decision-review-protocol.md:63`）；更新
   `aiDoc/data/source-ingestion-policy.md`、`aiDoc/plans/roadmap.md`、上游方案步骤 2 状态；
@@ -297,7 +341,8 @@ note: >-
   不改写既有温层发布与 12-18 基线；不做全历史回补（§1 裁决）；不做 7 表 snapshot 全量
   重导出；不处理涨跌停参考价缺口（另一独立 P0），但须只读量化窗口内退市股在该缺口的
   暴露并声明；不建模换股合并权益转换（上游步骤 3 的 P1）；不宣称幸存者偏差已消除。
-- **最终结论**：**修正后提交 / 有条件通过**。数据库专家复核为「有条件通过」，
-  本版已闭合 P0-1 口径裁决与 P1-3~8 的方案层修正；**P0-2 消费链打通须实际实施并通过
-  验收 4 才闭合**，架构师复核建议动工前补齐。P0 关闭后仍需上游步骤 3/4 闭合金融专家
-  4 项 P1，方可让 `survivorship_bias_resolved=true`。
+- **最终结论**：**修正后提交 / 有条件通过**。数据库专家、架构师复核均为「有条件通过」，
+  本版已闭合 P0-1 口径裁决、P1-3~8 的方案层修正与 **P0-2 消费链实施及验收 4**；
+  **数据回补动工前的剩余阻断**：P0-1 范围口径的最终确认、P1-3 `delist_reason`
+  文档清单落点、上游金融专家 4 项 P1 及 LTD 前 PIT 覆盖抽样核实。
+  P0 关闭后仍需上游步骤 3/4 闭合金融专家 4 项 P1，方可让 `survivorship_bias_resolved=true`。

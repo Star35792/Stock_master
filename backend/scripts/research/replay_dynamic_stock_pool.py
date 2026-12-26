@@ -7,7 +7,6 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from pathlib import Path
 from types import SimpleNamespace
 
 import duckdb
@@ -26,6 +25,7 @@ from app.market.price_limit import derive_price_limits
 from app.portfolio import PortfolioConstraints
 from app.repositories.market import IndustryInterval, resolve_industries_by_date
 from app.repositories.research_read import WarmResearchReadRepository
+from app.repositories.warm_layer import WarmLayerStore
 from app.services.training_factor_selector import TrainingSelectionPolicy
 from app.strategies import FactorScoreSpec
 from scripts.factors.backfill_warm_factors import KNOWN_FACTORS
@@ -47,7 +47,11 @@ from scripts.research.dynamic_stock_universe import (
 )
 from scripts.research.stock_status_audit import STATUS_POLICY, StatusAudit
 
-PARENT = Path("data/warm/exported/20261021-1800/market/daily_bar")
+# Default to the original pinned parent so the archived #89-94 replay stays
+# byte-for-byte reproducible. New releases are opted into with --release-tag.
+DEFAULT_RELEASE_TAG = "20261021-1800"
+# Not a release selector: this is the ``warm-<BASELINE>`` data_version of the
+# reference runs and the provenance anchor of the archived factor release.
 BASELINE = "20261024-selfevo-seg2022-ext16"
 CAPITAL = Decimal("1000000")
 
@@ -66,34 +70,88 @@ def digest(value) -> str:
     return hashlib.sha256(json.dumps(value, default=str, sort_keys=True).encode()).hexdigest()
 
 
-def verified_files() -> dict[str, str]:
-    manifest = json.loads((PARENT / "manifest.json").read_text(encoding="utf-8"))
-    expected = {
-        "/".join(item["path"].replace("\\", "/").split("/")[-3:]): item["sha256"]
-        for item in manifest["files"]
-    }
-    files = {}
-    for path in sorted(PARENT.glob("trade_year=202[234]/**/*.parquet")):
-        key = path.relative_to(PARENT).as_posix()
-        with path.open("rb") as fh:
-            actual = hashlib.file_digest(fh, "sha256").hexdigest()
-        if actual != expected.get(key):
-            raise ValueError(f"market checksum mismatch for {key}")
-        files[path.as_posix()] = actual
-    if not files or len(files) != sum(
-        key.startswith(("trade_year=2022/", "trade_year=2023/", "trade_year=2024/"))
-        for key in expected
-    ):
+def warm_daily_bar_view(store: WarmLayerStore, release_tag: str) -> str:
+    """Reuse WarmLayerStore's generated view instead of re-implementing its rules.
+
+    ``connect()`` builds the UNION ALL + ``__release_rank`` + three-key QUALIFY
+    dedup view for the whole parent chain (including checkpoint physical layers
+    and differing column sets). We take the exact CREATE VIEW statement from
+    that Parquet-only connection and execute it on the replay connection, so
+    the replay keeps its own 5GB / threads=4 configuration and never ATTACHes
+    the control plane a second time.
+    """
+    with store.connect(release_tag=release_tag, attach_control=False) as warm:
+        row = warm.execute(
+            "SELECT sql FROM duckdb_views() "
+            "WHERE schema_name='market' AND view_name='daily_bar'"
+        ).fetchone()
+    if row is None or not row[0]:
+        raise ValueError(f"no warm daily_bar view for release {release_tag}")
+    return row[0]
+
+
+def verified_files(store: WarmLayerStore, release_tag: str) -> dict[str, str]:
+    """Verify every Parquet file the warm view reads, across the entire lineage.
+
+    The old helper checked only the 2022-2024 partitions of one release, while
+    the view reads every partition of every physical layer in the chain. A
+    checksum set smaller than the read set leaves ``market_sha256`` unable to
+    attest to the actual inputs.
+    """
+    globs = store.table_globs("market", "daily_bar", release_tag)
+    if not globs:
+        raise ValueError(f"no warm daily_bar layers for release {release_tag}")
+    files: dict[str, str] = {}
+    historical = 0
+    for layer in globs:
+        tag = layer.parent.parent.name
+        manifest_path = layer / "manifest.json"
+        if not manifest_path.is_file():
+            raise ValueError(f"missing warm manifest for {tag}")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        expected = {
+            "/".join(item["path"].replace("\\", "/").split("/")[-3:]): item["sha256"]
+            for item in manifest["files"]
+        }
+        paths = sorted(layer.rglob("*.parquet"))
+        if {p.relative_to(layer).as_posix() for p in paths} != set(expected):
+            raise ValueError(f"incomplete historical market partitions in {tag}")
+        for path in paths:
+            key = path.relative_to(layer).as_posix()
+            with path.open("rb") as fh:
+                actual = hashlib.file_digest(fh, "sha256").hexdigest()
+            if actual != expected[key]:
+                raise ValueError(f"market checksum mismatch for {tag}/{key}")
+            files[path.as_posix()] = actual
+            historical += key.startswith(
+                ("trade_year=2022/", "trade_year=2023/", "trade_year=2024/")
+            )
+    if not historical:
         raise ValueError("incomplete historical market partitions")
     return files
 
 
-def prepare(con, files):
+def check_baseline_anchor(store: WarmLayerStore, release_tag: str) -> None:
+    """Keep the archived #89-94 data_version anchored to the replay's lineage.
+
+    ``BASELINE`` is not a release selector: it is the ``warm-<BASELINE>``
+    data_version in ``baseline()`` and the archived factor release's parent.
+    Parameterising it would make every reference run unresolvable. Only the
+    warm fact source is parameterised; the old equality assertion becomes a
+    lineage-membership assertion so checkpoint releases remain valid.
+    """
     summary = json.loads(
-        (PARENT.parents[2] / BASELINE / "export_summary.json").read_text(encoding="utf-8")
+        (store.release_path(BASELINE) / "export_summary.json").read_text(encoding="utf-8")
     )
-    if not summary["all_ok"] or summary["base_release_tag"] != PARENT.parents[1].name:
+    base = summary.get("base_release_tag")
+    if not summary.get("all_ok") or not base:
         raise ValueError("unexpected baseline parent")
+    if base not in store.release_dependencies(release_tag):
+        raise ValueError("baseline anchor outside the warm release lineage")
+
+
+def prepare(con, store: WarmLayerStore, release_tag: str):
+    check_baseline_anchor(store, release_tag)
     con.execute("""
         ATTACH 'data/stock_master.duckdb' AS control (READ_ONLY);
         ATTACH 'data/research.duckdb' AS history (READ_ONLY);
@@ -108,8 +166,7 @@ def prepare(con, files):
             FROM market.trading_calendar WHERE exchange='SH' AND is_open
               AND trade_date BETWEEN '2022-01-01' AND '2024-04-23'
     """)
-    con.read_parquet(list(files)).create_view("daily_partitions")
-    con.execute("CREATE VIEW market.daily_bar AS FROM daily_partitions")
+    con.execute(warm_daily_bar_view(store, release_tag))
     days = [
         r[0]
         for r in con.execute(
@@ -557,9 +614,10 @@ def _compare_paths(
     return reports
 
 
-def run(con, *, continuous=False, status_audit=False):
-    files = verified_files()
-    days = prepare(con, files)
+def run(con, *, continuous=False, status_audit=False, release_tag=DEFAULT_RELEASE_TAG):
+    store = WarmLayerStore()
+    files = verified_files(store, release_tag)
+    days = prepare(con, store, release_tag)
     identity = control_digest(con)
     build_history(con)
     evidence = daily_ics(con, days[0], days[-61])
@@ -570,6 +628,7 @@ def run(con, *, continuous=False, status_audit=False):
                 pit_verified=False,
                 survivorship_bias_resolved=False,
                 factor_version=VERSION,
+                warm_release_tag=release_tag,
                 market_sha256=digest(files),
                 control_sha256=identity,
                 evidence_sha256=digest({k: list(v.items()) for k, v in evidence.items()}),
@@ -657,7 +716,7 @@ def run(con, *, continuous=False, status_audit=False):
             status_audit=status_audit,
             first_audited_reset=groups["dynamic_status_audit"][0] if status_audit else None,
         )
-    if files != verified_files() or control_digest(con) != identity:
+    if files != verified_files(store, release_tag) or control_digest(con) != identity:
         raise ValueError("market inputs changed during replay")
     for label, results in groups.items():
         curve = combined(results)
@@ -704,6 +763,11 @@ if __name__ == "__main__":
         "--status-audit", "--status-aware", action="store_true",
         help="Compare exact-day status and price bands on reset and requested continuous runs.",
     )
+    parser.add_argument(
+        "--release-tag", default=DEFAULT_RELEASE_TAG,
+        help="Warm-layer release whose parent chain supplies market.daily_bar "
+             "(default: the original pinned parent).",
+    )
     args = parser.parse_args()
     with duckdb.connect(
         config={
@@ -712,4 +776,7 @@ if __name__ == "__main__":
             "max_temp_directory_size": "0B",
         }
     ) as connection:
-        run(connection, continuous=args.continuous, status_audit=args.status_audit)
+        run(
+            connection, continuous=args.continuous, status_audit=args.status_audit,
+            release_tag=args.release_tag,
+        )
