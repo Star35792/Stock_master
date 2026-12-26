@@ -64,6 +64,7 @@ class ReplayInputs:
     events: dict[date, dict[str, ExDateEvent]]
     industries: dict[date, dict[str, str]]
     audit: StatusAudit | None = None
+    suspended_days: frozenset[tuple[str, date]] = frozenset()
 
 
 def digest(value) -> str:
@@ -282,11 +283,47 @@ def frozen_marks(bars, calendar, action_keys):
     return marks
 
 
-def market_inputs(con, signals, test, *, audit_slippage_bps: Decimal | None = None) -> ReplayInputs:
-    return _market_groups(con, [signals], test, audit_slippage_bps=audit_slippage_bps)[0]
+def pit_suspended_days(con, symbols, start, end) -> frozenset[tuple[str, date]]:
+    """PIT snapshot days on which a single security could not trade.
+
+    These are point-in-time exchange states (suspension / post-delisting), not a
+    current-value backfill. They only constrain the execution calendar: no bar
+    is ever synthesized for a suspended session.
+    """
+    rows = con.execute(
+        """
+        SELECT DISTINCT symbol, trade_date
+        FROM control.market.security_status_event
+        WHERE symbol IN (SELECT unnest(?)) AND trade_date BETWEEN ? AND ?
+          AND status IN ('suspended', 'delisted')
+        """,
+        [sorted(symbols), start, end],
+    ).fetchall()
+    return frozenset((symbol, day) for symbol, day in rows)
 
 
-def _market_groups(con, groups, test, *, audit_slippage_bps: Decimal | None) -> list[ReplayInputs]:
+def tradable_calendar(calendar, suspended):
+    """Remove per-symbol suspended sessions; keep exchange-day order intact."""
+    return {
+        symbol: [day for day in days if (symbol, day) not in suspended]
+        for symbol, days in calendar.items()
+    }
+
+
+def market_inputs(
+    con, signals, test, *, audit_slippage_bps: Decimal | None = None,
+    exclude_suspended: bool = False,
+) -> ReplayInputs:
+    return _market_groups(
+        con, [signals], test, audit_slippage_bps=audit_slippage_bps,
+        exclude_suspended=exclude_suspended,
+    )[0]
+
+
+def _market_groups(
+    con, groups, test, *, audit_slippage_bps: Decimal | None,
+    exclude_suspended: bool = False,
+) -> list[ReplayInputs]:
     """Read the union once. Account calendars, status evidence and exposures stay separate."""
     repo = WarmResearchReadRepository(con)
     members = [{s.symbol for s in signals} for signals in groups]
@@ -298,6 +335,14 @@ def _market_groups(con, groups, test, *, audit_slippage_bps: Decimal | None) -> 
     calendar = repo.load_execution_calendar(**bounds)
     if any(days != test for days in calendar.values()):
         raise ValueError("stock exchange calendar differs from reference")
+    suspended = (
+        pit_suspended_days(con, symbols, test[0], test[-1])
+        if exclude_suspended else frozenset()
+    )
+    if exclude_suspended:
+        calendar = tradable_calendar(calendar, suspended)
+        if any(not days for days in calendar.values()):
+            raise ValueError("execution calendar is empty after PIT suspension filter")
     events = defaultdict(dict)
     by_key = {(b.symbol, b.trade_date): b for b in bars}
     if len(by_key) != len(bars):
@@ -352,7 +397,7 @@ def _market_groups(con, groups, test, *, audit_slippage_bps: Decimal | None) -> 
         intervals[symbol].append(IndustryInterval(start, end, industry))
     if len(members) == 1:
         industries = resolve_industries_by_date(intervals, test)
-        return [ReplayInputs(by_key, calendar, marks, events, industries, audits[0])]
+        return [ReplayInputs(by_key, calendar, marks, events, industries, audits[0], suspended)]
 
     inputs = []
     for group, cal, audit in zip(members, calendars, audits, strict=True):
@@ -368,6 +413,7 @@ def _market_groups(con, groups, test, *, audit_slippage_bps: Decimal | None) -> 
             group_events,
             resolve_industries_by_date({s: v for s, v in intervals.items() if s in group}, test),
             audit,
+            frozenset(key for key in suspended if key[0] in group),
         ))
     return inputs
 
@@ -388,7 +434,7 @@ def engine(config, *, tradability_policy=None):
     )
 
 
-def verify_execution(con, result, marks, events):
+def verify_execution(con, result, marks, events, suspended_days=frozenset()):
     # Validate fills after replay. A full-session volume or closing price
     # must never determine which symbols to select at the preceding close.
     active = {(p.symbol, p.trade_date) for p in result.positions}
@@ -429,6 +475,10 @@ def verify_execution(con, result, marks, events):
     }
     for symbol, day in missing:
         start, end = lifetime[symbol]
+        if (symbol, day) in suspended_days and start and start <= day and (not end or day < end):
+            # PIT suspension: the engine carries the last observed close instead
+            # of inventing a suspended bar. No execution is allowed on this day.
+            continue
         if (symbol, day) not in marks or not start or day < start or (end and day >= end):
             raise ValueError(f"unsupported held mark for {symbol} on {day}")
 
@@ -450,7 +500,7 @@ def replay(
         for t in result.trades
     ):
         raise ValueError("execution date or missing-quote violation")
-    verify_execution(con, result, inputs.marks, inputs.events)
+    verify_execution(con, result, inputs.marks, inputs.events, inputs.suspended_days)
     return result
 
 
@@ -555,7 +605,7 @@ def _compare_paths(
     reset_picks = selected([s for w in windows for s in w.reset_signals])
     reports = []
     groups = _market_groups(
-        con, [paths[False], paths[True]], days,
+        con, [paths[False], paths[True]], days, exclude_suspended=True,
         audit_slippage_bps=Decimal(config["slippage_bps"]) if status_audit else None,
     )
     for label, buffer in (("continuous_top20", False), ("continuous_top20_keep40", True)):
@@ -661,7 +711,7 @@ def run(con, *, continuous=False, status_audit=False, release_tag=DEFAULT_RELEAS
         if continuous:
             windows.append(StockWindow(config, test, dates, selection.selected_specs, signals))
         inputs = market_inputs(
-            con, signals, test,
+            con, signals, test, exclude_suspended=True,
             audit_slippage_bps=Decimal(config["slippage_bps"]) if status_audit else None,
         )
         current = replay(con, config, signals, inputs)

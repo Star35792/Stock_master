@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（153 份）
+## 现行有效 `status: current`（154 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -43,7 +43,8 @@ note: >-
 | [`data/20261218-1417-factor-ic-evidence-backfill-complete.md`](data/20261218-1417-factor-ic-evidence-backfill-complete.md) | evidence | 2026-12-18 | — | 因子 IC 证据全量补跑完成的结果记录：有 rank_ic_1d 的因子从 10 个涨到 51 个， 7 个因子域全覆盖，「有值无证据」的原始因子清零。取代 ../data/20261218-1040-data-completion-audit.md 中「10 个因子有 IC 证据」的 过时结论（该文档其余部分仍有效）。 |
 | [`data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md`](data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md) | evidence | 2026-12-26 | — | 步骤 2 动工前的只读核实证据：95 只窗口内退市股在 2022-01-01～2024-04-23 的 security_status_event PIT 快照 24,404/24,404 全覆盖；但最后可交易日 LTD 与 delist_date 相差 1～81 日历日，按摘牌日作回补上界会把停牌空窗写成可交易 bar； 温层 2022-2024 分区 limit_up/limit_down 全为 NULL，依赖 pre_close 推导。 |
 | [`data/20261226-1700-delisted-reason-classification-and-backfill-policy.md`](data/20261226-1700-delisted-reason-classification-and-backfill-policy.md) | evidence | 2026-12-26 | — | 步骤 2 P1-3 的 delist_reason 文档清单落点：95 只窗口内退市股按吸收合并退市 2 只、 主动退市 1 只、强制退市 92 只分类，逐只标注证据等级；不改 schema，raw 批次以 request_params 标签承载。外部证据含中上协 2022 年度退市情况表与深交所终止上市公告。 |
-| [`data/20261226-1730-delisted-daily-backfill-execution-evidence.md`](data/20261226-1730-delisted-daily-backfill-execution-evidence.md) | evidence | 2026-12-26 | — | 步骤 2 数据回补从动工到验收的完整证据：P0-1「仅窗口内」与 L0 ≥0.95 由用户确认， backfill_delisted_daily 完成 95 只窗口内退市股的 raw/market/温层链路； 实施中修复公共写锁的短事务删除行为，并把 31 日探测窗口优化为年度分段； 新温层发布下回放暴露的个股停牌日历缺口属上游步骤 3 的 P1，本步骤不改回测口径。 |
+| [`data/20261226-1730-delisted-daily-backfill-execution-evidence.md`](data/20261226-1730-delisted-daily-backfill-execution-evidence.md) | evidence | 2026-12-26 | — | 步骤 2 数据回补从动工到验收的完整证据：P0-1「仅窗口内」与 L0 ≥0.95 由用户确认， backfill_delisted_daily 完成 95 只窗口内退市股的 raw/market/温层链路； 实施中修复公共写锁的短事务删除行为，并把 31 日探测窗口优化为年度分段； 新温层发布下回放暴露的个股停牌日历缺口属上游步骤 3 的 P1，本步骤不改回测口径； 该缺口后续由 20261226-1835-delisted-replay-pit-suspension-calibration.md 以 PIT 停牌日历闭合， 本文件 §4 记录的「当时中断」仍是历史事实，不再回改正文。 |
+| [`data/20261226-1835-delisted-replay-pit-suspension-calibration.md`](data/20261226-1835-delisted-replay-pit-suspension-calibration.md) | evidence | 2026-12-26 | — | 步骤 3 首轮重跑证据：95 只退市股真正进入时点还原回测，用 PIT 停牌日历修复 #91 中断； reference 组存档净值不变，dynamic 组累计收益由 +0.8526% 变为 -0.8167%； 不合成停牌 bar、不改引擎核心、不宣称 survivorship_bias_resolved。 |
 | [`plans/20261119-1014-operations-recovery-and-index-consistency.md`](plans/20261119-1014-operations-recovery-and-index-consistency.md) | decision | 2026-11-19 | — | — |
 | [`plans/20261119-1448-agent-recovery-and-evidence.md`](plans/20261119-1448-agent-recovery-and-evidence.md) | decision | 2026-11-19 | — | 智能体第四阶段：有限只读重试、精确确认身份查询、原产物绑定及受控恢复。 已整合第二/第三阶段稳定源；默认写关闭，生产全流程仍留到第五阶段。 |
 | [`plans/20261120-0748-agent-result-evidence-and-full-flow.md`](plans/20261120-0748-agent-result-evidence-and-full-flow.md) | decision | 2026-11-20 | — | 智能体第五阶段：写后复查实际产物、事实/缺失/推断三分离、执行观察注入解释上下文， 以及前端结果证据面板与原页面详情入口。默认写关闭；真实模型与浏览器全流程验收留待最后执行。 |
@@ -254,4 +255,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 206 份带时间戳文档。
+合计 207 份带时间戳文档。

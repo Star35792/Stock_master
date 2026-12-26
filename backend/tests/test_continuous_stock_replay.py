@@ -266,7 +266,8 @@ def test_comparison_separates_sizing_and_tax_and_counts_costs_once(monkeypatch):
             quotes, {s: days for s in symbols}, {}, {}, {d: {} for d in days}
         )
 
-    def market_groups(con, groups, days, *, audit_slippage_bps):
+    def market_groups(con, groups, days, *, audit_slippage_bps, exclude_suspended=False):
+        assert exclude_suspended is True  # continuous paths use the PIT suspension calendar
         return [
             market_inputs(con, signals, days, audit_slippage_bps=audit_slippage_bps)
             for signals in groups
@@ -370,7 +371,12 @@ def test_continuous_status_audit_pairs_all_five_paths_and_shares_reads(replay_ma
     con, periods, control = replay_market
     spy = Mock(wraps=con)
     baseline = replay.compare_continuous(spy, periods, DAYS, control)
-    assert not any("security_status_event" in c.args[0] for c in spy.execute.call_args_list)
+    # The execution calendar now reads the PIT status snapshot once, even without
+    # a status audit; nothing else may hit that table on the baseline path.
+    assert sum(
+        "FROM control.market.security_status_event" in c.args[0]
+        for c in spy.execute.call_args_list
+    ) == 1
     spy.reset_mock()
     paired = replay.compare_continuous(
         spy, periods, DAYS, control, status_audit=True, first_audited_reset=control,
@@ -378,7 +384,8 @@ def test_continuous_status_audit_pairs_all_five_paths_and_shares_reads(replay_ma
     sql = [c.args[0] for c in spy.execute.call_args_list]
     assert sum("FROM panel WHERE trade_date" in q for q in sql) == 2
     assert sum("FROM market.daily_bar" in q for q in sql) == 1
-    assert sum("FROM control.market.security_status_event" in q for q in sql) == 2
+    # One PIT calendar read plus one StatusAudit read per account group.
+    assert sum("FROM control.market.security_status_event" in q for q in sql) == 3
     assert len(paired) == 5
     audits = []
     for original, report in zip(baseline, paired, strict=True):
@@ -397,15 +404,17 @@ def test_continuous_status_audit_pairs_all_five_paths_and_shares_reads(replay_ma
     assert len({a["audit_sha256"] for a in audits}) == 5
     assert len({a["observations_sha256"] for a in audits}) == 2
     for audit in audits[:3]:
-        assert audit["blocked_attempts"] == {"status:suspended": 1, "status:st_buy": 1}
+        # A PIT suspended session is removed from the execution calendar, so no
+        # order is attempted there and the policy no longer needs to block it.
+        assert audit["blocked_attempts"] == {"status:st_buy": 1}
         assert audit["baseline_restricted_fills"] == audit["blocked_attempts"]
         assert audit["trades"] == 2 and audit["terminal_market_value"] == 0
     assert audits[1]["total"] > audits[2]["total"]
-    # Keeping A still generates a top-up order after the dividend. A suspension
-    # blocks that buy without removing the position from the previous window.
-    assert audits[3]["blocked_attempts"] == {"status:suspended": 1}
-    assert audits[3]["trades"] == 1 and baseline[3]["trades"] == 2
-    assert audits[3]["terminal_market_value"] == Decimal("998000")
+    # Keeping A still generates a top-up order after the dividend, but the PIT
+    # calendar rolls it to the next tradable session instead of blocking it.
+    assert audits[3]["blocked_attempts"] == {}
+    assert audits[3]["trades"] == 2 and baseline[3]["trades"] == 2
+    assert audits[3]["terminal_market_value"] == Decimal("1008000")
 
 
 def test_grouped_market_inputs_match_isolated_reads_including_original_bands(replay_market):

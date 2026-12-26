@@ -110,6 +110,11 @@ LTD 之后仍有 1,036 个 `suspended` 状态日，`000780.SZ` 窗口内 15 个�
    `delist_date` 改为逐只 LTD，并补测试断言「无持仓、无成交跨 LTD」；
    `observed` 的 `is_suspended IS FALSE` 只作二次守卫，**不承担回补正确性兜底**。
 
+**后续进展（2026-12-26）**：步骤 3 首轮重跑已按第 2 条的 PIT 状态把个股停牌日
+从执行日历剔除（不合成停牌 bar），并把 PIT 证据透传给 `verify_execution`；
+第 4 条的「lifetime 上界改 LTD + 无持仓/成交跨 LTD 断言」**仍未实施**，
+证据见 [步骤 3 首轮重跑证据](../data/20261226-1835-delisted-replay-pit-suspension-calibration.md)。
+
 边界：LTD 代理来自本地状态事件，非交易所公告确认；高 gap 样本（21 只 >30 天）
 在动工前按 [分类清单](../data/20261226-1700-delisted-reason-classification-and-backfill-policy.md)
 的 A 级公告做外部核实，交易类强制退市「不设退市整理期、决定后 15 个交易日内摘牌」

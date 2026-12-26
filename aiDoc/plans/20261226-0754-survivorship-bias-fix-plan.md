@@ -128,6 +128,10 @@ bar 数为 0**，温层 Parquet（`20261021-1800`）抽样 10 只同样 0 条。
 > 金融专家 4 项 P1 的可执行收紧条款（权益转换、LTD 截止、四层验收、回补口径承接）
 > 见 [步骤 3/4 上游 P1 收紧方案](20261226-1705-upstream-p1-tightening-for-steps-3-4.md)；
 > 该文只归档方案与只读证据，不改代码/数据/schema，不宣称 P1 已关闭。
+> 首轮重跑（PIT 停牌日历校准 + 六窗完整回放）见
+> [步骤 3 首轮重跑证据](../data/20261226-1835-delisted-replay-pit-suspension-calibration.md)：
+> 六窗跑通，reference 组存档净值不变，dynamic 组累计收益 +0.8526% → -0.8167%；
+> 4 项 P1 仍未全部关闭。
 
 - 复用 `dynamic_stock_universe.py` 的 `pv16-asof-v1` 实现，在 `delist_date` 与退市股历史日线
   均已补齐的前提下重跑六窗（#89-94 同参数），验证：
