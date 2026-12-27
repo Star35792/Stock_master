@@ -4,6 +4,10 @@
 
 ## 1. 结论
 
+[候选组合最大回撤归因](20261227-0103-stock-drawdown-attribution.md)沿用 260 日训练和波动因子合并权重。对照留存、持仓范围、市场宽度与固定仓位，分别计算各自最深回撤和原候选峰谷间的同期收益。以逐日持仓、成交、除权和现金核对损益。运行 `scripts.research.compare_stock_candidate_risk --summary` 可查看各段回撤、收复日和最大亏损股。四段主情景没有一组同时提高全部区间的收益并降低回撤。
+
+[训练期、持仓范围与权重的净收益对照](20261226-1950-stock-portfolio-horizon-replay.md)使用原 120 日策略、260 日训练窗内的 20 日持有期标签对照和 240／260／280 日训练敏感性试验。开盘到开盘的 20 日标签只取训练窗内 12 个不重叠区间，保留同日同股票的次日收盘对照。合并波动因子只影响打分权重。研究账户持股超过证券存续期而无法估值时，该成本情景整段不可比。运行 `scripts.research.compare_stock_factor_portfolios --summary` 查看四段结果，运行 `scripts.research.verify_stock_factor_freeze` 核验截至 2026-12-25 的两份选参摘要。下一窗两组均未过门槛，日期覆盖检查不改变选参结果。
+
 [动态池因子诊断](20261226-1212-stock-factor-diagnostics.md)沿用 120 日训练、60 日测试和 20 日调仓。在 `backend/` 运行 `uv run --extra backtest python -B -m scripts.research.diagnose_stock_factors`，按调仓日查看 16 项原始因子、当窗入选方向与综合分。次日开盘至第 21 日开盘为主持有期，收盘多周期、隔夜和日内标签用于对照。五组及前 20 名由信号日决定，缺价不补位。扣除行业、Beta、波动和成交额后，综合分同样本持有期 RankIC 从 0.0784 降到 0.0219。市值仅在有同日同价记录的子样本单独检验。所有控制项和远期收益只用于诊断。
 
 [动态池风险筛选与留存复核](20261226-0333-stock-risk-filter-comparison.md)在同一训练闸门、连续账户和成交假设下比较原 Top 20、前 40 留存、风险筛选与市场宽度减仓。运行 `scripts.research.compare_stock_risk_filters --period recent --summary` 可查看净收益、回撤和分窗差异。只在完全缺前收及双侧价带时，按上一交易所开市日的同证券可信收盘价做执行敏感性检验。缺成交或无法结算的账户不参与差值计算。四个可比较区间的留存收益均有小幅改善，仍须独立前向观察。
