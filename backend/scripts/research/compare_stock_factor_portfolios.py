@@ -110,7 +110,7 @@ def capacity(con, trades):
 
 
 def evaluate(
-    con, path, windows, *, attribution_windows=None,
+    con, path, windows, *, attribution_windows=None, checked_conflicts=None,
     include_legs=False, include_symbols=False,
 ):
     if (include_legs or include_symbols) and attribution_windows is None:
@@ -138,6 +138,10 @@ def evaluate(
     if inputs.audit is None:
         raise ValueError("missing status audit")
     inferred = inputs.audit.with_adjacent_closes(inputs.quotes, inputs.events, days)
+    if checked_conflicts is not None:
+        inferred = inferred.with_checked_conflicts(
+            checked_conflicts, inputs.quotes, inputs.events, days
+        )
     suspended_hash = replay.digest(sorted(inputs.suspended_days))
     for scenario, (terms, tax) in costs.items():
         record = reports[scenario]
@@ -161,6 +165,8 @@ def evaluate(
             status_audit=policy.report(inputs.quotes, None, result),
             execution_events_sha256=replay.digest(result.execution_events),
         )
+        if checked_conflicts is not None:
+            record["conflict_activity"] = policy.conflict_activity(result)
         if attribution_windows is not None:
             unknown = policy.unknown_targets(result)
             attempts = record["status_audit"]["blocked_attempts"].get("status:unknown", 0)

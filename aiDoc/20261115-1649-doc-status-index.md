@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（159 份）
+## 现行有效 `status: current`（160 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -191,6 +191,7 @@ note: >-
 | [`research/20261226-1212-stock-factor-diagnostics.md`](research/20261226-1212-stock-factor-diagnostics.md) | evidence | 2026-12-26 | — | 只读研究。固定四段动态股票池与训练闸门，按调仓日诊断排序、毛收益分层及风格暴露。 市值仅供后采敏感性分析。未证明历史可得性、可交易性或策略净收益改善。 |
 | [`research/20261226-1950-stock-portfolio-horizon-replay.md`](research/20261226-1950-stock-portfolio-horizon-replay.md) | evidence | 2026-12-26 | — | 固定退市回补发布的 13 组历史探索。下一窗只锁定两份未过门槛的训练结果和研究规则。 使用本机日期命名，冻结时刻按上海时间另列。无可比前向收益，不改变正式策略。 |
 | [`research/20261227-0103-stock-drawdown-attribution.md`](research/20261227-0103-stock-drawdown-attribution.md) | evidence | 2026-12-27 | — | 只读研究。对照固定 260 日候选在相同历史上的回撤、留存、市场宽度减仓和固定仓位。 未修改原训练门槛、下一窗冻结结果或默认账户。 |
+| [`research/20261227-1112-stock-status-lineage.md`](research/20261227-1112-stock-status-lineage.md) | evidence | 2026-12-27 | — | 只读核对原始行情与事后状态。对照仅在最近四窗运行，状态冲突日没有成交或受阻尝试。 不修改历史行情、市场状态、默认执行策略和下一窗冻结结果。 |
 
 ## 一次性快照 `status: snapshot`（13 份）
 
@@ -261,4 +262,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 213 份带时间戳文档。
+合计 214 份带时间戳文档。

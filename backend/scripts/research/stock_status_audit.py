@@ -10,6 +10,7 @@ from itertools import batched, chain, groupby
 
 from app.backtest.tradability import AShareTradabilityPolicy, TradabilityCheck
 from app.market.price_limit import derive_price_limits
+from app.repositories.market.status_lineage import bar_identity
 from app.repositories.research_read import WarmResearchReadRepository
 
 Key = tuple[str, date]
@@ -29,7 +30,7 @@ def _digest(items) -> str:
     return digest.hexdigest()
 
 
-def _read_status(cursor, calendar_keys, *, incomplete=None):
+def _read_status(cursor, calendar_keys, *, incomplete=None, identities=None):
     """Hash all ordered observations, keeping only one status per execution key."""
     status = dict.fromkeys(calendar_keys, "unknown")
     sources = Counter()
@@ -42,7 +43,9 @@ def _read_status(cursor, calendar_keys, *, incomplete=None):
         for key, group in groupby(rows, key=lambda row: row[:2]):
             states = set()
             missing = False
+            count = 0
             for row in group:
+                count += 1
                 _, _, state, source, batch = row
                 states.add(state)
                 sources[source] += 1
@@ -56,6 +59,8 @@ def _read_status(cursor, calendar_keys, *, incomplete=None):
                     status[key] = "conflict"
                 elif not missing:
                     status[key] = next(iter(states))
+                    if identities is not None and count == 1:
+                        identities[key] = source, batch
                 elif incomplete is not None:
                     incomplete.add(key)
 
@@ -113,8 +118,9 @@ class StatusAudit(AShareTradabilityPolicy):
             ORDER BY ALL
         """, [sorted(calendar), start, end])
         self.incomplete = set()
+        identities = {}
         self.status, source_evidence = _read_status(
-            cursor, keys, incomplete=self.incomplete
+            cursor, keys, incomplete=self.incomplete, identities=identities
         )
         # Take the supplied snapshot before the baseline synthesizes missing limits.
         # Standalone audits can still read an unenriched snapshot directly.
@@ -127,6 +133,7 @@ class StatusAudit(AShareTradabilityPolicy):
             if len(stored_quotes) != len(quotes):
                 raise ValueError("duplicate trusted quote in stock status audit")
         self.bands = {}
+        self.treatment_conflicts = {}
         for key in keys:
             symbol, day = key
             state = self.status[key]
@@ -138,6 +145,9 @@ class StatusAudit(AShareTradabilityPolicy):
                         {"normal", "none"} if state == "normal" else {"st", "*st", "star_st"}
                     )
                 ):
+                    if not bar.is_suspended:
+                        # Enrichment mutates the input bars after this constructor returns.
+                        self.treatment_conflicts[key] = (state, copy(bar), identities.get(key))
                     state = "conflict"
                     self.status[key] = state
             self.bands[key] = _limits(bar, events.get(day, {}).get(symbol), state)
@@ -212,6 +222,90 @@ class StatusAudit(AShareTradabilityPolicy):
             ),
         }
         return scenario
+
+    def with_checked_conflicts(self, checked, quotes, events, sessions):
+        """Post-hoc sensitivity on an already frozen adjacent-close policy only."""
+        if "adjacent_sha256" not in self.evidence or "reclassified" in self.evidence:
+            raise ValueError("expected the original adjacent-close scenario")
+        matches = self.treatment_conflicts.keys() & checked.keys()
+        if not matches:
+            return self
+        if not sessions or sessions != sorted(set(sessions)):
+            raise ValueError("expected ordered unique exchange sessions")
+        previous = dict(zip(sessions[1:], sessions, strict=False))
+        trial = copy(self)
+        trial.status = self.status.copy()
+        trial.bands = self.bands.copy()
+        changed = []
+        for key in sorted(matches):
+            symbol, day = key
+            state, stored, identity = self.treatment_conflicts[key]
+            decision = checked[key]
+            if (
+                self.status[key] != "conflict" or decision.event_state != state
+                or identity != (decision.event_source, decision.event_batch)
+                or bar_identity(stored) != decision.quote
+            ):
+                raise ValueError("stale conflict evidence")
+            prior_key = symbol, previous.get(day)
+            prior = quotes.get(prior_key)
+            if (
+                prior is None or (prior.symbol, prior.trade_date) != prior_key
+                or prior.is_suspended is not False or prior.is_suspect is not False
+                or prior.quality_status != "trusted"
+                or not all(
+                    v and v > 0 for v in (prior.open, prior.close, prior.volume, prior.amount)
+                )
+                or (stored.pre_close is not None and stored.pre_close != prior.close)
+            ):
+                continue
+            # A directly stored reference must agree with the prior trusted mark.
+            # A missing one has the same status gate as with_adjacent_closes.
+            if self.status.get(prior_key) not in {"normal", *_ST} and (
+                stored.pre_close is None or prior_key not in self.treatment_conflicts
+            ):
+                continue
+            bar = copy(stored)
+            bar.limit_up = bar.limit_down = bar.special_treatment_status = None
+            bar.pre_close = prior.close
+            kind, upper, lower = _limits(bar, events.get(day, {}).get(symbol), state)
+            if not upper or not lower:
+                continue
+            trial.status[key] = state
+            trial.bands[key] = ("checked_" + kind, upper, lower)
+            changed.append((key, state, identity, prior.trade_date, prior.close))
+        if not changed:
+            return self
+        # Do not rerun adjacent-close inference on dates outside this set.
+        trial.evidence = {
+            **self.evidence,
+            "states": dict(Counter(trial.status.values())),
+            "bands": dict(Counter(v[0] for v in trial.bands.values())),
+            "reclassified": len(changed),
+            "reclassified_sha256": _digest(changed),
+            "inputs_sha256": _digest((k, trial.status[k], v) for k, v in trial.bands.items()),
+        }
+        return trial
+
+    def conflict_activity(self, scenario) -> dict:
+        """Separate opportunities on the execution calendar from actual order attempts."""
+        conflicts = self.treatment_conflicts
+        blocks = Counter(
+            event.reason for event in scenario.execution_events
+            if event.status in {"retry_scheduled", "blocked_final"}
+            and (event.symbol, event.trade_date) in conflicts
+        )
+        fills = Counter(
+            trade.side for trade in scenario.trades
+            if (trade.symbol, trade.trade_date) in conflicts
+        )
+        return dict(
+            calendar_keys=len(conflicts),
+            by_symbol=dict(Counter(symbol for symbol, _ in conflicts)),
+            reclassified=self.evidence.get("reclassified", 0),
+            blocked_attempts=dict(blocks),
+            fills=dict(fills),
+        )
 
     def unknown_targets(self, scenario) -> dict:
         """Group unknown-status attempts by the original target, including sell retries."""

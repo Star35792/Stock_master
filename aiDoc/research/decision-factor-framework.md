@@ -4,6 +4,8 @@
 
 ## 1. 结论
 
+[日线与状态冲突对照](20261227-1112-stock-status-lineage.md)把全市场证据、账户日历命中和实际订单分开核对。运行 `scripts.research.compare_stock_status_lineage` 可重放最近四窗。对照只在执行阶段按当日市场状态重建符合条件的价带，保持 ST 禁买。两账户三档成本的逐笔成交与权益摘要相同，默认冲突阻断和冻结选参不变。
+
 [沪深状态增量前后对照](../data/20261227-0616-baostock-daily-status-refresh.md)显示，主库状态补录会改变执行日历和状态摘要。复核同一温层上的研究结论时，同时记录状态观测、停牌日历、成交和权益摘要。此次最近四窗两组账户三档成本的交易及净值均未改变，补录状态仍按后采证据处理。
 
 [目标市场范围与状态缺口](20261227-0115-stock-target-market-scope.md)对照全市场候选与仅沪深目标。两组沿用完整截面打分，选择阶段才按信号日代码过滤，各自发出退出指令，执行遭拒后不补位。在 `backend/` 运行 `uv run --extra backtest python -B -m scripts.research.compare_stock_candidate_risk --scope-check`，按证券和原信号日核对未知尝试与最终结果。状态未知仍阻断执行，补入其他股票的收益不用于估算缺数据造成的损失。
