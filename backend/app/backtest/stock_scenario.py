@@ -5,6 +5,10 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 
+class UnsettledStockAction(ValueError):
+    """This account held a distribution the stock scenario cannot settle."""
+
+
 @dataclass(frozen=True)
 class ExDateEvent:
     cash_per_share: Decimal
@@ -41,9 +45,9 @@ class StockReplayScenario:
             if not held:
                 continue
             if symbol not in quoted:
-                raise ValueError(f"missing ex-date quote for {symbol} on {day}")
+                raise UnsettledStockAction(f"missing ex-date quote for {symbol} on {day}")
             if event.kind not in {"cash_dividend", "bonus_share", "mixed"}:
-                raise ValueError(f"unsupported held action for {symbol} on {day}")
+                raise UnsettledStockAction(f"unsupported held action for {symbol} on {day}")
             if (
                 not event.cash_per_share.is_finite()
                 or event.cash_per_share < 0
@@ -55,7 +59,9 @@ class StockReplayScenario:
                 raise ValueError(f"incomplete distribution for {symbol} on {day}")
             extra = held * event.extra_shares
             if extra != extra.to_integral_value():
-                raise ValueError(f"unresolved fractional distribution for {symbol} on {day}")
+                raise UnsettledStockAction(
+                    f"unresolved fractional distribution for {symbol} on {day}"
+                )
             quantities[symbol] += int(extra)
             gross = (held * event.cash_per_share).quantize(Decimal("0.01"), ROUND_HALF_UP)
             tax = (gross * self.tax_rate).quantize(Decimal("0.01"), ROUND_HALF_UP)

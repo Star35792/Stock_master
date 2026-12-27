@@ -20,7 +20,7 @@ from app.backtest import (
 )
 from app.backtest.curve_stitch import stitch_equity_curves, window_cost_summary_from_trades
 from app.backtest.rebalance import select_rebalance_dates
-from app.backtest.stock_scenario import ExDateEvent, StockReplayScenario
+from app.backtest.stock_scenario import ExDateEvent, StockReplayScenario, UnsettledStockAction
 from app.market.price_limit import derive_price_limits
 from app.portfolio import PortfolioConstraints
 from app.repositories.market import IndustryInterval, resolve_industries_by_date
@@ -91,7 +91,9 @@ def warm_daily_bar_view(store: WarmLayerStore, release_tag: str) -> str:
     return row[0]
 
 
-def verified_files(store: WarmLayerStore, release_tag: str) -> dict[str, str]:
+def verified_files(
+    store: WarmLayerStore, release_tag: str, *, schema: str = "market"
+) -> dict[str, str]:
     """Verify every Parquet file the warm view reads, across the entire lineage.
 
     The old helper checked only the 2022-2024 partitions of one release, while
@@ -99,7 +101,7 @@ def verified_files(store: WarmLayerStore, release_tag: str) -> dict[str, str]:
     checksum set smaller than the read set leaves ``market_sha256`` unable to
     attest to the actual inputs.
     """
-    globs = store.table_globs("market", "daily_bar", release_tag)
+    globs = store.table_globs(schema, "daily_bar", release_tag)
     if not globs:
         raise ValueError(f"no warm daily_bar layers for release {release_tag}")
     files: dict[str, str] = {}
@@ -116,19 +118,19 @@ def verified_files(store: WarmLayerStore, release_tag: str) -> dict[str, str]:
         }
         paths = sorted(layer.rglob("*.parquet"))
         if {p.relative_to(layer).as_posix() for p in paths} != set(expected):
-            raise ValueError(f"incomplete historical market partitions in {tag}")
+            raise ValueError(f"incomplete historical {schema} partitions in {tag}")
         for path in paths:
             key = path.relative_to(layer).as_posix()
             with path.open("rb") as fh:
                 actual = hashlib.file_digest(fh, "sha256").hexdigest()
             if actual != expected[key]:
-                raise ValueError(f"market checksum mismatch for {tag}/{key}")
+                raise ValueError(f"{schema} checksum mismatch for {tag}/{key}")
             files[path.as_posix()] = actual
             historical += key.startswith(
                 ("trade_year=2022/", "trade_year=2023/", "trade_year=2024/")
             )
     if not historical:
-        raise ValueError("incomplete historical market partitions")
+        raise ValueError(f"incomplete historical {schema} partitions")
     return files
 
 
@@ -151,9 +153,9 @@ def check_baseline_anchor(store: WarmLayerStore, release_tag: str) -> None:
         raise ValueError("baseline anchor outside the warm release lineage")
 
 
-def prepare(con, store: WarmLayerStore, release_tag: str):
+def prepare_market(con, store: WarmLayerStore, release_tag: str, start: date, end: date):
     check_baseline_anchor(store, release_tag)
-    con.execute("""
+    con.execute(f"""
         ATTACH 'data/stock_master.duckdb' AS control (READ_ONLY);
         ATTACH 'data/research.duckdb' AS history (READ_ONLY);
         CREATE SCHEMA market;
@@ -161,17 +163,26 @@ def prepare(con, store: WarmLayerStore, release_tag: str):
         CREATE VIEW market.corporate_action AS FROM control.market.corporate_action;
         CREATE VIEW security AS FROM control.market.security;
         CREATE VIEW actions AS FROM market.corporate_action
-            WHERE ex_date BETWEEN '2022-01-01' AND '2024-04-23';
+            WHERE ex_date BETWEEN '{start.isoformat()}' AND '{end.isoformat()}';
         CREATE VIEW sessions AS
             SELECT trade_date, row_number() OVER (ORDER BY trade_date) AS seq
             FROM market.trading_calendar WHERE exchange='SH' AND is_open
-              AND trade_date BETWEEN '2022-01-01' AND '2024-04-23'
+              AND trade_date BETWEEN '{start.isoformat()}' AND '{end.isoformat()}'
     """)
     con.execute(warm_daily_bar_view(store, release_tag))
+
+
+def prepare(con, store: WarmLayerStore, release_tag: str):
+    prepare_market(con, store, release_tag, date(2022, 1, 1), date(2024, 4, 23))
+    return reference_days(con)
+
+
+def reference_days(con):
     days = [
         r[0]
         for r in con.execute(
-            "SELECT trade_date FROM sessions WHERE trade_date>='2022-05-05' ORDER BY 1"
+            "SELECT trade_date FROM market.trading_calendar WHERE exchange='SH' AND is_open "
+            "AND trade_date BETWEEN '2022-05-05' AND '2024-04-23' ORDER BY 1"
         ).fetchall()
     ]
     if len(days) != 480 or len(set(days)) != 480:
@@ -179,15 +190,15 @@ def prepare(con, store: WarmLayerStore, release_tag: str):
     return days
 
 
-def control_digest(con):
+def control_digest(con, start=date(2022, 1, 1), end=date(2024, 4, 23)):
     queries = [
         "SELECT exchange,trade_date,is_open FROM market.trading_calendar "
-        "WHERE trade_date BETWEEN '2022-01-01' AND '2024-04-23'",
+        f"WHERE trade_date BETWEEN '{start.isoformat()}' AND '{end.isoformat()}'",
         "SELECT symbol,security_type,list_date,delist_date FROM security",
         "SELECT symbol,ex_date,action_type,cash_dividend,bonus_share_ratio,transfer_share_ratio,"
         "rights_issue_ratio,rights_issue_price,split_ratio,source_name FROM actions",
         "SELECT symbol,effective_from,effective_to,industry,source_name "
-        "FROM control.market.security_industry_history WHERE effective_from<='2024-04-23'",
+        f"FROM control.market.security_industry_history WHERE effective_from<='{end.isoformat()}'",
         "SELECT id,parameters FROM history.strategy.backtest_run WHERE id BETWEEN 89 AND 94",
     ]
     return digest([digest(con.execute(q + " ORDER BY ALL").fetchall()) for q in queries])
@@ -312,17 +323,17 @@ def tradable_calendar(calendar, suspended):
 
 def market_inputs(
     con, signals, test, *, audit_slippage_bps: Decimal | None = None,
-    exclude_suspended: bool = False,
+    exclude_suspended: bool = False, defer_action_checks: bool = False,
 ) -> ReplayInputs:
     return _market_groups(
         con, [signals], test, audit_slippage_bps=audit_slippage_bps,
-        exclude_suspended=exclude_suspended,
+        exclude_suspended=exclude_suspended, defer_action_checks=defer_action_checks,
     )[0]
 
 
 def _market_groups(
     con, groups, test, *, audit_slippage_bps: Decimal | None,
-    exclude_suspended: bool = False,
+    exclude_suspended: bool = False, defer_action_checks: bool = False,
 ) -> list[ReplayInputs]:
     """Read the union once. Account calendars, status evidence and exposures stay separate."""
     repo = WarmResearchReadRepository(con)
@@ -350,6 +361,12 @@ def _market_groups(
     actions = repo.list_corporate_actions(**bounds)
     for a in actions:
         if a.symbol in events[a.ex_date] or a.ex_date not in calendar[a.symbol]:
+            if defer_action_checks and a.ex_date in test:
+                # The symbol union spans the entire period. Preserve an explicit
+                # blocker for apply_at_open (held) and verify_execution (fills),
+                # even when this name was only selected in a different month.
+                events[a.ex_date][a.symbol] = ExDateEvent(Decimal(), Decimal(), "unsupported")
+                continue
             raise ValueError(f"ambiguous ex date for {a.symbol} on {a.ex_date}")
         kind = "unsupported" if a.rights_issue_ratio or a.split_ratio else a.action_type
         event = ExDateEvent(
@@ -434,6 +451,10 @@ def engine(config, *, tradability_policy=None):
     )
 
 
+class UnresolvedStockMark(ValueError):
+    """Actual stock exposure cannot be valued over a gap or past its lifetime."""
+
+
 def verify_execution(con, result, marks, events, suspended_days=frozenset()):
     # Validate fills after replay. A full-session volume or closing price
     # must never determine which symbols to select at the preceding close.
@@ -442,6 +463,13 @@ def verify_execution(con, result, marks, events, suspended_days=frozenset()):
     exposed = active | fills
     if not exposed:
         return
+    # An ambiguous ex day may also be absent from the factor panel. Report the
+    # specific settlement blocker, never a successful fill or a generic gap.
+    for s, d in sorted(fills):
+        if s in events.get(d, {}) and events[d][s].kind not in {
+            "cash_dividend", "bonus_share", "mixed"
+        }:
+            raise UnsettledStockAction(f"execution on unsupported ex date for {s} on {d}")
     symbols = sorted({s for s, _ in exposed})
     days = [d for _, d in exposed]
     eligible = set(
@@ -455,12 +483,6 @@ def verify_execution(con, result, marks, events, suspended_days=frozenset()):
     )
     if not fills.issubset(eligible) or not fills.isdisjoint(marks):
         raise ValueError("execution without an eligible trusted stock bar")
-    if any(
-        events[d][s].kind not in {"cash_dividend", "bonus_share", "mixed"}
-        for s, d in fills
-        if s in events.get(d, {})
-    ):
-        raise ValueError("execution on unsupported ex date")
     missing = active - eligible
     if not missing:
         return
@@ -473,14 +495,14 @@ def verify_execution(con, result, marks, events, suspended_days=frozenset()):
             [sorted({s for s, _ in missing})],
         ).fetchall()
     }
-    for symbol, day in missing:
+    for symbol, day in sorted(missing, key=lambda key: (key[1], key[0])):
         start, end = lifetime[symbol]
         if (symbol, day) in suspended_days and start and start <= day and (not end or day < end):
             # PIT suspension: the engine carries the last observed close instead
             # of inventing a suspended bar. No execution is allowed on this day.
             continue
         if (symbol, day) not in marks or not start or day < start or (end and day >= end):
-            raise ValueError(f"unsupported held mark for {symbol} on {day}")
+            raise UnresolvedStockMark(f"unsupported held mark for {symbol} on {day}")
 
 
 def replay(

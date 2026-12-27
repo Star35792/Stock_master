@@ -42,18 +42,28 @@ HISTORY = {
 }
 
 
-def build_history(con: duckdb.DuckDBPyConnection) -> None:
+def build_history(
+    con: duckdb.DuckDBPyConnection, *, break_ambiguous_actions: bool = False,
+    include_label_bars: bool = False,
+) -> None:
     """Inputs are market.daily_bar, security, sessions and actions views."""
     # An incomplete rights record cannot justify a zero adjustment. Only
     # break the series on that date, never remove the security's past rows.
-    con.execute("""
-        CREATE TEMP VIEW invalid_rights AS
+    invalid_events = """
         SELECT symbol, ex_date FROM actions WHERE action_type='rights_issue'
           AND (coalesce(rights_issue_ratio, 0)<=0 OR coalesce(rights_issue_price, 0)<=0)
-    """)
+    """
+    if break_ambiguous_actions:
+        # Don't guess a combined distribution. Break both the return pair and
+        # all trailing windows here. Execution still rejects ambiguous events.
+        invalid_events += """
+            UNION ALL SELECT symbol, ex_date FROM actions
+            GROUP BY symbol, ex_date HAVING count(*) > 1
+        """
+    con.execute("CREATE TEMP VIEW invalid_events AS " + invalid_events)
     con.execute("""
         CREATE TEMP TABLE observed AS
-        SELECT b.symbol, b.trade_date, b.close, b.volume, b.amount, b.security_type,
+        SELECT b.symbol, b.trade_date, b.open, b.close, b.volume, b.amount, b.security_type,
                s.seq - row_number() OVER (
                    PARTITION BY b.symbol ORDER BY b.trade_date
                ) AS segment
@@ -65,7 +75,7 @@ def build_history(con: duckdb.DuckDBPyConnection) -> None:
           AND b.adjust_type='none' AND b.quality_status='trusted'
           AND NOT coalesce(b.is_suspect, false) AND b.is_suspended IS FALSE
           AND b.close>0 AND b.open>0 AND b.volume>0 AND b.amount>0
-          AND NOT EXISTS (SELECT 1 FROM invalid_rights r
+          AND NOT EXISTS (SELECT 1 FROM invalid_events r
                           WHERE r.symbol=b.symbol AND r.ex_date=b.trade_date)
     """)
     if con.execute("""
@@ -120,6 +130,17 @@ def build_history(con: duckdb.DuckDBPyConnection) -> None:
         FROM observed b ASOF LEFT JOIN adjustments a
           ON b.symbol=a.symbol AND b.trade_date>=a.effective
     """)
+    if include_label_bars:
+        # Retain the same eligible rows, segments and ex-date multipliers for
+        # open-based research targets. Turnover is only used for post-fill audits.
+        con.execute("""
+            CREATE TEMP TABLE label_bars AS
+            SELECT b.symbol, b.trade_date, s.seq, b.segment, b.amount,
+                   CAST(b.open AS DECIMAL(14,4)) * coalesce(a.multiplier, 1) AS adjusted_open
+            FROM observed b JOIN sessions s USING (trade_date)
+            ASOF LEFT JOIN adjustments a
+              ON b.symbol=a.symbol AND b.trade_date>=a.effective
+        """)
     con.execute("DROP TABLE observed")
     con.execute(_metrics_sql(list(KNOWN_FACTORS), continuous=True))
     con.execute("DROP TABLE base")
@@ -245,6 +266,34 @@ def decisions(
     return path.signals, sizes
 
 
+def _factor_names(specs: list[FactorScoreSpec]) -> list[str]:
+    names = [s.factor_name for s in specs]
+    if not names or not set(names).issubset(KNOWN_FACTORS):
+        raise ValueError("invalid historical factor specification")
+    return names
+
+
+def rank_day(con, specs: list[FactorScoreSpec], day: date, strategy: MultiFactorStrategy):
+    """Score the whole signal-day cross section before any portfolio filters."""
+    names = _factor_names(specs)
+    rows = con.execute(
+        f"SELECT symbol, {', '.join(names)} FROM panel WHERE trade_date=? ORDER BY symbol",
+        [day],
+    ).fetchall()
+    frame = StrategyFactorFrame(
+        as_of_date=day,
+        rows_by_factor={
+            spec: tuple(StrategyFactorObservation(r[0], day, r[i]) for r in rows
+                        if r[i] is not None)
+            for i, spec in enumerate(specs, 1)
+        },
+    )
+    ranking = strategy._rank_frame(frame, {r[0]: "stock" for r in rows})
+    if not ranking.scores:
+        raise ValueError(f"empty decision pool on {day}")
+    return ranking
+
+
 def append_decisions(
     con,
     specs: list[FactorScoreSpec],
@@ -255,27 +304,11 @@ def append_decisions(
     """Rank once per date. Only selection and exits depend on a path's prior targets."""
     plain = MultiFactorStrategy(top_n=top_n, allowed_security_types={"stock"})
     buffered = _RankBufferStrategy(top_n=top_n, allowed_security_types={"stock"})
-    names = [s.factor_name for s in specs]
-    if not names or not set(names).issubset(KNOWN_FACTORS):
-        raise ValueError("invalid historical factor specification")
+    if not dates:
+        _factor_names(specs)
     sizes = []
     for day in dates:
-        rows = con.execute(
-            f"SELECT symbol, {', '.join(names)} FROM panel WHERE trade_date=? ORDER BY symbol",
-            [day],
-        ).fetchall()
-        frame = StrategyFactorFrame(
-            as_of_date=day,
-            rows_by_factor={
-                spec: tuple(StrategyFactorObservation(r[0], day, r[i]) for r in rows
-                            if r[i] is not None)
-                for i, spec in enumerate(specs, 1)
-            },
-        )
-        security_types = {r[0]: "stock" for r in rows}
-        ranking = plain._rank_frame(frame, security_types)
-        if not ranking.scores:
-            raise ValueError(f"empty decision pool on {day}")
+        ranking = rank_day(con, specs, day, plain)
         sizes.append(len(ranking.scores))
         for path in paths:
             strategy = buffered if path.rank_buffer else plain

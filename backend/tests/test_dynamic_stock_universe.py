@@ -9,6 +9,7 @@ from app.backtest import DailyEventBacktestEngine, TargetWeightSignal
 from app.backtest.stock_scenario import ExDateEvent, StockReplayScenario
 from app.factors.rank_ic import rank_information_coefficient
 from app.portfolio import PortfolioConstraints
+from app.services.training_factor_selector import InsufficientTrainingFactors
 from app.strategies import FactorScoreSpec
 from scripts.research import dynamic_stock_universe as universe
 from scripts.research.dynamic_stock_universe import (
@@ -118,6 +119,19 @@ def test_incomplete_rights_break_history_on_ex_date_only():
             SELECT seq,ret_1d IS NULL FROM panel WHERE symbol='A'
             AND seq BETWEEN 66 AND 68 ORDER BY seq
         """).fetchall() == [(66, False), (68, True)]
+
+
+def test_conflicting_actions_break_only_the_ex_session_and_require_new_history():
+    with duckdb.connect() as con:
+        _history_inputs(con, 75)
+        con.execute("INSERT INTO actions SELECT * REPLACE (0.16 AS cash_dividend) FROM actions")
+        build_history(con, break_ambiguous_actions=True)
+        assert con.execute("FROM adjustments").fetchall() == []
+        assert con.execute("""
+            SELECT seq,ret_1d IS NULL,momentum_5 IS NULL FROM panel
+            WHERE symbol='A' AND seq IN (66,67,68,72,73) ORDER BY seq
+        """).fetchall() == [(66, False, False), (68, True, True), (72, False, True),
+                           (73, False, False)]
 
 
 def test_adjustments_preserve_symbol_dates_exponents_and_unrounded_running_product():
@@ -233,7 +247,7 @@ def test_overlapping_windows_do_not_share_the_final_forward_label():
     values[DAYS[59]] = Decimal("-1")
     assert select_window(specs, evidence, DAYS[:60]) == chosen
     assert chosen.stats[0].observations == 59
-    with pytest.raises(ValueError, match="fewer than 3"):
+    with pytest.raises(InsufficientTrainingFactors, match="fewer than 3"):
         select_window(specs[:2], evidence, DAYS[:60])
 
 

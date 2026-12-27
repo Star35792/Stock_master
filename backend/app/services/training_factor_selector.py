@@ -44,6 +44,10 @@ POLICY_VERSION = "training_ic_v1"
 _QUANT = Decimal("0.0000000001")
 
 
+class InsufficientTrainingFactors(ValueError):
+    """The selection gate rejected this window, distinct from malformed inputs."""
+
+
 @dataclass(frozen=True)
 class TrainingSelectionPolicy:
     """Pre-registered selection policy; every field enters the config hash."""
@@ -413,7 +417,7 @@ def _select_from_daily_ics(
         survivors = survivors[: policy.top_k]
     if len(survivors) < policy.min_surviving_factors:
         detail = "; ".join(f"{stat.factor_name}: {stat.reason or stat.decision}" for stat in stats)
-        raise ValueError(
+        raise InsufficientTrainingFactors(
             "training window selection left fewer than "
             f"{policy.min_surviving_factors} surviving factors "
             f"({len(survivors)} survived between "

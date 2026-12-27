@@ -8,10 +8,15 @@ import duckdb
 import pytest
 
 from app.backtest import AShareCostFeeModel, DailyEventBacktestEngine, TargetWeightSignal
-from app.backtest.stock_scenario import ExDateEvent, StockReplayScenario
+from app.backtest.stock_scenario import (
+    ExDateEvent,
+    StockReplayScenario,
+    UnsettledStockAction,
+)
 from app.portfolio import PortfolioConstraints
 from app.strategies import FactorScoreSpec, MultiFactorStrategy
 from scripts.research import replay_dynamic_stock_pool as replay
+from scripts.research.compare_stock_risk_filters import evaluate
 from scripts.research.continuous_stock_replay import (
     FEE_RATES,
     StockWindow,
@@ -365,6 +370,55 @@ def replay_market():
             replay.market_inputs(con, first.reset_signals, first.days),
         )
         yield con, periods, control
+
+
+@pytest.mark.parametrize("suspended", [True, False])
+def test_deferred_action_checks_fail_on_actual_exposure(replay_market, suspended):
+    con, periods, _ = replay_market
+    a = periods[0].reset_signals[0]
+    if suspended:
+        con.execute("UPDATE market.corporate_action SET ex_date=?", [DAYS[3]])
+    else:
+        con.execute("INSERT INTO market.corporate_action FROM market.corporate_action")
+    day = DAYS[3] if suspended else DAYS[2]
+    with pytest.raises(ValueError, match="ambiguous ex date"):
+        replay.market_inputs(con, [a], DAYS, exclude_suspended=True)
+    inputs = replay.market_inputs(
+        con, [a], DAYS, exclude_suspended=True, defer_action_checks=True,
+    )
+    assert inputs.events[day][a.symbol].kind == "unsupported"
+    with pytest.raises(ValueError, match="unsupported held action|missing ex-date quote"):
+        replay.replay(con, periods[0].config, [a], inputs)
+    if not suspended:
+        con.execute("DELETE FROM panel WHERE symbol=? AND trade_date=?", [a.symbol, day])
+        with pytest.raises(UnsettledStockAction, match="execution on unsupported"):
+            replay.replay(con, periods[0].config, [replace(a, signal_date=DAYS[1])], inputs)
+    late = replace(a, signal_date=day)
+    assert replay.replay(con, periods[0].config, [late], inputs).trades[0].trade_date > day
+
+
+def test_fractional_shares_block_only_the_account_that_actually_held_them(replay_market):
+    con, periods, _ = replay_market
+    a = periods[0].reset_signals[0]
+    path = SelectionPath(signals=[a])
+    con.execute("""
+        ALTER TABLE market.corporate_action ALTER bonus_share_ratio TYPE DECIMAL(18,8);
+        UPDATE market.corporate_action SET action_type='bonus_share',
+            cash_dividend=0, bonus_share_ratio=0.00000001
+    """)
+    con.execute("""
+        UPDATE control.market.security_status_event SET status='st'
+        WHERE symbol=? AND trade_date=?
+    """, [a.symbol, DAYS[1]])
+    result = evaluate(con, periods, path, replay.selected(path.signals))
+    assert set(result["base"]) == {"blocked", "signals_sha256"}
+    assert "fractional distribution" in result["base"]["blocked"]
+    for key in ("stored", "adjacent", "stress"):
+        assert result[key]["no_fills"]
+        assert result[key]["status_audit"]["baseline_restricted_fills"] is None
+    con.execute("UPDATE control.market.security_status_event SET status='normal'")
+    blocked = evaluate(con, periods, path, replay.selected(path.signals))
+    assert all("blocked" in account and "total" not in account for account in blocked.values())
 
 
 def test_continuous_status_audit_pairs_all_five_paths_and_shares_reads(replay_market):

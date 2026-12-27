@@ -3,6 +3,7 @@
 import hashlib
 import json
 from collections import Counter
+from copy import copy
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import batched, chain, groupby
@@ -28,7 +29,7 @@ def _digest(items) -> str:
     return digest.hexdigest()
 
 
-def _read_status(cursor, calendar_keys):
+def _read_status(cursor, calendar_keys, *, incomplete=None):
     """Hash all ordered observations, keeping only one status per execution key."""
     status = dict.fromkeys(calendar_keys, "unknown")
     sources = Counter()
@@ -55,6 +56,8 @@ def _read_status(cursor, calendar_keys):
                     status[key] = "conflict"
                 elif not missing:
                     status[key] = next(iter(states))
+                elif incomplete is not None:
+                    incomplete.add(key)
 
     fingerprint = _digest(observations())
     return status, {
@@ -109,7 +112,10 @@ class StatusAudit(AShareTradabilityPolicy):
             WHERE symbol IN (SELECT unnest(?)) AND trade_date BETWEEN ? AND ?
             ORDER BY ALL
         """, [sorted(calendar), start, end])
-        self.status, source_evidence = _read_status(cursor, keys)
+        self.incomplete = set()
+        self.status, source_evidence = _read_status(
+            cursor, keys, incomplete=self.incomplete
+        )
         # Take the supplied snapshot before the baseline synthesizes missing limits.
         # Standalone audits can still read an unenriched snapshot directly.
         if stored_quotes is None:
@@ -165,6 +171,108 @@ class StatusAudit(AShareTradabilityPolicy):
             reason = None if buy else "limits:upper"
         return TradabilityCheck(buy, sell, reason)
 
+    def with_adjacent_closes(self, quotes, events, sessions):
+        """Independent sensitivity. A suspension must never shorten the exchange grid."""
+        if not sessions or sessions != sorted(set(sessions)):
+            raise ValueError("expected ordered unique exchange sessions")
+        previous = dict(zip(sessions[1:], sessions, strict=False))
+        scenario = copy(self)
+        scenario.bands = self.bands.copy()
+        used = []
+        for key, (source, _, _) in self.bands.items():
+            if source != "missing_reference":
+                continue
+            symbol, day = key
+            prior_key = symbol, previous.get(day)
+            prior = quotes.get(prior_key)
+            bar = quotes[key]
+            # 'missing_reference' was recorded before any baseline enrichment.
+            # Never replace a bad reference, a stored band or a frozen mark.
+            if (
+                bar.pre_close is not None or bar.limit_up is not None or bar.limit_down is not None
+                or prior is None or self.status.get(prior_key) not in {"normal", *_ST}
+                or prior.is_suspended or prior.quality_status != "trusted" or prior.is_suspect
+                or not all(
+                    x and x > 0 for x in (prior.open, prior.close, prior.volume, prior.amount)
+                )
+            ):
+                continue
+            inferred = copy(bar)
+            inferred.pre_close = prior.close
+            band = _limits(inferred, events.get(day, {}).get(symbol), self.status[key])
+            scenario.bands[key] = band
+            used.append((key, prior.trade_date, prior.close))
+        scenario.evidence = {
+            **self.evidence,
+            "bands": dict(Counter(row[0] for row in scenario.bands.values())),
+            "adjacent_references": len(used),
+            "adjacent_sha256": _digest(used),
+            "inputs_sha256": _digest(
+                (k, self.status[k], band) for k, band in scenario.bands.items()
+            ),
+        }
+        return scenario
+
+    def unknown_targets(self, scenario) -> dict:
+        """Group unknown-status attempts by the original target, including sell retries."""
+        targets = {}
+        causes = Counter()
+        for event in scenario.execution_events:
+            if (
+                event.status not in {"retry_scheduled", "blocked_final"}
+                or event.reason != "status:unknown"
+            ):
+                continue
+            key = event.symbol, event.trade_date
+            if key not in self.status:
+                cause = "outside_calendar"
+            elif self.status[key] != "unknown":
+                raise ValueError("unknown-status event disagrees with the status snapshot")
+            elif key in self.incomplete:
+                cause = "incomplete_lineage"
+            else:
+                cause = "no_observation"
+            causes[cause] += 1
+            target = targets.setdefault(
+                (event.symbol, event.signal_date),
+                dict(
+                    symbol=event.symbol,
+                    signal_date=event.signal_date,
+                    side=event.side,
+                    attempts=[],
+                    outcome="unresolved",
+                    ended_on=None,
+                    terminal_reason=None,
+                ),
+            )
+            target["attempts"].append(dict(trade_date=event.trade_date, cause=cause))
+
+        def finish(item, outcome, reason=None):
+            target = targets.get((item.symbol, item.signal_date))
+            if target is None:
+                return
+            if (
+                target["ended_on"] is not None
+                or item.trade_date < target["attempts"][-1]["trade_date"]
+            ):
+                raise ValueError("inconsistent terminal event for an unknown-status target")
+            target.update(outcome=outcome, ended_on=item.trade_date, terminal_reason=reason)
+
+        for event in scenario.execution_events:
+            if event.status in {"blocked_final", "superseded", "no_longer_needed"}:
+                finish(event, event.status, event.reason)
+        for trade in scenario.trades:
+            finish(trade, "filled")
+        return dict(
+            attempts=sum(causes.values()),
+            causes=dict(causes),
+            targets=len(targets),
+            symbols=len({k[0] for k in targets}),
+            sides=dict(Counter(row["side"] for row in targets.values())),
+            outcomes=dict(Counter(row["outcome"] for row in targets.values())),
+            details=list(targets.values()),
+        )
+
     def report(self, bars, baseline, scenario) -> dict:
         quotes = bars if isinstance(bars, dict) else {(b.symbol, b.trade_date): b for b in bars}
 
@@ -184,7 +292,9 @@ class StatusAudit(AShareTradabilityPolicy):
             raise ValueError(f"status audit execution violated constraints: {invalid}")
         return {
             **self.evidence,
-            "baseline_restricted_fills": dict(violations(baseline.trades)),
+            "baseline_restricted_fills": (
+                dict(violations(baseline.trades)) if baseline is not None else None
+            ),
             "blocked_attempts": dict(Counter(
                 event.reason for event in scenario.execution_events
                 if event.status in {"retry_scheduled", "blocked_final"}

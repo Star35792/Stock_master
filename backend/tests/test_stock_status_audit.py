@@ -52,6 +52,41 @@ def quotes(con):
     )
 
 
+def test_infer_only_from_adjacent_trusted_close_and_leave_stored_inputs_untouched(con):
+    events(con, [(i, "normal") for i in range(5)])
+    con.execute("UPDATE market.daily_bar SET pre_close=NULL")
+    con.execute("UPDATE market.daily_bar SET limit_up=11 WHERE trade_date=?", [DAYS[4]])
+    action = ExDateEvent(Decimal("0.5"), Decimal(), "cash_dividend")
+    actions = {DAYS[1]: {SYMBOL: action}}
+    bars = {(b.symbol, b.trade_date): b for b in quotes(con)}
+    stored = StatusAudit(con, {SYMBOL: DAYS}, actions, Decimal(2), stored_quotes=bars)
+    bars[SYMBOL, DAYS[1]].is_suspect = True
+    bars[SYMBOL, DAYS[2]].is_suspended = True
+    inferred = stored.with_adjacent_closes(bars, actions, DAYS)
+    assert inferred.evidence["adjacent_references"] == 1
+    assert inferred.bands[SYMBOL, DAYS[1]] == (
+        "inferred_ex_date", Decimal("10.45"), Decimal("8.55")
+    )
+    assert inferred.bands[SYMBOL, DAYS[4]][0] == "invalid_stored"
+    assert all(inferred.bands[SYMBOL, DAYS[i]][0] == "missing_reference" for i in [0, 2, 3])
+    assert stored.bands[SYMBOL, DAYS[1]][0] == "missing_reference"
+    assert all(b.pre_close is None for b in bars.values())
+    assert "adjacent_references" not in stored.evidence
+    with pytest.raises(ValueError, match="ordered unique"):
+        stored.with_adjacent_closes(bars, actions, DAYS[::-1])
+
+
+def test_adjacent_reference_never_skips_suspended_or_missing_day(con):
+    events(con, [(i, "normal") for i in [0, 2, 3, 4]])
+    con.execute("UPDATE market.daily_bar SET pre_close=NULL")
+    bars = {(b.symbol, b.trade_date): b for b in quotes(con) if b.trade_date != DAYS[3]}
+    audit = StatusAudit(con, {SYMBOL: [DAYS[0], *DAYS[2:]]}, {}, Decimal(2), stored_quotes=bars)
+    actual = audit.with_adjacent_closes(bars, {}, DAYS)
+    assert actual.evidence["adjacent_references"] == 0
+    assert actual.bands[SYMBOL, DAYS[2]][0] == "missing_reference"
+    assert actual.bands[SYMBOL, DAYS[4]][0] == "missing_reference"
+
+
 @pytest.mark.parametrize("count", [0, 1, 1024, 1025, 2050])
 def test_bounded_digest_preserves_original_evidence_encoding(count):
     rows = [(SYMBOL, DAYS[i % len(DAYS)], "正常", Decimal("10.00"), i) for i in range(count)]
@@ -151,3 +186,59 @@ def test_real_engine_preserves_baseline_and_retries_a_blocked_sell(con):
     assert DailyEventBacktestEngine(initial_cash=capital).run(**inputs) == base
     with pytest.raises(ValueError, match="violated constraints"):
         audit.report(bars, base, SimpleNamespace(trades=base.trades))
+
+
+def test_unknown_status_groups_retries_and_counts_missing_lineage_separately(con):
+    events(con, [(0, "normal"), (1, "normal"), (4, "normal")])
+    con.execute(
+        "INSERT INTO control.market.security_status_event VALUES (?,?,'normal','test',NULL)",
+        [SYMBOL, DAYS[3]],
+    )
+    calendar = {SYMBOL: DAYS}
+    audit = StatusAudit(con, calendar, {}, Decimal(2))
+    result = DailyEventBacktestEngine(
+        initial_cash=Decimal(100000), tradability_policy=audit,
+    ).run(
+        bars=quotes(con), execution_calendar=calendar,
+        signals=[TargetWeightSignal(DAYS[i], SYMBOL, Decimal(w)) for i, w in [(0, 1), (1, 0)]],
+    )
+    report = audit.unknown_targets(result)
+    assert report["causes"] == {"no_observation": 1, "incomplete_lineage": 1}
+    assert report["attempts"] == 2 and report["targets"] == report["symbols"] == 1
+    assert report["outcomes"] == {"filled": 1} and report["sides"] == {"sell": 1}
+    target = report["details"][0]
+    assert target["signal_date"] == DAYS[1] and target["ended_on"] == DAYS[4]
+    assert target["terminal_reason"] is None
+    assert [a["trade_date"] for a in target["attempts"]] == DAYS[2:4]
+    assert [t.trade_date for t in result.trades] == [DAYS[1], DAYS[4]]
+
+
+def test_unknown_status_keeps_same_symbol_targets_separate_and_follows_replacements(con):
+    events(con, [(0, "normal")])
+    audit = StatusAudit(con, {SYMBOL: DAYS[:4]}, {}, Decimal(2))
+
+    def attempt(signal, day, status="blocked_final", reason="status:unknown"):
+        return SimpleNamespace(
+            symbol=SYMBOL, signal_date=DAYS[signal], trade_date=DAYS[day],
+            status=status, reason=reason, side="sell",
+        )
+
+    events_seen = [
+        attempt(0, 1, "retry_scheduled"),
+        attempt(0, 2, "superseded", "new target"),
+        attempt(2, 3, "retry_scheduled"),
+        attempt(2, 4, "blocked_final", "limits:lower"),
+        attempt(3, 4),
+    ]
+    result = SimpleNamespace(execution_events=events_seen, trades=[])
+    report = audit.unknown_targets(result)
+    assert report["targets"] == 3 and report["symbols"] == 1
+    assert report["outcomes"] == {"superseded": 1, "blocked_final": 2}
+    assert report["causes"] == {"no_observation": 2, "outside_calendar": 1}
+    assert report["details"][1]["ended_on"] == DAYS[4]
+    assert report["details"][1]["terminal_reason"] == "limits:lower"
+    assert report["details"][2]["terminal_reason"] == "status:unknown"
+    with pytest.raises(ValueError, match="terminal event"):
+        audit.unknown_targets(SimpleNamespace(execution_events=events_seen, trades=[attempt(0, 4)]))
+    with pytest.raises(ValueError, match="disagrees"):
+        audit.unknown_targets(SimpleNamespace(execution_events=[attempt(0, 0)], trades=[]))
