@@ -13,24 +13,17 @@ from sqlalchemy.orm import Session
 from app.data_sources.baostock_status import (
     BASIC_DATASET,
     BASIC_FIELDS,
+    FLAGS as FLAGS,
     HISTORY_DATASET,
     SOURCE,
-    STATUS_FIELDS_LIST,
     BasicCapture,
+    checked_rows as checked_rows,
+    digest as digest,
     normalize_symbol,
     usable_basic,
-    vendor_code,
 )
 
-LEGACY_FIELDS = ["date", "code", "tradestatus", "isST"]
-# Bit 1: suspended. Bit 0: ST, including on a suspended date. 4: after outDate.
-FLAGS = {("1", "0"): 0, ("1", "1"): 1, ("0", "0"): 2, ("0", "1"): 3}
 _WINDOW = 64
-
-
-def digest(payload: dict) -> str:
-    body = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-    return sha256(body.encode()).hexdigest()
 
 
 def _basic_capture(snapshot) -> BasicCapture:
@@ -139,36 +132,6 @@ def evidence(db: Session):
         raise ValueError("history receipts differ from successful batch totals or symbols")
 
 
-def checked_rows(payload: dict):
-    request = payload["request"]
-    symbol = request["symbol"]
-    code = vendor_code(symbol)
-    fields = payload["fields"]
-    start, end = date.fromisoformat(request["start_date"]), date.fromisoformat(request["end_date"])
-    if (
-        fields not in (STATUS_FIELDS_LIST, LEGACY_FIELDS)
-        or request["fields"] != ",".join(fields)
-        or request["code"] != code
-        or request["endpoint"] != "query_history_k_data_plus"
-        or request["frequency"] != "d"
-        or request["adjustflag"] != "3"
-        or payload["error_code"] != "0"
-        or datetime.fromisoformat(payload["observed_at_utc"]).utcoffset() is None
-        or not 1 <= len(payload["rows"]) <= 4000
-    ):
-        raise ValueError(f"invalid history contract {symbol}")
-    previous = None
-    for values in payload["rows"]:
-        if len(values) != len(fields) or (len(fields) == 4 and values[1] != code):
-            raise ValueError(f"invalid history row or code {symbol}")
-        day = date.fromisoformat(values[0])
-        flag = FLAGS.get((values[-2], values[-1]))
-        if flag is None or not start <= day <= end or (previous and day <= previous):
-            raise ValueError(f"invalid history observation {symbol} {day}")
-        previous = day
-        yield day, flag
-
-
 def _flush(db, chunk):
     if chunk:
         db.execute(
@@ -222,6 +185,7 @@ def stage(db: Session, basic, basic_rows, start: date, end: date) -> dict:
     hashes = sha256(basic.row_hash.encode())
     chunk = []
     seen = set()
+    staged = set()
     for row, payload in evidence(db):
         symbol = payload["request"]["symbol"]
         if symbol not in universe or (symbol not in stocks and not universe[symbol][1]):
@@ -229,7 +193,7 @@ def stage(db: Session, basic, basic_rows, start: date, end: date) -> dict:
         listed, out = universe[symbol]
         dates, flags = [], []
         existing = {}
-        if symbol in seen:
+        if symbol in staged:
             # Never allow two conflicting successes to select the winner by insertion order.
             _flush(db, chunk)
             existing = dict(db.execute(text(
@@ -254,6 +218,7 @@ def stage(db: Session, basic, basic_rows, start: date, end: date) -> dict:
         hashes.update(f"{row.id}:{row.batch_id}:{row.row_hash}".encode())
         seen.add(symbol)
         if dates:
+            staged.add(symbol)
             chunk.append(dict(symbol=symbol, days=dates, flags=flags, batch_id=row.batch_id))
         if len(chunk) >= _WINDOW:
             _flush(db, chunk)
@@ -269,6 +234,11 @@ def stage(db: Session, basic, basic_rows, start: date, end: date) -> dict:
         if len(chunk) >= _WINDOW:
             _flush(db, chunk)
     _flush(db, chunk)
+    prepare_expected(db, basic, universe, start, end)
+    return {**counters, "source_sha256": hashes.hexdigest(), "symbols": len(seen)}
+
+
+def prepare_expected(db: Session, basic, universe, start: date, end: date) -> None:
     _retain_delist_batches(db, basic, universe, start, end)
     db.execute(text("""
         CREATE TEMP VIEW bs_expected AS
@@ -277,7 +247,6 @@ def stage(db: Session, basic, basic_rows, start: date, end: date) -> dict:
         FROM bs_stage
     """))
     _check_effective_conflicts(db)
-    return {**counters, "source_sha256": hashes.hexdigest(), "symbols": len(seen)}
 
 
 def reconcile(db: Session, start: date, end: date) -> dict:

@@ -7,8 +7,8 @@ Modes (mutually exclusive):
   --preflight         validate all evidence and reconcile without any persistent writes
   --report            read-only summary of raw evidence and market state
 
-Network requests only happen in the two ``--collect-*`` modes.  Raw batches and
-snapshots are the only writes there; ``--publish`` never touches the network.
+Network requests only happen in the two ``--collect-*`` modes. Collection writes
+raw evidence and retry audits only; ``--publish`` never touches the network.
 BaoStock only covers SH/SZ stocks; Beijing Stock Exchange symbols stay unknown.
 """
 
@@ -48,6 +48,7 @@ from app.data_sources.baostock_status import (
 )
 from app.models.market import Security
 from app.models.raw import RawVendorSnapshot
+from app.models.system.job_log import JobLog
 from app.repositories.market.sequence_ids import reserve_sequence_ids
 from app.repositories.raw import RawDailyBarImportRepository
 from app.utils.duckdb_write_lock import duckdb_write_lock
@@ -136,9 +137,93 @@ def _logout(sdk) -> None:
         pass
 
 
+def _lost_stocks(previous, current) -> list[str]:
+    """A fresh full universe must still contain every historical stock, including delistings."""
+    old, new = ({row[0] for row in rows if row[4] == "1"} for rows in (previous, current))
+    return sorted(old - new)
+
+
+def pending_basic_failure(db, basic):
+    """Only an exact, later re-observation can clear the latest failed attempt."""
+    latest = db.execute(text("""
+        SELECT id,status,request_params FROM raw.import_batch
+        WHERE source_name=:source AND dataset=:dataset ORDER BY id DESC LIMIT 1
+    """), {"source": SOURCE, "dataset": BASIC_DATASET}).first()
+    if latest is None or (basic and latest.id == basic.batch_id):
+        return None
+    if latest.status != "failed":
+        raise ValueError("unexpected latest basic batch")
+    if basic:
+        audit = db.scalar(text("""
+            SELECT metadata FROM metadata.job_log
+            WHERE job_name='baostock_basic_revalidation' AND job_type='validate'
+              AND status='success' AND batch_id=:batch
+              AND json_extract_string(metadata,'$.failed_batch_id')=:failed
+            ORDER BY id DESC LIMIT 1
+        """), {"batch": basic.batch_id, "failed": str(latest.id)})
+        if audit:
+            info = json.loads(audit) if isinstance(audit, str) else audit
+            payload = basic.raw_payload
+            if isinstance(payload, str):
+                payload = json.loads(payload)
+            if (
+                info["snapshot_id"] == basic.id and info["snapshot_sha256"] == basic.row_hash
+                and _digest({**payload, "observed_at_utc": info["observed_at_utc"]})
+                == info["response_sha256"]
+            ):
+                return None
+            raise ValueError("basic revalidation integrity failure")
+    return latest
+
+
+def _reuse_basic(db, previous, payload, valid):
+    basic = previous[0] if previous else None
+    failed = pending_basic_failure(db, basic)
+    if not valid:
+        if not failed:
+            return None
+        basic = db.execute(text("""
+            SELECT id,batch_id,row_hash,raw_payload FROM raw.vendor_snapshot
+            WHERE batch_id=:batch AND source_name=:source AND dataset=:dataset
+        """), {"batch": failed.id, "source": SOURCE, "dataset": BASIC_DATASET}).one()
+    if not basic:
+        return None
+    old = basic.raw_payload
+    if isinstance(old, str):
+        old = json.loads(old)
+    if _digest(old) != basic.row_hash:
+        raise ValueError("basic receipt integrity failure")
+    if _content_key(old) != _content_key(payload):
+        return None
+    status = "unchanged"
+    if valid and failed:
+        params = failed.request_params
+        if isinstance(params, str):
+            params = json.loads(params)
+        observed = datetime.fromisoformat(payload["observed_at_utc"])
+        if observed <= datetime.fromisoformat(params["observed_at_utc"]):
+            raise ValueError("basic revalidation must follow the failed observation")
+        now = datetime.now(UTC)
+        db.add(JobLog(
+            job_name="baostock_basic_revalidation", job_type="validate", status="success",
+            batch_id=basic.batch_id, started_at=now, finished_at=now, rows_read=len(old["rows"]),
+            metadata_={
+                "failed_batch_id": failed.id, "snapshot_id": basic.id,
+                "snapshot_sha256": basic.row_hash, "observed_at_utc": payload["observed_at_utc"],
+                "response_sha256": _digest(payload),
+            },
+        ))
+        db.flush()
+        status = "revalidated"
+    return {
+        "basic": status, "snapshot_id": basic.id, "batch_id": basic.batch_id,
+        "rows": len(old["rows"]), "valid": valid, "sha256": basic.row_hash,
+    }
+
+
 def collect_basic(path: Path) -> int:
     sdk = import_module("baostock")
-    socket.setdefaulttimeout(20)
+    socket.setdefaulttimeout(60)
     if not _login(sdk):
         print(json.dumps({"error": "baostock login failed"}))
         return 1
@@ -146,72 +231,69 @@ def collect_basic(path: Path) -> int:
         capture = fetch_basic(sdk)
     finally:
         _logout(sdk)
-    payload = capture.payload()
-    digest = _digest(payload)
-    valid = usable_basic(capture)
     with duckdb_write_lock(path.parent / "duckdb_write.lock", timeout_seconds=10):
         engine, db = _session(path, read_only=False)
         try:
             with db.begin():
-                previous = basic_evidence(db)
-                if previous is not None:
-                    existing = previous[0]
-                    old = existing.raw_payload
-                    if isinstance(old, str):
-                        old = json.loads(old)
-                if previous is not None and _content_key(old) == _content_key(payload):
-                    print(json.dumps({
-                        "basic": "unchanged", "snapshot_id": existing.id,
-                        "batch_id": existing.batch_id, "rows": len(capture.rows),
-                        "valid": valid, "sha256": existing.row_hash,
-                    }))
-                    return 0 if valid else 1
-                repository = RawDailyBarImportRepository()
-                batch = repository.create_batch(
-                    db,
-                    batch_no=f"baostock_basic_{uuid4().hex}",
-                    source_name=SOURCE,
-                    source_type="api",
-                    dataset=BASIC_DATASET,
-                    request_params={
-                        "endpoint": "query_stock_basic",
-                        "fields": BASIC_FIELDS,
-                        "observed_at_utc": capture.observed_at.isoformat(),
-                        "response_sha256": digest,
-                        "publication_scope": PUBLICATION_SCOPE,
-                        "pit_verified": False,
-                    },
-                )
-                snapshot = RawVendorSnapshot(
-                    batch_id=batch.id,
-                    source_name=SOURCE,
-                    dataset=BASIC_DATASET,
-                    snapshot_date=datetime.now(ZoneInfo("Asia/Shanghai")).date(),
-                    raw_payload=payload,
-                    row_hash=digest,
-                )
-                db.add(snapshot)
-                db.flush()
-                repository.finish_batch(
-                    db,
-                    batch,
-                    status="success" if valid else "failed",
-                    row_count=len(capture.rows),
-                    accepted_count=len(capture.rows) if valid else 0,
-                    rejected_count=0 if valid else len(capture.rows),
-                    error_message=(
-                        None if valid else f"invalid basic response: {capture.error_code}"
-                    ),
-                )
-                result = {
-                    "basic": "stored", "snapshot_id": snapshot.id, "batch_id": batch.id,
-                    "rows": len(capture.rows), "valid": valid, "sha256": digest,
-                }
+                result = _store_basic(db, capture)
         finally:
             db.close()
             engine.dispose()
     print(json.dumps(result))
-    return 0 if valid else 1
+    return 0 if result["valid"] else 1
+
+
+def _store_basic(db, capture):
+    payload = capture.payload()
+    valid = usable_basic(capture)
+    error = None if valid else f"invalid basic: {capture.error_code} {capture.error_message}"
+    previous = basic_evidence(db)
+    if valid and previous and (lost := _lost_stocks(previous[1], capture.rows)):
+        valid = False
+        error = f"lost {len(lost)} stocks vs {previous[0].batch_id}: {lost[:5]}"
+    if reused := _reuse_basic(db, previous, payload, valid):
+        return reused
+    digest = _digest(payload)
+    repository = RawDailyBarImportRepository()
+    batch = repository.create_batch(
+        db,
+        batch_no=f"baostock_basic_{uuid4().hex}",
+        source_name=SOURCE,
+        source_type="api",
+        dataset=BASIC_DATASET,
+        request_params={
+            "endpoint": "query_stock_basic",
+            "fields": BASIC_FIELDS,
+            "observed_at_utc": capture.observed_at.isoformat(),
+            "response_sha256": digest,
+            "publication_scope": PUBLICATION_SCOPE,
+            "pit_verified": False,
+        },
+    )
+    snapshot = RawVendorSnapshot(
+        batch_id=batch.id,
+        source_name=SOURCE,
+        dataset=BASIC_DATASET,
+        snapshot_date=datetime.now(ZoneInfo("Asia/Shanghai")).date(),
+        raw_payload=payload,
+        row_hash=digest,
+    )
+    db.add(snapshot)
+    db.flush()
+    repository.finish_batch(
+        db,
+        batch,
+        status="success" if valid else "failed",
+        row_count=len(capture.rows),
+        accepted_count=len(capture.rows) if valid else 0,
+        rejected_count=0 if valid else len(capture.rows),
+        error_message=error,
+    )
+    db.flush()
+    return {
+        "basic": "stored", "snapshot_id": snapshot.id, "batch_id": batch.id,
+        "rows": len(capture.rows), "valid": valid, "sha256": digest, "error": error,
+    }
 
 
 def _universe(rows: list[list[str]], start: date, end: date) -> list[str]:
@@ -459,8 +541,6 @@ def collect_history(
 
 def publish(path: Path, *, start: date, end: date, dry_run: bool = False) -> int:
     from contextlib import nullcontext
-
-    from app.models.system.job_log import JobLog
 
     guard = nullcontext() if dry_run else duckdb_write_lock(
         path.parent / "duckdb_write.lock", timeout_seconds=60

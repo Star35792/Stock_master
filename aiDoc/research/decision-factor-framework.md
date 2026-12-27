@@ -4,6 +4,10 @@
 
 ## 1. 结论
 
+[沪深状态增量前后对照](../data/20261227-0616-baostock-daily-status-refresh.md)显示，主库状态补录会改变执行日历和状态摘要。复核同一温层上的研究结论时，同时记录状态观测、停牌日历、成交和权益摘要。此次最近四窗两组账户三档成本的交易及净值均未改变，补录状态仍按后采证据处理。
+
+[目标市场范围与状态缺口](20261227-0115-stock-target-market-scope.md)对照全市场候选与仅沪深目标。两组沿用完整截面打分，选择阶段才按信号日代码过滤，各自发出退出指令，执行遭拒后不补位。在 `backend/` 运行 `uv run --extra backtest python -B -m scripts.research.compare_stock_candidate_risk --scope-check`，按证券和原信号日核对未知尝试与最终结果。状态未知仍阻断执行，补入其他股票的收益不用于估算缺数据造成的损失。
+
 [候选组合最大回撤归因](20261227-0103-stock-drawdown-attribution.md)沿用 260 日训练和波动因子合并权重。对照留存、持仓范围、市场宽度与固定仓位，分别计算各自最深回撤和原候选峰谷间的同期收益。以逐日持仓、成交、除权和现金核对损益。运行 `scripts.research.compare_stock_candidate_risk --summary` 可查看各段回撤、收复日和最大亏损股。四段主情景没有一组同时提高全部区间的收益并降低回撤。
 
 [训练期、持仓范围与权重的净收益对照](20261226-1950-stock-portfolio-horizon-replay.md)使用原 120 日策略、260 日训练窗内的 20 日持有期标签对照和 240／260／280 日训练敏感性试验。开盘到开盘的 20 日标签只取训练窗内 12 个不重叠区间，保留同日同股票的次日收盘对照。合并波动因子只影响打分权重。研究账户持股超过证券存续期而无法估值时，该成本情景整段不可比。运行 `scripts.research.compare_stock_factor_portfolios --summary` 查看四段结果，运行 `scripts.research.verify_stock_factor_freeze` 核验截至 2026-12-25 的两份选参摘要。下一窗两组均未过门槛，日期覆盖检查不改变选参结果。

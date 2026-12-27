@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（158 份）
+## 现行有效 `status: current`（159 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -45,6 +45,7 @@ note: >-
 | [`data/20261226-1700-delisted-reason-classification-and-backfill-policy.md`](data/20261226-1700-delisted-reason-classification-and-backfill-policy.md) | evidence | 2026-12-26 | — | 步骤 2 P1-3 的 delist_reason 文档清单落点：95 只窗口内退市股按吸收合并退市 2 只、 主动退市 1 只、强制退市 92 只分类，逐只标注证据等级；不改 schema，raw 批次以 request_params 标签承载。外部证据含中上协 2022 年度退市情况表与深交所终止上市公告。 |
 | [`data/20261226-1730-delisted-daily-backfill-execution-evidence.md`](data/20261226-1730-delisted-daily-backfill-execution-evidence.md) | evidence | 2026-12-26 | — | 步骤 2 数据回补从动工到验收的完整证据：P0-1「仅窗口内」与 L0 ≥0.95 由用户确认， backfill_delisted_daily 完成 95 只窗口内退市股的 raw/market/温层链路； 实施中修复公共写锁的短事务删除行为，并把 31 日探测窗口优化为年度分段； 新温层发布下回放暴露的个股停牌日历缺口属上游步骤 3 的 P1，本步骤不改回测口径； 该缺口后续由 20261226-1835-delisted-replay-pit-suspension-calibration.md 以 PIT 停牌日历闭合， 本文件 §4 记录的「当时中断」仍是历史事实，不再回改正文。 |
 | [`data/20261226-1835-delisted-replay-pit-suspension-calibration.md`](data/20261226-1835-delisted-replay-pit-suspension-calibration.md) | evidence | 2026-12-26 | — | 步骤 3 首轮重跑证据：95 只退市股真正进入时点还原回测，用 PIT 停牌日历修复 #91 中断； reference 组存档净值不变，dynamic 组累计收益由 +0.8526% 变为 -0.8167%； 不合成停牌 bar、不改引擎核心、不宣称 survivorship_bias_resolved。 |
+| [`data/20261227-0616-baostock-daily-status-refresh.md`](data/20261227-0616-baostock-daily-status-refresh.md) | evidence | 2026-12-27 | — | 使用本机时间命名。沪深交易状态增量至 2026-12-25，实际采集为事后观察。 四日全市场回包存 raw，未改证券主档、温层、默认策略或历史订单。 |
 | [`plans/20261119-1014-operations-recovery-and-index-consistency.md`](plans/20261119-1014-operations-recovery-and-index-consistency.md) | decision | 2026-11-19 | — | — |
 | [`plans/20261119-1448-agent-recovery-and-evidence.md`](plans/20261119-1448-agent-recovery-and-evidence.md) | decision | 2026-11-19 | — | 智能体第四阶段：有限只读重试、精确确认身份查询、原产物绑定及受控恢复。 已整合第二/第三阶段稳定源；默认写关闭，生产全流程仍留到第五阶段。 |
 | [`plans/20261120-0748-agent-result-evidence-and-full-flow.md`](plans/20261120-0748-agent-result-evidence-and-full-flow.md) | decision | 2026-11-20 | — | 智能体第五阶段：写后复查实际产物、事实/缺失/推断三分离、执行观察注入解释上下文， 以及前端结果证据面板与原页面详情入口。默认写关闭；真实模型与浏览器全流程验收留待最后执行。 |
@@ -209,7 +210,7 @@ note: >-
 | [`research/20261116-2207-backtest-comparison-acceptance.md`](research/20261116-2207-backtest-comparison-acceptance.md) | evidence | 2026-11-16 | — | — |
 | [`research/20261117-0310-portfolio-plan-discovery-acceptance.md`](research/20261117-0310-portfolio-plan-discovery-acceptance.md) | evidence | 2026-11-17 | — | — |
 
-## 部分被取代 `status: partially_superseded`（39 份）
+## 部分被取代 `status: partially_superseded`（40 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -251,6 +252,7 @@ note: >-
 | [`research/20261128-1110-stock-exit-auction-acceptance.md`](research/20261128-1110-stock-exit-auction-acceptance.md) | evidence | 2026-11-28 | [`research/20261128-1158-stock-price-tick-replay-audit.md`](research/20261128-1158-stock-price-tick-replay-audit.md) | 合成持仓、受理故障表与失败预算保留。整数档位的跌停价取整顺序已修正，受影响的回撤值以复核记录为准。 |
 | [`research/20261128-1226-stock-auction-continuous-cutoff-observation.md`](research/20261128-1226-stock-auction-continuous-cutoff-observation.md) | decision | 2026-11-28 | [`research/20261128-1558-stock-forward-quote-read-witness.md`](research/20261128-1558-stock-forward-quote-read-witness.md) | 冻结参数和两个截止仍在用。实读现在可经独立凭证回看，取代只标注当次读取时间的显示方式。 |
 | [`research/20261128-2310-stock-signal-lookback-forward-cohort.md`](research/20261128-2310-stock-signal-lookback-forward-cohort.md) | plan | 2026-11-28 | [`research/20261129-1136-stock-forward-single-slot-tenure.md`](research/20261129-1136-stock-forward-single-slot-tenure.md) | 盘前冻结、四个目标和第五日主价格指标继续沿用。第三日单委托补充标签使用新计划。 |
+| [`research/20261227-0115-stock-target-market-scope.md`](research/20261227-0115-stock-target-market-scope.md) | evidence | 2026-12-27 | [`data/20261227-0616-baostock-daily-status-refresh.md`](data/20261227-0616-baostock-daily-status-refresh.md) | 沪深状态截至 12 月 21 日的覆盖描述已由后续四日增量更新。原对照数字保留，北交所缺口未变。 只读研究。在发现北交所逐日状态覆盖缺口后追加的目标市场范围对照。 保留全市场训练、评分和原执行约束，不变更默认策略、冻结结果或状态数据。 |
 | [`strategy/20260922-1314-price-value-margin-strategy.md`](strategy/20260922-1314-price-value-margin-strategy.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
 
 ## 已撤销 `status: withdrawn`（1 份）
@@ -259,4 +261,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 211 份带时间戳文档。
+合计 213 份带时间戳文档。

@@ -397,13 +397,31 @@ uv run --no-sync python -B -m scripts.ingest.probe_delist_history
 
 `scripts.ingest.collect_baostock_status_history` 使用 BaoStock SDK 采集，只覆盖沪市和深市股票；北交所证券不在 BaoStock 返回范围内。
 
-- `--collect-basic` 请求 `query_stock_basic` 全量列表（实测 9,079 行，其中股票 5,568 只、退市 345 只），整份回包写 `raw.import_batch` 与 `raw.vendor_snapshot`（dataset=`baostock_security_basic`），保留 UTC 实采时间与内容哈希。
+- `--collect-basic` 请求 `query_stock_basic` 全量列表，整份回包写 `raw.import_batch` 与 `raw.vendor_snapshot`（dataset=`baostock_security_basic`），保留 UTC 实采时间与内容哈希。结束时仍残留满页数据或较前次完整收据缺少任一股票代码时，保留失败证据。逐股历史翻页也核对满页终止异常。
 - `--collect-history` 按证券逐只串行请求 `query_history_k_data_plus` 的 `date,tradestatus,isST`（未复权 `adjustflag=3`，默认 2016-10-26 至 2026-12-21）。每累计最多 200 只证券持写锁写一次 raw（dataset=`baostock_status_history`），可用快照写入 `success` 批次，失败快照另写 `failed` 批次留痕，避免成功批次混入不可用快照。相同内容复用既有收据，已成功采集的证券自动跳过；网络失败或超时后重新登录重试一次，仍失败则留痕待重跑。采集只写 raw，`publication_scope=raw_only`、`pit_verified=false`。
 - `--publish` 才写 `market`，在同一事务内完成：
   - 由最新成功基础信息快照更新 `market.security`：已有股票按 BaoStock `outDate` 写入 `delist_date` 并置 `is_active=false`；本地缺失的退市证券按代码、简称、上市日、退市日补入 `is_active=false` 记录。已有 `delist_date` 与来源冲突时保留原值并报告。
   - 由最新成功逐股快照写入 `market.security_status_event` 日频状态：`tradestatus=0` 记 `suspended`，否则 `isST=1` 记 `st`，其余记 `normal`；退市证券在 `outDate` 之后的交易日补 `delisted`。BaoStock 只返回 0/1，`st` 与 `*ST` 未细分，非正常状态在 `note` 注明。
   - 与既有 Tushare 退市名单快照（11234）对账，差异逐条报告，不静默覆盖。
-- 本次不回填 `market.daily_bar` 的 `limit_up`、`limit_down`、`special_treatment_status`；下游按 `security_status_event` 判断停牌、ST 与退市状态。发布不认证历史首次可得时间，`source_name='baostock'` 与 `batch_id` 保留血缘，详见[状态回填证据](20261222-1600-baostock-status-backfill.md)。
+- 不回填 `market.daily_bar` 的 `limit_up`、`limit_down`、`special_treatment_status`。下游按 `security_status_event` 判断停牌、ST 与退市状态。发布不认证历史首次可得时间，`source_name='baostock'` 与 `batch_id` 保留血缘。
+
+### 沪深逐日增量
+
+逐股历史的本地成功收据覆盖至 2026-12-21。之后用 `scripts.ingest.baostock_daily_status` 追加独立的完整交易日。
+两种收据分段核对，避免在同一窗口混用不同批次。见[四日状态补录与回测复核](20261227-0616-baostock-daily-status-refresh.md)。
+
+基础列表最新批次失败时，逐日采集校验与发布预检均拒绝沿用上次成功结果。重新采集得到相同完整名单后，复用原始快照，在 `metadata.job_log` 写入一次 `baostock_basic_revalidation`，绑定失败批次、成功批次、快照、重采时间和摘要。重复重验不增加记录，再次失败则重新阻断。
+
+1. 在 `backend/` 通过 `uv run --with baostock==0.9.4 python -m scripts.ingest.collect_baostock_status_history --collect-basic`
+   更新基础列表。用相同 SDK 运行 `scripts.ingest.baostock_daily_status --collect`，显式给出
+   `--start-date` 和 `--end-date`，每段最多 31 个自然日。按两所开市日调用
+   `query_daily_history_k_AStock`，完整回包保留在 `raw.vendor_snapshot` 的 `baostock_daily_ashare` 数据集。
+   仅用日期、代码、未复权标识及两项状态校验。相同内容复用收据，缺键和重复代码进入失败批次。
+2. 在同一日期范围运行 `--preflight --release <固定温层版本>`，核对基础与逐日快照、主档、
+   发布父链、交易日、逐日上市与退市边界、非停牌股票和可信未复权日线键。逐股成功批次重叠、
+   来源冲突或需要改证券主档时停止。上市日未知且外部基础列表与日线均无记录的股票单列，不写状态。
+3. 以 `--publish <plan_sha256>` 替换 `--preflight` 后持写锁复核，按原日期和发布版本只插缺行。
+   发布与核对、任务审计同事务完成，失败回滚。重新预检应见 `missing=0`。不触发审批、订单或日线修改。
 
 ## 19. 窗口内退市股历史日线回补（2026-12-26）
 
