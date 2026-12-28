@@ -114,7 +114,7 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 
 [回退因子消融](../research/20261228-0403-rejection-factor-ablation.md)去稳量后五段换手下降，四段净收益上升，全截面预测未改善。[前 20 名对照](../research/20261228-0512-rejection-top-selection.md)在 43 个完整日期的均差为 +0.48 个百分点，区间跨零。
 
-[训练拒绝后的持仓处理](../research/20261228-0410-rejection-action-comparison.md)分步降仓三胜两负，在原六窗加深回撤。
+[训练拒绝后的持仓处理](../research/20261228-0410-rejection-action-comparison.md)分步降仓三胜两负，在原六窗加深回撤。[五万元开盘定量](../research/20261228-0537-small-stock-capital.md)核对整手、最低佣金与板块，缩席未稳定降回撤。
 
 [调仓边界与零费用](../research/20261228-0422-rejection-boundary.md)复核 30 对，去稳量均降低换手，收益优势依赖时期。[平移起点](../research/20261228-0446-rejection-calendar-phases.md)后 82 对全部减换手，56 对提高收益。[零股压力](../research/20261228-0450-fractional-grant-sensitivity.md)保留严格阻断。
 

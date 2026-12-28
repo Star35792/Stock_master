@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（22 份）
+## 一次性快照 `status: snapshot`（23 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -40,6 +40,7 @@ note: >-
 | [`research/20261116-2207-backtest-comparison-acceptance.md`](research/20261116-2207-backtest-comparison-acceptance.md) | evidence | 2026-11-16 | — | — |
 | [`research/20261117-0310-portfolio-plan-discovery-acceptance.md`](research/20261117-0310-portfolio-plan-discovery-acceptance.md) | evidence | 2026-11-17 | — | — |
 | [`research/20261227-2359-factor-research-replays.md`](research/20261227-2359-factor-research-replays.md) | evidence | 2026-12-27 | — | 汇集原决策因子体系第 1 节的研究对照，结果只适用于各自记录的样本与假设。 |
+| [`research/20261228-0537-small-stock-capital.md`](research/20261228-0537-small-stock-capital.md) | evidence | 2026-12-28 | — | 五万元、双向万一五且单笔最低五元，按开盘定量的诊断。整手与手续费占比改变信号排序，不作为事前可下单结果。 |
 
 ## 部分被取代 `status: partially_superseded`（44 份）
 
@@ -96,7 +97,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 263 份带时间戳文档，不含自动生成的索引页。
+合计 264 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
