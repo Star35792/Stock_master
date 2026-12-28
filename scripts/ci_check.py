@@ -26,6 +26,7 @@ def check_steps(scope: str) -> list[tuple[Path, list[str]]]:
                         "tests",
                         "scripts",
                         "../scripts/ci_check.py",
+                        "../scripts/research_qualification_gate.py",
                     ],
                 ),
                 (
@@ -45,6 +46,18 @@ def check_steps(scope: str) -> list[tuple[Path, list[str]]]:
                         # assertion failures at all.  A repo-local basetemp
                         # keeps the run reproducible and out of that path.
                         f"--basetemp={REPO_ROOT / 'backend' / '.pytest_tmp' / 'ci'}",
+                    ],
+                ),
+                (
+                    REPO_ROOT / "backend",
+                    [
+                        "uv",
+                        "run",
+                        "--extra",
+                        "dev",
+                        "python",
+                        "../scripts/research_qualification_gate.py",
+                        "--report",
                     ],
                 ),
             ]

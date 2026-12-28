@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>持仓体检 · 2026-11-30</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#ffffff; --ink:#1a1d23; --ink2:#4a5160; --ink3:#7a828f;
+    --line:#e6e8ec; --up:#d93a2b; --down:#0f9d58; --warn:#c47f17; --accent:#2b5cd9;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.68;font-size:15px;}
+  .wrap{max-width:1080px;margin:0 auto;padding:32px 24px 56px;}
+  header{border-bottom:2px solid var(--ink);padding-bottom:14px;margin-bottom:26px;}
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:-.3px;}
+  .sub{color:var(--ink3);font-size:13px;}
+  h2{font-size:19px;margin:34px 0 14px;padding-left:10px;border-left:4px solid var(--ink);}
+  h3{font-size:16px;margin:22px 0 8px;color:var(--ink2);}
+  p{margin:10px 0;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin:16px 0;}
+  .tldr{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--accent);
+    border-radius:10px;padding:20px 24px;margin:0 0 8px;}
+  .tldr .lead{font-size:16px;font-weight:600;margin:0 0 12px;}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0 4px;}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:14px 16px;}
+  .kpi .k{font-size:12px;color:var(--ink3);margin-bottom:4px;}
+  .kpi .v{font-size:21px;font-weight:650;letter-spacing:-.4px;}
+  .kpi .n{font-size:12px;color:var(--ink3);margin-top:2px;}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0;background:var(--card);}
+  th,td{padding:10px 12px;text-align:right;border-bottom:1px solid var(--line);}
+  th{background:#f0f2f5;font-weight:600;font-size:13px;color:var(--ink2);text-align:right;}
+  th:first-child,td:first-child{text-align:left;}
+  tbody tr:hover{background:#fafbfc;}
+  .up{color:var(--up);font-weight:600;}
+  .down{color:var(--down);font-weight:600;}
+  .flat{color:var(--ink3);}
+  .tag{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:20px;
+    background:#eef1f6;color:var(--ink2);margin-right:6px;white-space:nowrap;}
+  .tag.red{background:#fdeceb;color:var(--up);}
+  .tag.amber{background:#fdf4e3;color:var(--warn);}
+  .tag.grey{background:#eef1f6;color:var(--ink3);}
+  .chartbox{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 14px 8px;margin:16px 0;}
+  .chart-t{font-size:14px;font-weight:600;color:var(--ink2);padding:0 6px 6px;}
+  .note{font-size:12.5px;color:var(--ink3);margin:8px 0 0;line-height:1.6;}
+  ul,ol{margin:10px 0;padding-left:22px;}
+  li{margin:7px 0;}
+  .callout{border-left:3px solid var(--warn);background:#fdf8ee;padding:12px 16px;border-radius:0 8px 8px 0;margin:16px 0;font-size:14px;}
+  .callout.crit{border-left-color:var(--up);background:#fdf0ef;}
+  .callout.ok{border-left-color:var(--down);background:#eef8f2;}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+  @media(max-width:760px){.grid2{grid-template-columns:1fr;}}
+  code{background:#eef1f6;padding:1px 6px;border-radius:4px;font-size:13px;}
+  .disclaimer{margin-top:36px;padding:16px 18px;background:#eceef2;border-radius:8px;
+    font-size:12.5px;color:var(--ink2);line-height:1.7;}
+  .src{font-size:12px;color:var(--ink3);margin-top:6px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>持仓体检 · 2026-11-30 收盘</h1>
+  <div class="sub">账户权益 114,390.57 元 · 8 个持仓条目 · 数据截至 2026-11-30 收盘（腾讯自选股 / 东方财富行情），账本同步于 2026-11-30 21:39</div>
+</header>
+
+<div class="tldr">
+  <p class="lead">一句话结论：这不是一个"分散组合"，而是<b>一笔约 41% 权益的科技成长仓，外加一笔已经失效的防御仓</b>。今天单日投出 49,227 元（占权益 43%），且主力仓位是买在涨停板上——位置不算差，但完全没有安全垫。</p>
+  <p style="margin:0;color:var(--ink2);font-size:14px;">最需要处理的是<b>重复暴露</b>：集成电路 ETF、算力 ETF、创业板 ETF 三只合计 33.0% 权益，实质是同涨同跌的一笔仓位，不是三笔。其次是<b>防御仓的性质已经变了</b>——银行拥挤度处于历史峰值区间，今天正是被资金抛弃的一方。</p>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><div class="k">总权益</div><div class="v">114,390.57</div><div class="n">现金 + 持仓市值</div></div>
+  <div class="kpi"><div class="k">仓位</div><div class="v">52.0%</div><div class="n">持仓 59,450.54</div></div>
+  <div class="kpi"><div class="k">现金</div><div class="v">54,940.03</div><div class="n">占比 48.0%</div></div>
+  <div class="kpi"><div class="k">浮动盈亏</div><div class="v up">+720.69</div><div class="n">累计已实现 −3,364.17</div></div>
+  <div class="kpi"><div class="k">今日净买入</div><div class="v">49,226.90</div><div class="n">占权益 43.0%</div></div>
+</div>
+
+<h2>一、组合到底长什么样</h2>
+
+<div class="chartbox">
+  <div class="chart-t">权益结构（按 11-30 收盘价计）</div>
+  <div id="pie" style="width:100%;height:340px;"></div>
+</div>
+
+<table>
+  <thead>
+    <tr><th>标的</th><th>代码</th><th>数量</th><th>成本价</th><th>11-30 收盘</th><th>市值</th><th>浮盈亏</th><th>占权益</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>集成电路ETF嘉实</td><td>562820.SH</td><td>31,900</td><td>0.801</td><td>0.802</td><td>25,583.80</td><td class="up">+31.90 (+0.12%)</td><td>22.4%</td></tr>
+    <tr><td>浙商银行</td><td>601916.SH</td><td>3,200</td><td>3.060</td><td>3.030</td><td>9,696.00</td><td class="down">−96.00 (−0.98%)</td><td>8.5%</td></tr>
+    <tr><td>埃斯顿</td><td>002747.SZ</td><td>300</td><td>28.250</td><td>30.360</td><td>9,108.00</td><td class="up">+633.00 (+7.47%)</td><td>8.0%</td></tr>
+    <tr><td>创业板ETF华夏</td><td>159957.SZ</td><td>4,000</td><td>1.633</td><td>1.677</td><td>6,708.00</td><td class="up">+175.50 (+2.69%)</td><td>5.9%</td></tr>
+    <tr><td>创业板算力ETF华夏</td><td>158041.SZ</td><td>7,200</td><td>0.755</td><td>0.754</td><td>5,428.80</td><td class="down">−7.20 (−0.13%)</td><td>4.7%</td></tr>
+    <tr><td>中国电信</td><td>601728.SH</td><td>400</td><td>6.891</td><td>6.850</td><td>2,740.00</td><td class="down">−16.51 (−0.60%)</td><td>2.4%</td></tr>
+    <tr><td>R-003 逆回购</td><td>131800.SZ</td><td>130</td><td>1.430</td><td>按成本</td><td>185.94</td><td class="flat">—</td><td>0.2%</td></tr>
+    <tr><td><b>现金</b></td><td>—</td><td>—</td><td>—</td><td>—</td><td>54,940.03</td><td class="flat">—</td><td><b>48.0%</b></td></tr>
+  </tbody>
+</table>
+<p class="src">成本价与数量取自持仓账本流水重放，收盘价取 2026-11-30 收盘。逆回购按成本估值。现金为账本接口"可用资金"字段，已与流水口径交叉校验（初始投入约 11.68 万 − 净买入 6.18 万 ≈ 5.49 万）。</p>
+
+<h2>二、今天发生了什么</h2>
+
+<p>账本流水显示，<b>11-30 这一天你买入了 5 个标的，净投入 49,226.90 元</b>，现金从约 10.4 万降到 5.49 万。这不是"加一点"，是把将近一半的资金在一天之内打了出去。</p>
+
+<table>
+  <thead><tr><th>今日动作</th><th>标的</th><th>成交价</th><th>金额</th><th>当日收盘涨跌</th><th>盘后位置</th></tr></thead>
+  <tbody>
+    <tr><td>买入 31,900</td><td>562820 集成电路ETF</td><td>0.801</td><td>25,551.90</td><td class="up">+10.01%</td><td>涨停价 0.802，封单 100%</td></tr>
+    <tr><td>买入 3,200</td><td>601916 浙商银行</td><td>3.060</td><td>9,792.00</td><td class="down">−2.26%</td><td>银行板块当日领跌</td></tr>
+    <tr><td>买入 300</td><td>002747 埃斯顿</td><td>28.250</td><td>8,475.00</td><td class="up">+10.00%</td><td>涨停价 30.36，封单 100%</td></tr>
+    <tr><td>买入 7,200</td><td>158041 创业板算力ETF</td><td>0.755</td><td>5,436.00</td><td class="up">+3.86%</td><td>换手 101.85%</td></tr>
+    <tr><td>买入 400 / 卖出 400</td><td>601728 中国电信</td><td>6.880 / 6.950</td><td>净 −28.00</td><td class="down">−2.28%</td><td>做了一次日内往返</td></tr>
+  </tbody>
+</table>
+
+<div class="callout crit">
+  <b>最该注意的一条：562820 的 22.4% 仓位，是今天在涨停板上建起来的。</b><br>
+  四笔成交（10,000 + 4,300 + 15,100 + 2,500 股）全部成交在 0.801，而当日涨停价 0.802 就是收盘价。同时该 ETF 规模只有约 3.42 亿元，当日涨幅 10.01%，而其跟踪的集成电路指数（932087.CS）仅涨 5.81% —— 存在约 4% 的溢价交易（具体溢价需核 IOPV，此处为估算）。小规模 ETF 的溢价会在情绪退潮时以"双杀"方式回归：板块跌多少，溢价再叠加跌多少。
+</div>
+
+<h2>三、三个结构性问题</h2>
+
+<h3>问题一：三只 ETF 是"一笔仓位"，不是三笔</h3>
+<p>562820（集成电路）、158041（创业板算力）、159957（创业板宽基）合计 33.0% 权益、占已投入资金的 63.5%。它们跟踪的都是同一批半导体/算力/创业板成长股，相关性接近 1 —— 创业板指今天 +4.02%、科创50 +5.63%，三者同向。把它们当成三个独立头寸来管理，会高估分散度、低估回撤。</p>
+
+<div class="chartbox">
+  <div class="chart-t">风格暴露：已投入资金的 78.8% 在高 beta 成长上</div>
+  <div id="expo" style="width:100%;height:300px;"></div>
+</div>
+
+<p>加上埃斯顿（机器人/工业自动化，同属高 beta 成长），成长类合计 41.0% 权益。这个数字本身不夸张——但它意味着<b>一根像样的中阴线，账户权益就会掉约 4%</b>（41.0% × 10% 回撤）。</p>
+
+<h3>问题二：埃斯顿是账上最贵、盈利最薄的一只</h3>
+<p>PE(TTM) 141.65 倍、PB 10.09 倍，2024 年归母净利润 −8.10 亿元，2025 年归母 0.45 亿元，2026 三季报归母 1.71 亿元。今天 +10.00% 涨停，属于机器人板块整体 +9.89% 的带动（拓斯达领涨），而不是个股独立逻辑。你 28.25 买入、30.36 收盘，浮盈 +7.47% —— 买点不错，但<b>这只票的估值靠的是"具身智能"叙事，不是当期利润</b>。300 股 / 9,108 元的仓位不算大（8.0%），问题不在大小，在于一旦叙事退潮，回撤会非常快。</p>
+
+<h3>问题三：你以为的防御仓，已经不是防御仓了</h3>
+<p>浙商银行 8.5% + 中国电信 2.4%（合计 10.9%）在今天是<b>被资金主动抛弃的一方</b>：银行 −1% 以上（浦发 −3%、浙商 −2.26%）、电信服务、煤炭、公路铁路同步收跌，而红利类 ETF 集体走弱、成长类 ETF 霸占涨幅榜前十。</p>
+<p>更关键的是时点：截至 11-28，<b>银行板块各维度情绪指标已接近甚至超过 2025-06-30 的峰值，20 日波动率为 96.75</b>（卖方策略研报测算，具体机构需核实原文），意味着银行"低波避风港"的属性短期已经消失。11 月中旬市场大跌时银行逆势创新高，月末科技反攻后它就成了提款机。所以现在这 10.9% 既提供不了防御、又拖累收益。</p>
+
+<div class="chartbox">
+  <div class="chart-t">11-30 当日涨跌：仓位重心与当日强弱完全同向</div>
+  <div id="daychg" style="width:100%;height:320px;"></div>
+</div>
+
+<h2>四、市场现在处在什么位置</h2>
+
+<p>这是给操作定基调的背景，不能只看两天大阳线：</p>
+
+<ul>
+  <li><b>政策底已确立。</b>11-27 国常会首次在国务院层面提"国家队"、明确优化中央汇金"类平准基金"功能，且选择午间休市发稿；11-30 融资保证金最低比例由 100% 降至 80% 正式落地（理论释放增量资金近 4,000 亿）；央行当日净投放 2,895 亿元。11-30 沪深京成交 2.35 万亿，4,958 涨 / 525 跌 / 233 涨停 / 0 跌停。</li>
+  <li><b>但市场底未确认。</b>11 月官方制造业 PMI 49.4（仍在线下），10 月社零同比 0.4%、固定资产投资 −8.0%；创业板指年初至今 −20.64%、近 60 日 −25.76%，本周上涨是"深度回撤后的修复"，不是趋势重启。</li>
+  <li><b>杠杆已大幅出清。</b>融资余额自 6 月底 3.01 万亿降至 11-26 的 2.11 万亿（−30.1%），接近 2018 年那轮（−34.1%）的出清水平，这是本轮能反弹的基础。</li>
+  <li><b>机构一致定性是"震荡修复"而非"反转"。</b>12 月两个验证节点：美联储议息会议、中央经济工作会议。分母端（美联储路径、美元）约束未解除，上行需要盈利兑现接力。</li>
+</ul>
+
+<p>对应到你的仓位：<b>52% 仓位 + 48% 现金，在"震荡修复"档位里是合理甚至偏保守的</b>。问题不是总仓位，是内部结构——把一半的钱放在同一个方向的三个壳里。</p>
+
+<h2>五、风险预算算一遍</h2>
+
+<p>以权益 114,390 元、单笔可承受亏损 2%（≈2,288 元）为尺子：</p>
+
+<table>
+  <thead><tr><th>情景</th><th>冲击标的</th><th>权益损失</th><th>占权益</th><th>是否超预算</th></tr></thead>
+  <tbody>
+    <tr><td>562820 溢价回归 + 板块跌 5%</td><td>集成电路ETF（22.4%）</td><td>≈ −2,302 元</td><td>−2.0%</td><td class="up">单笔已打满</td></tr>
+    <tr><td>成长块整体回撤 10%</td><td>科技成长（41.0%）</td><td>≈ −4,690 元</td><td>−4.1%</td><td class="up">超预算一倍</td></tr>
+    <tr><td>埃斯顿回吐涨停（−10%）</td><td>002747（8.0%）</td><td>≈ −911 元</td><td>−0.8%</td><td class="down">可承受</td></tr>
+    <tr><td>银行+电信同时回调 5%</td><td>防御仓（10.9%）</td><td>≈ −622 元</td><td>−0.5%</td><td class="down">可承受</td></tr>
+  </tbody>
+</table>
+
+<p>结论很清楚：<b>真正压秤的只有 562820 一只</b>。它单独就吃掉整个单笔风险预算，而它的建仓方式是"涨停板 + 溢价 + 小规模 ETF"三重叠加。</p>
+
+<h2>六、建议（条件化，按优先级）</h2>
+
+<div class="callout">
+  <b>前提说明：</b>我不知道你这 11.4 万的风险偏好（能接受多大回撤）、资金期限（是不是三年不用的钱）、以及是否有其他账户在做配置。下面的建议按"单账户、可承受 10% 以内回撤、半年以上期限"这个中性假设给出，若你的实际前提不同，结论需要调整。
+</div>
+
+<h3>调整优先级</h3>
+<ol>
+  <li><b>先解决重复暴露（最优先）。</b>三只 ETF 里保留一只作为成长核心，另外两只的重叠部分减掉。
+    <br><span class="tag">条件</span>若 562820 次日高开但不能维持（比如冲高回落收阴），优先把它从 22.4% 降到 12–15%，理由是溢价未消化 + 规模仅 3.42 亿；释放出来的钱不要立刻换到 158041，二者是同一笔暴露。
+    <br><span class="tag amber">风险</span>若政策继续加码、科技主线延续，减仓会踏空——这是"降低波动"的必要代价，不是判断它会跌。</li>
+
+  <li><b>再处理无效防御仓。</b>浙商银行 8.5% 与你的"防守"意图不匹配了：PB 0.45 确实便宜，但银行拥挤度已在历史峰值、今天正被抛售，短期它提供的是波动而非保护。
+    <br><span class="tag">条件</span>若你持有它的理由是股息与低估值（长持逻辑），那就别用"防御"来框它，按 6–12 个月的价值仓拿着没问题；若你买它是为了"跌的时候抗跌"，那现在换成现金或逆回购更诚实。中国电信 2.4% 同理，仓位小，可以不动。</li>
+
+  <li><b>埃斯顿要设纪律位，不要加仓。</b>+7.47% 的浮盈来自涨停，PE 141 倍的票不适合"越涨越加"。300 股 / 8% 是个可以承受的观察仓规模。
+    <br><span class="tag">条件</span>给它一条明确线（例如跌破买入价 28.25 或板块龙头（拓斯达）连续两日走弱即离场），不要用"再看一天"来代替纪律。</li>
+
+  <li><b>48% 现金先别急着打满。</b>两个交易日已经放量 2.35 万亿、233 只涨停、连板晋级率 48%，短线情绪偏热，明后天"二进三"的分歧是大概率事件。12 月美联储议息与中央经济工作会议之前，现金是选项而不是浪费。
+    <br><span class="tag ok">有利</span>若真出现回调，你现在的现金比例（48%）正好是弹药——这比你把它换成银行股等"假防御"要好。</li>
+
+  <li><b>逆回购可以做起来。</b>目前 131800 只有 186 元，基本等于没有。5.49 万闲置现金放在活期是明显的机会成本，国债逆回购（1 天 / 3 天）不影响次日买入股票，是现金管理的标准做法。</li>
+</ol>
+
+<h3>不需要做的事</h3>
+<ul>
+  <li><b>不需要增加标的数量。</b>8 个条目（含 1 只逆回购）对 11 万的账户已经够多，再加只会稀释跟踪精力。</li>
+  <li><b>不需要因为"今天赚了"而提高仓位。</b>今天的收益主要来自两天情绪修复的第一波，且你的持仓成本就在现价附近，没有安全垫——这个位置的加仓是"用新钱接自己的筹码"。</li>
+</ul>
+
+<h2>七、12 月要看的三件事</h2>
+<ol>
+  <li><b>量能能否在分歧中维持。</b>2.35 万亿是连续第二天抬升，若回落到 1.5 万亿以下且涨停家数锐减，"修复"就退化成"反弹结束"。</li>
+  <li><b>美联储议息与中央经济工作会议。</b>前者影响分母（估值扩张空间），后者影响分子（内需与盈利预期）。这两个节点之前，仓位不宜打满。</li>
+  <li><b>半导体/算力的产业验证。</b>订单≠利润：中微公司 2026 新签订单创新高、盛美上海在手订单 170.73 亿（+88.2%），但高盛已下调 2028 年 DRAM/NAND 均价预测约 20%。你 22.4% 的仓位押在这条链上，需要盯的是"订单转收入"的季度兑现，而不是主题热度。</li>
+</ol>
+
+<h2>附：数据口径与已知局限</h2>
+<ul style="font-size:13.5px;color:var(--ink2);">
+  <li>行情与估值：腾讯自选股结构化行情 + 东方财富，2026-11-30 收盘；PE/PB/股息率均为 TTM 口径，属非一手来源，精确数值需以交易所/基金公司公告核实。</li>
+  <li>持仓与成本：来自同花顺投资账本资金流水重放（账本同步 2026-11-30 21:39），已实现盈亏 −3,364.17 元。</li>
+  <li>现金 54,940.03 元取自账本"可用资金"字段；该接口的持仓字段目前返回空，因此持仓部分以流水重放为准，两者已做过交叉校验（11-30 当日盈亏标的全集吻合）。</li>
+  <li>562820 的"约 4% 溢价"是由 ETF 涨幅（+10.01%）与跟踪指数涨幅（+5.81%）的差额估算，非 IOPV 实测值，需核实。</li>
+  <li>本报告不含你的风险偏好与资金期限，相关建议为条件化表述，非个性化投资方案。</li>
+</ul>
+
+<div class="disclaimer">
+  <b>免责声明</b>：以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。市场有风险，投资需谨慎。任何投资决策应结合个人风险承受能力、资金状况和投资目标独立判断，必要时咨询持牌专业机构。过往表现不预示未来收益。
+</div>
+
+</div>
+
+<script>
+var UP = '#d93a2b';
+var DOWN = '#0f9d58';
+
+var pieChart = echarts.init(document.getElementById('pie'));
+pieChart.setOption({
+  tooltip: { trigger: 'item', formatter: '{b}: {d}%' },
+  legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 12 } },
+  series: [{
+    type: 'pie',
+    radius: ['38%', '66%'],
+    center: ['50%', '44%'],
+    avoidLabelOverlap: true,
+    itemStyle: { borderColor: '#fff', borderWidth: 2 },
+    label: { formatter: '{b}\n{d}%', fontSize: 11, color: '#4a5160' },
+    data: [
+      { name: '集成电路ETF 562820', value: 22.4, itemStyle: { color: '#c0392b' } },
+      { name: '浙商银行 601916', value: 8.5, itemStyle: { color: '#4a7ebb' } },
+      { name: '埃斯顿 002747', value: 8.0, itemStyle: { color: '#e07b39' } },
+      { name: '创业板ETF 159957', value: 5.9, itemStyle: { color: '#a3402f' } },
+      { name: '算力ETF 158041', value: 4.7, itemStyle: { color: '#d98880' } },
+      { name: '中国电信 601728', value: 2.4, itemStyle: { color: '#7f8c9b' } },
+      { name: '逆回购 131800', value: 0.2, itemStyle: { color: '#c8ccd4' } },
+      { name: '现金', value: 48.0, itemStyle: { color: '#dfe3e9' } }
+    ]
+  }]
+});
+
+var expoChart = echarts.init(document.getElementById('expo'));
+expoChart.setOption({
+  grid: { left: 120, right: 60, top: 20, bottom: 30 },
+  tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: '{b}: {c}%' },
+  xAxis: { type: 'value', max: 55, axisLabel: { formatter: '{value}%' }, splitLine: { lineStyle: { color: '#eef0f3' } } },
+  yAxis: { type: 'category', data: ['现金及等价', '电信运营商', '银行', '高beta成长'], axisLabel: { fontSize: 12, color: '#4a5160' } },
+  series: [{
+    type: 'bar',
+    barWidth: 20,
+    label: { show: true, position: 'right', formatter: '{c}%', fontSize: 12, color: '#4a5160' },
+    data: [
+      { value: 48.1, itemStyle: { color: '#dfe3e9' } },
+      { value: 2.4, itemStyle: { color: '#7f8c9b' } },
+      { value: 8.5, itemStyle: { color: '#4a7ebb' } },
+      { value: 41.0, itemStyle: { color: '#c0392b' } }
+    ]
+  }]
+});
+
+var dayChart = echarts.init(document.getElementById('daychg'));
+dayChart.setOption({
+  grid: { left: 130, right: 70, top: 20, bottom: 30 },
+  tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: '{b}: {c}%' },
+  xAxis: { type: 'value', min: -5, max: 12, axisLabel: { formatter: '{value}%' }, splitLine: { lineStyle: { color: '#eef0f3' } } },
+  yAxis: {
+    type: 'category',
+    data: ['中国电信 601728', '浙商银行 601916', '创业板ETF 159957', '算力ETF 158041', '埃斯顿 002747', '集成电路ETF 562820'],
+    axisLabel: { fontSize: 12, color: '#4a5160' }
+  },
+  series: [{
+    type: 'bar',
+    barWidth: 18,
+    label: { show: true, position: 'right', formatter: '{c}%', fontSize: 12 },
+    data: [
+      { value: -2.28, itemStyle: { color: DOWN } },
+      { value: -2.26, itemStyle: { color: DOWN } },
+      { value: 2.69, itemStyle: { color: UP } },
+      { value: 3.86, itemStyle: { color: UP } },
+      { value: 10.00, itemStyle: { color: UP } },
+      { value: 10.01, itemStyle: { color: UP } }
+    ]
+  }]
+});
+
+window.addEventListener('resize', function () {
+  pieChart.resize();
+  expoChart.resize();
+  dayChart.resize();
+});
+</script>
+</body>
+</html>

@@ -45,10 +45,17 @@
 - 核心价格、金额和比率必须使用精确定点类型：DuckDB 用 `Numeric`/`DECIMAL`，Parquet 用 `DECIMAL`，不得用浮点保存核心金融数据。
 - 同一类可机械识别的错误反复出现时，优先改进代码结构、类型约束、lint、测试或 CI；文字规则和 Skill 主要承载仍需判断的事项，不堆叠同义提醒。
 
+### 研究产物晋级门槛
+
+- 研究产物默认 `research_only: true`，只可用于研究与诊断，不得直接作为模拟盘、实盘、加仓或对外业绩决策依据。晋级前必须运行 `scripts/research_qualification_gate.py` 默认（fail-closed）模式并得到全项通过；`--report` 只作状态报告，不能替代晋级判定。
+- 门槛的当前状态、阈值与判定证据以 `aiDoc/plans/research-qualification-gates.md` 为准，机读检查与契约测试分别在 `scripts/research_qualification_gate.py`、`backend/tests/test_research_qualification_gate.py`。不得通过调低阈值、跳过检查项或伪造证据字段刷绿。
+- 门槛不替代 PIT/可交易性/幸存者偏差验证、T2 评审或用户对高风险动作的授权；门槛全通过只表示可进入下一阶段评审。
+
 ## 验证入口
 
 - 本地与 CI 共用同一入口。从仓库根运行 `uv run --project backend python scripts/ci_check.py --scope all`（也可选择 `backend` 或 `frontend`）；脚本自行进入对应模块目录，按步失败即停并保留退出码。Windows 上不要用裸 `python`（可能是商店别名，只会静默失败）。
 - 单模块命令与门写在该模块自己的 `AGENTS.md`；改公共门本身必须同步更新契约测试 `backend/tests/test_ci_check_runner.py`。
+- backend 门另挂 `scripts/research_qualification_gate.py --report`：报告研究资格门槛状态而不把研究未达标转成构建失败；晋级判定仍用默认 fail-closed 模式。
 
 ## 协作与提交门
 
@@ -79,6 +86,7 @@ T0 只做常规检查，T1 只核对受影响的视角。T2 按评审协议中�
 | API 路由、请求/响应 schema 或前端依赖的接口 | `README.md` 的核心 API 面，必要时 `aiDoc/README.md` |
 | 数据源、导入、质量规则、修复、血缘或回填策略 | `aiDoc/data/` 对应文档 |
 | 因子、策略、回测、组合、风控、选股与持仓管理 | `aiDoc/plans/roadmap.md` 和相关 `aiDoc/research/` 文档 |
+| 研究资格门槛、阈值、检查项或晋级条件 | `aiDoc/plans/research-qualification-gates.md`，并同步 `scripts/research_qualification_gate.py` 与 `backend/tests/test_research_qualification_gate.py` |
 | 长期稳定的项目事实、踩坑经验或用户偏好 | `aiDoc/memory/README.md`，不要写进正式产品文档 |
 | 新决策推翻或改写既有时间戳文档的事实 | 新写一份 `yyyyMMdd-HHmm-` 文档，并把被取代文档的 `status` / `superseded_by` / `note` 改掉，再运行 `scripts/doc_status_index.py` 重新生成索引 |
 | 局部 bug fix 且不改变外部行为、架构、schema、API 或产品能力 | 不强行改文档，在最终回复说明"文档无影响" |
@@ -92,6 +100,7 @@ T0 只做常规检查，T1 只核对受影响的视角。T2 按评审协议中�
 - 每份时间戳文档头部必须有 YAML frontmatter：`doc_type`（`decision`/`plan`/`evidence`/`analysis`/`config`/`index`）、`status`（`current`/`snapshot`/`partially_superseded`/`withdrawn`）、`as_of`（口径最后核实日），以及按需 `superseded_by`、`note`。`superseded_by` 的路径**相对 `aiDoc/`**，`../` 开头表示仓库根方向。引用前先查状态，不用整篇重写来标注陈旧。
 - [文档状态索引](aiDoc/20261115-1649-doc-status-index.md) 由 `uv run --project backend python scripts/doc_status_index.py` 从各文档 frontmatter 生成，不手工编辑；新增时间戳文档、改 `status`/`as_of`/`superseded_by`/`note` 或移动文件后必须重新运行，并用 `--check` 确认无漂移。`backend/tests/test_doc_status_index.py` 会挡住缺 frontmatter、悬空取代引用和索引未再生成三种违约。状态真源是各文档自己的 frontmatter，索引只做聚合。
 - 开发协作的长期事实与业务经验放在 `aiDoc/memory/`；产品内由用户明确保存的智能体记忆放在 `backend/data/agent.db`，两者不互作事实源。项目级 AI 规则变化时先改本文件，再按需更新模块 `AGENTS.md` 与适配层。
+- 过程文件与交付物统一落在项目既有目录：文档与评审写 `aiDoc/`（按主题分 `research/`、`plans/`、`data/` 等），可复现交付物写 `deliverables/`，脚本写 `scripts/` 或 `backend/scripts/`，测试写 `backend/tests/`；不往 `.workbuddy/` 写交付物或过程文件，不为单个任务或单个 agent 新建独立文件夹。`.workbuddy/memory/` 是系统工作记忆，不属交付物、不迁移、不删除。
 
 ## 历史模板与外部参考隔离
 

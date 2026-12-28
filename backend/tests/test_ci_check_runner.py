@@ -28,6 +28,7 @@ def test_backend_checks_run_the_full_suite_once(runner):
             "tests",
             "scripts",
             "../scripts/ci_check.py",
+            "../scripts/research_qualification_gate.py",
         ],
         # The pytest step pins its temporary directory inside the repo: the
         # host environment's bulk-delete guard aborts the process once its
@@ -41,6 +42,17 @@ def test_backend_checks_run_the_full_suite_once(runner):
             "pytest",
             "-q",
             f"--basetemp={RUNNER.parents[1] / 'backend' / '.pytest_tmp' / 'ci'}",
+        ],
+        # 研究资格门槛以报告模式挂门：研究尚未达标时不把构建变红，
+        # 但门槛脚本本身始终受 CI 检查，晋级仍走默认 fail-closed 模式。
+        [
+            "uv",
+            "run",
+            "--extra",
+            "dev",
+            "python",
+            "../scripts/research_qualification_gate.py",
+            "--report",
         ],
     ]
     assert all(directory == RUNNER.parents[1] / "backend" for directory, _ in steps)

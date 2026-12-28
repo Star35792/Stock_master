@@ -15,6 +15,8 @@
 
 ## 近期优先级
 
+2026-12-28 新增[研究资格门槛](research-qualification-gates.md)与 [training_ic_v1 优化执行计划](20261228-0940-training-ic-v1-optimization-plan.md)：门槛先行（G1~G8 默认 fail-closed），数据/验证优先于调参；运行时因子口径、回测假设与组合约束改动属 T2，须评审并关闭 P0 后动工。当前 `training_ic_v1` 产物实跑为 REJECT (0/8)，禁止晋级。
+
 新增研究先做 P0 因子衰减、P1 市场状态，再扩展 P2 组合风险、P3 行业拥挤度、P4 成本和 P5 归因。P6 交易执行待 P4 及单独 T2 评审。以下为持续维护项。
 
 1. 研究可信基线维护：持续校验温层历史继承与 `market.prices_qfq` 视图，完善回测报告/落盘对账及产物版本血缘。

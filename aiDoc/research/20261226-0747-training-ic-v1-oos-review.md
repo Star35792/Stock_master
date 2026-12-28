@@ -1,10 +1,12 @@
 ---
 doc_type: analysis
-status: current
+status: partially_superseded
 as_of: 2026-12-26
+superseded_by: research/20261228-0940-training-ic-v1-independent-review.md
 note: >-
-  对 training_ic_v1 滚动回测（2025-12-30～2026-12-25，240 交易日）两份独立评审的整合。
-  结论：风控闸门有效、因子选股未通过样本外检验；PIT/可交易性/幸存者偏差三项仍未验证。
+  问题清单与优化优先级已被 20261228-0940 独立复核取代（后者含更细的数字证据、参数门槛与执行优先级）；
+  本文件的业绩复核表与分窗口数据仍然有效，故为 partially_superseded 而非 withdrawn。
+  原结论：风控闸门有效、因子选股未通过样本外检验；PIT/可交易性/幸存者偏差三项仍未验证。
 ---
 
 # training_ic_v1 样本外评审：机制有效、选股未证明 Alpha

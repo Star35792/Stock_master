@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（161 份）
+## 现行有效 `status: current`（162 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -55,6 +55,7 @@ note: >-
 | [`plans/20261226-0754-survivorship-bias-fix-plan.md`](plans/20261226-0754-survivorship-bias-fix-plan.md) | plan | 2026-12-26 | — | 幸存者偏差修复方案。基于 2026-12-26 数据现状侦察：退市日期与状态事件已补入主档 （12-18 后），初判的「信达/东兴 2 条误标退市」经上交所公告核实为真实的吸收合并退市、 数据正确无需修复。数据库专家独立复核发现 P0 阻断：退市股历史日线全平台缺失 （回测窗口内 95 只退市股 bar 数为 0），时点还原候选池 inner join daily_bar， 补 delist_date 仍无法让退市股入池。金融行业专家独立复核（第二次运行成功）补齐 独立性缺口，另发现 4 项 P1：吸收合并权益转换未建模、LTD 截止口径、回补血缘与 复权口径、验收口径不足以为 true 的充分条件。方案已重构为前置数据回补 → 重跑 → 改真实判定，P0 与相关 P1 关闭前不得动工。2026-12-26 用户确认 P0-1「仅窗口内」 口径与 L0 ≥0.95 阈值并授权步骤 2 动工；4 项 P1 已收紧为可执行方案，按 「步骤 2 只做数据层、步骤 3/4 再闭合」处理，不阻断数据层回补。 |
 | [`plans/20261226-0814-delisted-history-backfill-t2.md`](plans/20261226-0814-delisted-history-backfill-t2.md) | plan | 2026-12-26 | — | 步骤 2「回补退市股历史日线」的单独 T2 方案与评审材料。基于 2026-12-26 技术侦察： Tushare daily 端点 4/4 有界窗口实测可取到退市股历史 OHLCV，状态类端点被 provider_rejected； 回测读取的温层 2022-2024 分区 95 只窗口内退市股 0 行。数据库专家独立复核为「有条件通过」， 发现 P0-1（范围口径矛盾）、P0-2（温层重导出消费链未打通）及 P1-3~8。本版已按复核修正 基线数字、明确「仅窗口内」口径、补容量/写锁/恢复 runbook 与消费链打通方案。 架构师独立复核已完成（有条件通过，推荐选项 1 的限定形态），其 5 项 P0 澄清已落地； P0-2 消费链已实施闭合：`--release-tag` 参数化、复用 `WarmLayerStore.connect()` 生成的 三键去重视图、血缘校验扩至父链全部物理层、契约测试覆盖 95 只新增与重叠键逐字段比对； `BASELINE` 保持为 data_version/血缘锚、只做依赖链成员断言，父选择取当前 checkpoint。 2026-12-26 实测闭合：契约测试 4 项通过，真实温层默认发布 1 层/367 文件、 checkpoint 8 层/560 文件全量校验与血缘锚断言通过，  默认发布完整回放 #89-94 `check_control()` 逐日净值比对通过。动工前只读核实已完成：95 只 PIT 快照 24,404/24,404 全覆盖，但 LTD 与摘牌日差 1～81 日历日、温层涨跌停参考价全 NULL，证据见 `aiDoc/data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md`。 P1-3 `delist_reason` 分类清单与回填策略已落地 `aiDoc/data/20261226-1700-delisted-reason-classification-and-backfill-policy.md` （95 只：吸收合并 2 / 主动 1 / 强制 92，逐只证据等级 + 抽样复核）。 2026-12-26 用户确认 P0-1「仅窗口内」口径与 L0 覆盖率阈值 ≥0.95 并授权动工； 上游 4 项 P1 已收紧为可执行方案，按「本步骤只做数据层」处理，不作为数据回补动工阻断。 |
 | [`plans/20261226-1705-upstream-p1-tightening-for-steps-3-4.md`](plans/20261226-1705-upstream-p1-tightening-for-steps-3-4.md) | plan | 2026-12-26 | — | 步骤 3/4 上游金融专家 4 项 P1 的收紧方案：把换股权益转换、LTD 成交截止、 真判定验收充分性、回补口径承接写成可执行条款与判定契约；只归档方案与只读证据， 不改数据、代码、schema，不宣称 P0 或 P1 已关闭。 |
+| [`plans/20261228-0940-training-ic-v1-optimization-plan.md`](plans/20261228-0940-training-ic-v1-optimization-plan.md) | plan | 2026-12-28 | — | 把 20261228-0940 独立复核的三档优化建议转成带验收门槛、T 分级与阻断项的执行计划。 本轮只交付门槛与文档层，不擅自改写运行时因子口径或回测假设（T2，需评审并关闭 P0 后动工）。 |
 | [`relations/20261024-1427-research-database-split.md`](relations/20261024-1427-research-database-split.md) | decision | 2026-10-24 | — | 决策不变；文中「6 张表」现为 7 张，研究库另含 strategy.external_observation。 |
 | [`relations/20261111-0300-intraday-snapshot-guard.md`](relations/20261111-0300-intraday-snapshot-guard.md) | decision | 2026-11-11 | — | — |
 | [`relations/20261111-1458-multi-source-reconciliation-activation.md`](relations/20261111-1458-multi-source-reconciliation-activation.md) | decision | 2026-11-11 | — | — |
@@ -187,12 +188,12 @@ note: >-
 | [`research/20261218-1458-dynamic-stock-universe-replay.md`](research/20261218-1458-dynamic-stock-universe-replay.md) | evidence | 2026-12-18 | — | 研究库 #89–94 的同参数动态池情景对照。以当日可见行情重算训练与信号，保留原选参门槛。退市样本缺失、历史状态及分红结算仍未核实，仅供研究。 |
 | [`research/20261218-1926-continuous-stock-replay.md`](research/20261218-1926-continuous-stock-replay.md) | evidence | 2026-12-18 | — | 在 #89–94 动态池六窗上分离账户延续、整手取整和排名留存的影响。旧样本仅供研究，退市行情、历史状态与实际结算仍缺证。 |
 | [`research/20261226-0333-stock-risk-filter-comparison.md`](research/20261226-0333-stock-risk-filter-comparison.md) | evidence | 2026-12-26 | — | 只读研究。固定退市回补发布，在相同训练闸门、执行状态和推算价带下比较连续账户。 多次看过的历史样本不作前向认证，未改变正式策略。 |
-| [`research/20261226-0747-training-ic-v1-oos-review.md`](research/20261226-0747-training-ic-v1-oos-review.md) | analysis | 2026-12-26 | — | 对 training_ic_v1 滚动回测（2025-12-30～2026-12-25，240 交易日）两份独立评审的整合。 结论：风控闸门有效、因子选股未通过样本外检验；PIT/可交易性/幸存者偏差三项仍未验证。 |
 | [`research/20261226-1212-stock-factor-diagnostics.md`](research/20261226-1212-stock-factor-diagnostics.md) | evidence | 2026-12-26 | — | 只读研究。固定四段动态股票池与训练闸门，按调仓日诊断排序、毛收益分层及风格暴露。 市值仅供后采敏感性分析。未证明历史可得性、可交易性或策略净收益改善。 |
 | [`research/20261226-1950-stock-portfolio-horizon-replay.md`](research/20261226-1950-stock-portfolio-horizon-replay.md) | evidence | 2026-12-26 | — | 固定退市回补发布的 13 组历史探索。下一窗只锁定两份未过门槛的训练结果和研究规则。 使用本机日期命名，冻结时刻按上海时间另列。无可比前向收益，不改变正式策略。 |
 | [`research/20261227-0103-stock-drawdown-attribution.md`](research/20261227-0103-stock-drawdown-attribution.md) | evidence | 2026-12-27 | — | 只读研究。对照固定 260 日候选在相同历史上的回撤、留存、市场宽度减仓和固定仓位。 未修改原训练门槛、下一窗冻结结果或默认账户。 |
 | [`research/20261227-1112-stock-status-lineage.md`](research/20261227-1112-stock-status-lineage.md) | evidence | 2026-12-27 | — | 只读核对原始行情与事后状态。对照仅在最近四窗运行，状态冲突日没有成交或受阻尝试。 不修改历史行情、市场状态、默认执行策略和下一窗冻结结果。 |
 | [`research/20261227-1125-stock-scope-exposure.md`](research/20261227-1125-stock-scope-exposure.md) | evidence | 2026-12-27 | — | 事后解释全市场与沪深目标账户的净收益差，并单独重放信号日预算对照。 四段独立计算，未更新默认策略、冻结训练结果或账户数据。 |
+| [`research/20261228-0940-training-ic-v1-independent-review.md`](research/20261228-0940-training-ic-v1-independent-review.md) | analysis | 2026-12-28 | — | 用户独立复核 training_ic_v1 滚动回测（2025-12-30～2026-12-25，240 交易日）后给出的完整评价与优化建议。 取代 20261226-0747-training-ic-v1-oos-review.md 中的问题清单与优化优先级口径； 该旧文档的业绩复核数据仍然有效，故标 partially_superseded。 |
 
 ## 一次性快照 `status: snapshot`（13 份）
 
@@ -212,7 +213,7 @@ note: >-
 | [`research/20261116-2207-backtest-comparison-acceptance.md`](research/20261116-2207-backtest-comparison-acceptance.md) | evidence | 2026-11-16 | — | — |
 | [`research/20261117-0310-portfolio-plan-discovery-acceptance.md`](research/20261117-0310-portfolio-plan-discovery-acceptance.md) | evidence | 2026-11-17 | — | — |
 
-## 部分被取代 `status: partially_superseded`（40 份）
+## 部分被取代 `status: partially_superseded`（41 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -254,6 +255,7 @@ note: >-
 | [`research/20261128-1110-stock-exit-auction-acceptance.md`](research/20261128-1110-stock-exit-auction-acceptance.md) | evidence | 2026-11-28 | [`research/20261128-1158-stock-price-tick-replay-audit.md`](research/20261128-1158-stock-price-tick-replay-audit.md) | 合成持仓、受理故障表与失败预算保留。整数档位的跌停价取整顺序已修正，受影响的回撤值以复核记录为准。 |
 | [`research/20261128-1226-stock-auction-continuous-cutoff-observation.md`](research/20261128-1226-stock-auction-continuous-cutoff-observation.md) | decision | 2026-11-28 | [`research/20261128-1558-stock-forward-quote-read-witness.md`](research/20261128-1558-stock-forward-quote-read-witness.md) | 冻结参数和两个截止仍在用。实读现在可经独立凭证回看，取代只标注当次读取时间的显示方式。 |
 | [`research/20261128-2310-stock-signal-lookback-forward-cohort.md`](research/20261128-2310-stock-signal-lookback-forward-cohort.md) | plan | 2026-11-28 | [`research/20261129-1136-stock-forward-single-slot-tenure.md`](research/20261129-1136-stock-forward-single-slot-tenure.md) | 盘前冻结、四个目标和第五日主价格指标继续沿用。第三日单委托补充标签使用新计划。 |
+| [`research/20261226-0747-training-ic-v1-oos-review.md`](research/20261226-0747-training-ic-v1-oos-review.md) | analysis | 2026-12-26 | — | 问题清单与优化优先级已被 20261228-0940 独立复核取代（后者含更细的数字证据、参数门槛与执行优先级）； 本文件的业绩复核表与分窗口数据仍然有效，故为 partially_superseded 而非 withdrawn。 原结论：风控闸门有效、因子选股未通过样本外检验；PIT/可交易性/幸存者偏差三项仍未验证。 |
 | [`research/20261227-0115-stock-target-market-scope.md`](research/20261227-0115-stock-target-market-scope.md) | evidence | 2026-12-27 | [`data/20261227-0616-baostock-daily-status-refresh.md`](data/20261227-0616-baostock-daily-status-refresh.md) | 沪深状态截至 12 月 21 日的覆盖描述已由后续四日增量更新。原对照数字保留，北交所缺口未变。 只读研究。在发现北交所逐日状态覆盖缺口后追加的目标市场范围对照。 保留全市场训练、评分和原执行约束，不变更默认策略、冻结结果或状态数据。 |
 | [`strategy/20260922-1314-price-value-margin-strategy.md`](strategy/20260922-1314-price-value-margin-strategy.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
 
@@ -263,4 +265,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 215 份带时间戳文档。
+合计 217 份带时间戳文档。

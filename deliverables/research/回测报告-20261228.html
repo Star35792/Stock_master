@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>六窗动态股票池回测报告 · 2026-12-28</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#ffffff; --ink:#1a1d23; --ink2:#4a5160; --ink3:#7a828f;
+    --line:#e6e8ec; --up:#d93a2b; --down:#0f9d58; --warn:#c47f17; --accent:#2b5cd9;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.68;font-size:15px;}
+  .wrap{max-width:1080px;margin:0 auto;padding:32px 24px 56px;}
+  header{border-bottom:2px solid var(--ink);padding-bottom:14px;margin-bottom:26px;}
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:-.3px;}
+  .sub{color:var(--ink3);font-size:13px;}
+  h2{font-size:19px;margin:34px 0 14px;padding-left:10px;border-left:4px solid var(--ink);}
+  h3{font-size:16px;margin:22px 0 8px;color:var(--ink2);}
+  p{margin:10px 0;}
+  .tldr{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--accent);
+    border-radius:10px;padding:20px 24px;margin:0 0 8px;}
+  .tldr .lead{font-size:16px;font-weight:600;margin:0 0 12px;}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0 4px;}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:14px 16px;}
+  .kpi .k{font-size:12px;color:var(--ink3);margin-bottom:4px;}
+  .kpi .v{font-size:21px;font-weight:650;letter-spacing:-.4px;}
+  .kpi .n{font-size:12px;color:var(--ink3);margin-top:2px;}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;margin:12px 0;background:var(--card);}
+  th,td{padding:9px 10px;text-align:right;border-bottom:1px solid var(--line);}
+  th{background:#f0f2f5;font-weight:600;font-size:12.5px;color:var(--ink2);text-align:right;}
+  th:first-child,td:first-child{text-align:left;}
+  tbody tr:hover{background:#fafbfc;}
+  .up{color:var(--up);font-weight:600;}
+  .down{color:var(--down);font-weight:600;}
+  .flat{color:var(--ink3);}
+  .tag{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:20px;
+    background:#eef1f6;color:var(--ink2);margin-right:6px;white-space:nowrap;}
+  .tag.red{background:#fdeceb;color:var(--up);}
+  .tag.amber{background:#fdf4e3;color:var(--warn);}
+  .tag.grey{background:#eef1f6;color:var(--ink3);}
+  .chartbox{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 14px 8px;margin:16px 0;}
+  .chart-t{font-size:14px;font-weight:600;color:var(--ink2);padding:0 6px 6px;}
+  .note{font-size:12.5px;color:var(--ink3);margin:8px 0 0;line-height:1.6;}
+  ul,ol{margin:10px 0;padding-left:22px;}
+  li{margin:7px 0;}
+  .callout{border-left:3px solid var(--warn);background:#fdf8ee;padding:12px 16px;border-radius:0 8px 8px 0;margin:16px 0;font-size:14px;}
+  .callout.crit{border-left-color:var(--up);background:#fdf0ef;}
+  .callout.ok{border-left-color:var(--down);background:#eef8f2;}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+  @media(max-width:760px){.grid2{grid-template-columns:1fr;}}
+  code{background:#eef1f6;padding:1px 6px;border-radius:4px;font-size:12.5px;word-break:break-all;}
+  pre{background:#eef1f6;padding:12px 14px;border-radius:8px;overflow-x:auto;font-size:12.5px;line-height:1.6;}
+  .disclaimer{margin-top:36px;padding:16px 18px;background:#eceef2;border-radius:8px;
+    font-size:12.5px;color:var(--ink2);line-height:1.7;}
+  .src{font-size:12px;color:var(--ink3);margin-top:6px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>六窗动态股票池回测报告</h1>
+  <div class="sub">生成于 2026-12-28 · 只读研究回放 · 温层发布 <code>20261226-1755-delisted-daily-backfill</code> · 窗口 2022-10-31 ～ 2024-04-23 · 因子版本 <code>pv16-asof-v1</code></div>
+</header>
+
+<div class="tldr">
+  <p class="lead">一句话结论：补上 95 只窗口内退市股的历史日线、并用 PIT 停牌日历重跑后，六窗全部完成且基准组逐字复现；动态股票池累计收益由 <b>+0.8526% 转为 −0.8167%</b>（−1.67 个百分点），夏普 0.1257 → 0.0656。</p>
+  <p style="margin:0;color:var(--ink2);font-size:14px;">收益下降不是策略退化，而是原先被幸存者偏差隐去的退市风险被计价：差异集中在 #90 / #91，#91 的 <code>600767.SH</code> 在退市整理期复牌后遇跌停阻单、次日以 0.43 卖出（买入价 4.16）。本报告只陈述可复现的回放结果，<code>survivorship_bias_resolved</code> 仍为 false，不构成策略资格认证。</p>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><div class="k">dynamic 累计收益</div><div class="v down">−0.8167%</div><div class="n">360 交易日 / 592 笔</div></div>
+  <div class="kpi"><div class="k">reference 累计收益</div><div class="v up">+2.2170%</div><div class="n">360 交易日 / 564 笔</div></div>
+  <div class="kpi"><div class="k">相对基准差额</div><div class="v down">−3.04 pp</div><div class="n">动态池跑输存档基准</div></div>
+  <div class="kpi"><div class="k">最大回撤</div><div class="v down">−27.30%</div><div class="n">dynamic；reference −25.89%</div></div>
+  <div class="kpi"><div class="k">夏普比率</div><div class="v">0.0656</div><div class="n">回补前 0.1257</div></div>
+  <div class="kpi"><div class="k">正收益窗口</div><div class="v">3 / 6</div><div class="n">#89 #91 #93 为正</div></div>
+</div>
+
+<h2>一、运行合同与输入身份</h2>
+
+<p>入口 <code>backend/scripts/research/replay_dynamic_stock_pool.py</code>，只读回放，不写主库与研究库；控制面、研究库与温层均以 <code>ATTACH ... READ_ONLY</code> / 校验后视图接入。</p>
+
+<table>
+  <thead><tr><th>合同项</th><th>取值 / 摘要</th></tr></thead>
+  <tbody>
+    <tr><td>research_only</td><td>true</td></tr>
+    <tr><td>pit_verified</td><td><span class="tag red">false</span></td></tr>
+    <tr><td>survivorship_bias_resolved</td><td><span class="tag red">false</span></td></tr>
+    <tr><td>factor_version</td><td><code>pv16-asof-v1</code></td></tr>
+    <tr><td>warm_release_tag</td><td><code>20261226-1755-delisted-daily-backfill</code>（父 <code>20261223-0926-checkpoint</code>）</td></tr>
+    <tr><td>market_sha256</td><td><code>1e9c1b2a1b9faf7ef1d70570bb06bdb94f4a7f8d25cf81c8cf1de2d6254f52fd</code></td></tr>
+    <tr><td>control_sha256</td><td><code>f05f2872f5c24ad7f194e72e62da934c2d0fa4d7a1161ab07a3264be1cd806f2</code></td></tr>
+    <tr><td>evidence_sha256</td><td><code>18b8a5cdd9ee74dbff2964dd0ce2fd6cd42e7b98b06d42f0361dbd7eb4bcd06c</code></td></tr>
+    <tr><td>回放窗口</td><td>#89–#94，2022-10-31 ～ 2024-04-23，合计 360 交易日</td></tr>
+    <tr><td>时点口径</td><td>PIT 停牌日历：<code>control.market.security_status_event</code> 的 suspended / delisted 快照按个股从执行日历剔除；control 组日历与 <code>check_control()</code> 不变</td></tr>
+  </tbody>
+</table>
+
+<div class="callout ok">复现性核验通过：reference 组 <code>equity_sha256=ca53cb3b8efe1bbe…</code> 与存档完全一致；dynamic 组 <code>equity_sha256=cde9c119cbcc876c…</code>、tax20 <code>dfc0f6ecc3483443…</code> 与提交 <code>25aaf88</code> 的证据文档 §5.1 一致。工作区未提交改动未改变默认回放口径。</div>
+
+<h2>二、累计绩效（三组对照）</h2>
+
+<table>
+  <thead><tr><th>组别</th><th>累计收益</th><th>年化</th><th>最大回撤</th><th>夏普</th><th>成交笔数</th><th>equity_sha256</th></tr></thead>
+  <tbody>
+    <tr><td>reference（存档基准）</td><td class="up">+2.2170%</td><td class="up">+1.5511%</td><td class="down">−25.89%</td><td>0.1769</td><td>564</td><td><code>ca53cb3b…</code></td></tr>
+    <tr><td><b>dynamic（时点还原池）</b></td><td class="down">−0.8167%</td><td class="down">−0.5740%</td><td class="down">−27.30%</td><td>0.0656</td><td>592</td><td><code>cde9c119…</code></td></tr>
+    <tr><td>tax20（含 20% 股息税）</td><td class="down">−1.0040%</td><td class="down">−0.7058%</td><td class="down">−27.34%</td><td>0.0587</td><td>592</td><td><code>dfc0f6ec…</code></td></tr>
+  </tbody>
+</table>
+<p class="note">三组 days 均为 360；六窗 <code>missing_marks</code> 全空。累计收益为六窗拼接口径，不是逐日实盘净值。</p>
+
+<div class="chartbox">
+  <div class="chart-t">三组累计收益与最大回撤（%）</div>
+  <div id="chartGroups" style="width:100%;height:300px;"></div>
+</div>
+
+<h2>三、逐窗结果</h2>
+
+<table>
+  <thead>
+    <tr><th>窗口</th><th>区间</th><th>池规模（3 个调仓截面）</th><th>dynamic 收益</th><th>reference 收益</th><th>dynamic 夏普</th><th>dynamic 回撤</th><th>成交</th><th>blocked</th><th>未知行业</th><th>公司行为</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>#89</td><td>2022-10-31 ～ 2023-01-30</td><td>4680 / 4713 / 4743</td><td class="up">+9.4118%</td><td class="up">+14.4367%</td><td>3.1831</td><td class="down">−7.28%</td><td>98</td><td>0</td><td>0</td><td>0</td></tr>
+    <tr><td>#90</td><td>2023-01-31 ～ 2023-04-25</td><td>4785 / 4835 / 4897</td><td class="down">−6.4728%</td><td class="down">−8.4575%</td><td>−2.4767</td><td class="down">−9.20%</td><td>100</td><td>0</td><td>0</td><td>1</td></tr>
+    <tr><td>#91</td><td>2023-04-26 ～ 2023-07-25</td><td>4908 / 4863 / 4875</td><td class="up">+4.5765%</td><td class="up">+8.7977%</td><td>1.2940</td><td class="down">−7.32%</td><td>99</td><td><span class="tag red">1</span></td><td><span class="tag amber">22</span></td><td>7</td></tr>
+    <tr><td>#92</td><td>2023-07-26 ～ 2023-10-25</td><td>4920 / 5001 / 5055</td><td class="down">−6.9170%</td><td class="down">−4.5055%</td><td>−2.1977</td><td class="down">−10.12%</td><td>100</td><td>0</td><td>0</td><td>2</td></tr>
+    <tr><td>#93</td><td>2023-10-26 ～ 2024-01-18</td><td>5101 / 5122 / 5125</td><td class="up">+1.9199%</td><td class="up">+2.7184%</td><td>0.5044</td><td class="down">−10.87%</td><td>100</td><td>0</td><td>0</td><td>0</td></tr>
+    <tr><td>#94</td><td>2024-01-19 ～ 2024-04-23</td><td>5133 / 5162 / 5188</td><td class="down">−2.3048%</td><td class="down">−8.5701%</td><td>−0.1292</td><td class="down">−19.38%</td><td>95</td><td>0</td><td>0</td><td>1</td></tr>
+  </tbody>
+</table>
+
+<div class="chartbox">
+  <div class="chart-t">逐窗收益：dynamic vs reference（%，红涨绿跌）</div>
+  <div id="chartWindows" style="width:100%;height:340px;"></div>
+</div>
+
+<h2>四、回补前后对照（幸存者偏差的影响）</h2>
+
+<p>下表旧值来自 2026-12-18 基线发布、新值来自本次 <code>20261226-1755-delisted-daily-backfill</code> 回放，差异证据见 <code>aiDoc/data/20261226-1835-delisted-replay-pit-suspension-calibration.md</code> §5.1。</p>
+
+<table>
+  <thead><tr><th>窗口</th><th>旧池规模 → 新池规模</th><th>旧 dynamic 收益</th><th>新 dynamic 收益</th><th>变化</th></tr></thead>
+  <tbody>
+    <tr><td>#89</td><td>4634/4667/4698 → 4680/4713/4743</td><td class="up">+9.4118%</td><td class="up">+9.4118%</td><td class="flat">不变</td></tr>
+    <tr><td>#90</td><td>4742/4794/4858 → 4785/4835/4897</td><td class="down">−8.7313%</td><td class="down">−6.4728%</td><td class="up">+2.26 pp</td></tr>
+    <tr><td>#91</td><td>4873/4864/4877 → 4908/4863/4875</td><td class="up">+8.9678%</td><td class="up">+4.5765%</td><td class="down">−4.39 pp</td></tr>
+    <tr><td>#92</td><td>4922/4998/5053 → 4920/5001/5055</td><td class="down">−6.9170%</td><td class="down">−6.9170%</td><td class="flat">不变</td></tr>
+    <tr><td>#93</td><td>5100/5122/5125 → 5101/5122/5125</td><td class="up">+1.9199%</td><td class="up">+1.9199%</td><td class="flat">不变</td></tr>
+    <tr><td>#94</td><td>5135/5166/5193 → 5133/5162/5188</td><td class="down">−2.3048%</td><td class="down">−2.3048%</td><td class="flat">不变</td></tr>
+    <tr><td><b>累计</b></td><td>—</td><td class="up">+0.8526%</td><td class="down">−0.8167%</td><td class="down">−1.67 pp</td></tr>
+  </tbody>
+</table>
+<p class="note">同时：dynamic <code>equity_sha256</code> <code>2ae509cf…</code> → <code>cde9c119…</code>；夏普 0.1257 → 0.0656；tax20 +0.6576% → −1.0040%。池规模变化但多数窗口收益不变，说明退市股主要通过选股与信号变化的 #90 / #91 进入结果。</p>
+
+<div class="chartbox">
+  <div class="chart-t">回补前后 dynamic 逐窗收益（%）</div>
+  <div id="chartBeforeAfter" style="width:100%;height:320px;"></div>
+</div>
+
+<h2>五、逐窗因子选参与信号身份</h2>
+
+<table>
+  <thead><tr><th>窗口</th><th>通过训练门槛的因子</th><th>changed</th><th>selection_sha256</th><th>signals_sha256</th></tr></thead>
+  <tbody>
+    <tr><td>#89</td><td>volume_stability_20</td><td>54</td><td><code>3cf4c4bf…</code></td><td><code>9f196b49…</code></td></tr>
+    <tr><td>#90</td><td>volume_stability_20、reversal_5</td><td>50</td><td><code>6378e77c…</code></td><td><code>53c62213…</code></td></tr>
+    <tr><td>#91</td><td>volume_stability_20、reversal_5</td><td>47</td><td><code>5a813ae7…</code></td><td><code>f1b2b5b9…</code></td></tr>
+    <tr><td>#92</td><td>volume_stability_20</td><td>57</td><td><code>42cf79a0…</code></td><td><code>e7efd870…</code></td></tr>
+    <tr><td>#93</td><td>volume_stability_20</td><td>57</td><td><code>d9a295b9…</code></td><td><code>1d79c344…</code></td></tr>
+    <tr><td>#94</td><td>volume_stability_20</td><td>58</td><td><code>33ed5e26…</code></td><td><code>53eb1a54…</code></td></tr>
+  </tbody>
+</table>
+<p class="note">六窗均只有 1～2 个因子通过门槛，<code>volume_stability_20</code> 全窗入选；低波动族主导、多数候选被拒，与 12-26 因子诊断结论一致。</p>
+
+<h2>六、关键事件：#91 退市整理期跌停阻单</h2>
+
+<div class="callout crit">
+  <p style="margin:0 0 8px;"><b>600767.SH</b>（#91，2023-04-26 ～ 2023-07-25）</p>
+  <ul style="margin:0;">
+    <li>04-26 入选，04-27（最后交易日 LTD）以 <b>4.16</b> 买入 11,400 股。</li>
+    <li>04-28 ～ 05-30 停牌，持仓按停牌前收盘 4.16 carry 估值；过滤后日历保留 04-26、04-27、05-31 ～ 06-20 共 17 天，dynamic 组共 43 个 <code>(symbol, date)</code> PIT 停牌日被剔除。</li>
+    <li>05-31 复牌收盘 0.45，05-29 的退出信号触发 <code>open is at or below limit-down; sell unavailable</code>，<code>retry_scheduled</code> 顺延；06-01 以 <b>0.43</b> 卖出 11,400 股。</li>
+    <li>这就是 <code>blocked=1</code> 与 #91 收益下降约 4.39 pp 的主因：补上退市股后真实暴露的退市整理期风险，而非伪造行情或放宽风控。</li>
+  </ul>
+</div>
+
+<h2>七、公司行为与结算</h2>
+
+<p>六窗共 11 条已结算公司行为，均为现金分红，仅一条为 <code>mixed</code>（含送转）；<code>missing_marks</code> 六窗全空。</p>
+
+<table>
+  <thead><tr><th>窗口</th><th>证券</th><th>除权日</th><th>类型</th><th>持股数</th><th>每股现金</th><th>送转比例</th></tr></thead>
+  <tbody>
+    <tr><td>#90</td><td>603166.SH</td><td>2023-04-13</td><td>cash_dividend</td><td>7,400</td><td>0.100000</td><td>0</td></tr>
+    <tr><td>#91</td><td>603677.SH</td><td>2023-05-11</td><td>cash_dividend</td><td>4,200</td><td>0.150000</td><td>0</td></tr>
+    <tr><td>#91</td><td>600735.SH</td><td>2023-06-02</td><td>cash_dividend</td><td>8,300</td><td>0.037000</td><td>0</td></tr>
+    <tr><td>#91</td><td>002753.SZ</td><td>2023-06-21</td><td>cash_dividend</td><td>6,900</td><td>0.016000</td><td>0</td></tr>
+    <tr><td>#91</td><td>920237.BJ</td><td>2023-07-06</td><td>cash_dividend</td><td>4,200</td><td>0.250000</td><td>0</td></tr>
+    <tr><td>#91</td><td>601366.SH</td><td>2023-07-10</td><td>cash_dividend</td><td>8,900</td><td>0.100000</td><td>0</td></tr>
+    <tr><td>#91</td><td>600668.SH</td><td>2023-07-12</td><td>cash_dividend</td><td>4,200</td><td>0.150000</td><td>0</td></tr>
+    <tr><td>#91</td><td>688184.SH</td><td>2023-07-19</td><td><b>mixed</b></td><td>1,500</td><td>0.330000</td><td>0.20000000</td></tr>
+    <tr><td>#92</td><td>000039.SZ</td><td>2023-08-18</td><td>cash_dividend</td><td>6,500</td><td>0.180000</td><td>0</td></tr>
+    <tr><td>#92</td><td>920819.BJ</td><td>2023-10-11</td><td>cash_dividend</td><td>10,800</td><td>0.100000</td><td>0</td></tr>
+    <tr><td>#94</td><td>601686.SH</td><td>2024-01-29</td><td>cash_dividend</td><td>7,600</td><td>0.300000</td><td>0</td></tr>
+  </tbody>
+</table>
+
+<h2>八、残留风险与未闭合项</h2>
+
+<ol>
+  <li><b>停牌持仓估值假设</b>：04-28 ～ 05-30 按停牌前收盘 4.16 估值，复牌首日跌到 0.45；属「按最后可观测价 carry」口径，未建模停牌期间价值重估与退市清算。</li>
+  <li><b><code>unknown_industry=22</code></b> 只出现在 #91：新入池退市股的行业历史覆盖不足，组合行业预算对这部分标的缺少归属。</li>
+  <li><b>吸收合并权益转换未建模</b>：2 只合并样本（000780、002013）与 <code>unmodeled_equity_conversion</code> 标注未实施；95 只在回补窗口内 <code>market.corporate_action</code> 为 0 行的已知缺口仍在。</li>
+  <li><b>判定改造未完成</b>：<code>survivorship_bias_resolved</code> 两处硬编码仍为 false，步骤 4 的 7 项输入 / 原因码 / fail-closed 判定契约与 L0～L3 四层验收未闭合。</li>
+  <li>本轮为只读回放与自查评审，未启动独立复核角色；涨跌停参考价在温层历史分区为 NULL，边界由 <code>pre_close</code> 推导并声明 <code>missing_limits</code>。</li>
+</ol>
+
+<h2>九、复现方式</h2>
+
+<pre>cd backend/
+.pytest_tmp/coverage-env-1222/Scripts/python.exe -m scripts.research.replay_dynamic_stock_pool \
+  --release-tag 20261226-1755-delisted-daily-backfill</pre>
+
+<p>可追加 <code>--status-audit</code>（逐日状态与价带核验）或 <code>--continuous</code>（连续账户对照）；两者在同一发布下均已 EXIT=0。默认不传 <code>--release-tag</code> 时锁定原发布 <code>20261021-1800</code>。</p>
+
+<div class="disclaimer">
+  <b>声明</b>：本报告来源是只读研究回放的确定性输出，不是实盘或模拟盘交易结果，不构成投资建议。回放固定使用存档信号与合同参数，不认证 PIT、可交易性或幸存者偏差已解决；<code>pit_verified</code> / <code>survivorship_bias_resolved</code> 均为 false。六窗为拼接研究窗口而非连续可交易策略，逐窗收益复利拼接不等于逐日净值；夏普、年化与最大回撤均为该拼接口径下的描述统计。数据口径与残留风险以 <code>aiDoc/data/20261226-1835-delisted-replay-pit-suspension-calibration.md</code>、<code>aiDoc/data/20261226-1730-delisted-daily-backfill-execution-evidence.md</code> 及仓库当前代码为准。
+  <div class="src">数据来源：<code>backend/scripts/research/replay_dynamic_stock_pool.py</code> 输出（2026-12-28 实跑，EXIT=0）；回补前后旧值引自证据文档 §5.1。</div>
+</div>
+
+</div>
+<script>
+(function(){
+  if (typeof echarts === 'undefined') { return; }
+  var up = '#d93a2b', down = '#0f9d58', accent = '#2b5cd9', grey = '#8a94a6';
+  function paint(el, option){
+    var c = echarts.init(document.getElementById(el));
+    c.setOption(option);
+    window.addEventListener('resize', function(){ c.resize(); });
+  }
+  function signed(v){ return { value: v, itemStyle: { color: v >= 0 ? up : down } }; }
+  var windows = ['#89','#90','#91','#92','#93','#94'];
+  var baseOpt = {
+    tooltip: { trigger: 'axis', valueFormatter: function(v){ return v + '%'; } },
+    legend: { bottom: 0, textStyle: { color: '#4a5160' } },
+    grid: { left: 55, right: 20, top: 24, bottom: 46 },
+    xAxis: { type: 'category', data: windows, axisLabel: { color: '#4a5160' } },
+    yAxis: { type: 'value', axisLabel: { formatter: '{value}%', color: '#7a828f' },
+      splitLine: { lineStyle: { color: '#e6e8ec' } } }
+  };
+  paint('chartWindows', Object.assign({}, baseOpt, {
+    series: [
+      { name: 'dynamic', type: 'bar', barMaxWidth: 30,
+        data: [9.4118,-6.4728,4.5765,-6.9170,1.9199,-2.3048].map(signed) },
+      { name: 'reference', type: 'bar', barMaxWidth: 30,
+        data: [14.4367,-8.4575,8.7977,-4.5055,2.7184,-8.5701].map(function(v){
+          return { value: v, itemStyle: { color: v >= 0 ? '#f0a49c' : '#8ed3b0' } }; }) }
+    ]
+  }));
+  paint('chartBeforeAfter', Object.assign({}, baseOpt, {
+    series: [
+      { name: '回补前', type: 'bar', barMaxWidth: 30,
+        data: [9.4118,-8.7313,8.9678,-6.9170,1.9199,-2.3048].map(function(v){
+          return { value: v, itemStyle: { color: v >= 0 ? '#f0a49c' : '#8ed3b0' } }; }) },
+      { name: '回补后', type: 'bar', barMaxWidth: 30,
+        data: [9.4118,-6.4728,4.5765,-6.9170,1.9199,-2.3048].map(signed) }
+    ]
+  }));
+  paint('chartGroups', Object.assign({}, baseOpt, {
+    xAxis: { type: 'category', data: ['reference','dynamic','tax20'], axisLabel: { color: '#4a5160' } },
+    series: [
+      { name: '累计收益', type: 'bar', barMaxWidth: 46,
+        data: [2.2170,-0.8167,-1.0040].map(signed) },
+      { name: '最大回撤', type: 'bar', barMaxWidth: 46,
+        data: [-25.8918,-27.3005,-27.3411].map(function(v){
+          return { value: v, itemStyle: { color: grey } }; }) }
+    ]
+  }));
+})();
+</script>
+</body>
+</html>

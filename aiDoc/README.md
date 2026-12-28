@@ -27,6 +27,7 @@
 | 任务类型 | 先读 reference | 必要时再读深入文档 |
 | --- | --- | --- |
 | 重大决策、AI 提交前评审 | `aiDoc/plans/decision-review-protocol.md` | 按受影响边界读取下方对应文档 |
+| 研究资格门槛、晋级条件与门槛当前状态 | `aiDoc/plans/research-qualification-gates.md` | [training_ic_v1 独立复核评价](research/20261228-0940-training-ic-v1-independent-review.md)、[优化执行计划](plans/20261228-0940-training-ic-v1-optimization-plan.md)、`scripts/research_qualification_gate.py` |
 | 阶段计划、路线、MVP | `aiDoc/plans/README.md` | `aiDoc/plans/roadmap.md` |
 | 架构、数据流、存储边界 | `aiDoc/relations/system-map.md` | `aiDoc/relations/trusted-daily-data-center.md` |
 | 本机单份数据保留、冗余清理与容量验收 | [本机存储保留与清理交接](relations/20261112-1341-local-storage-retention-and-cleanup.md) | [历史存储诊断](relations/20261013-2207-storage-diagnosis-and-plan.md)、`aiDoc/relations/system-map.md` |
