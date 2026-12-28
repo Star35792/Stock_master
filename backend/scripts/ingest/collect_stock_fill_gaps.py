@@ -110,7 +110,11 @@ def capture_group(conn, sdk, group):
 
 
 def collect(report, sdk):
-    pending = groups(report)
+    return _append_groups(groups(report), sdk)
+
+
+def _append_groups(pending, sdk):
+    """Only the two callers with frozen collection scopes construct pending requests."""
     if not pending:
         return
     path = Path(settings.metadata_db_path).resolve(strict=True)

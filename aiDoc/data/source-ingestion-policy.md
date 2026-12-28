@@ -204,6 +204,20 @@ HiThink 失败时自动替代的权威日线；两源的指数成交量单位和
 请求、时间、计数和原文并重算摘要，异常时停止并隔离核查已提交的记录。最后重新只读核对全部缺键。
 证据仅写入 `raw`，保留原整日失败状态，不修订 `market`、历史信号、交易状态或成交。
 
+### 6.2 五万元账户原起点的 31 个独立缺口
+
+[五万元成交核对](20261228-0645-small-fill-coverage.md)与上节分开冻结请求范围。
+在 `backend/` 用下列命令先重放 100 个账户并查看原起点计划，增加 `--collect` 才追加原始回执。
+
+```powershell
+uv run --no-sync python -m scripts.ingest.collect_small_stock_fill_gaps --decisions data/backtests/20261228-0605-small-matched-plans.json --study data/backtests/20261228-0541-small-drawdown-phases.json --frozen data/backtests/20261228-0635-small-fill-coverage.json
+```
+
+先验收初次审计字节、交易状态、市场与全部证券日摘要，只允许原起点 198 个证券日中已冻结的 31 个缺口。
+日期限 2026-02-02、03-10、04-08、07-06、11-04。重跑只取尚缺的子集，不扩展至其他 19 个起点。
+沿用上一节同日每组至多 8 个未复权请求、加锁查重、事务外抓取、原件反查、失败停止和仅写 raw 的约束。
+写后按新截止时间复核全部账户，另用首次截止时间重放比对旧报告。获得回执不等于价格和量额匹配。
+
 ## 7. QMT / MiniQMT 导入策略
 
 后续接入 QMT 时必须明确：
