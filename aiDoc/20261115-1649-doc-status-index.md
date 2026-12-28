@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（64 份）
+## 一次性快照 `status: snapshot`（65 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -31,6 +31,7 @@ note: >-
 | [`data/20261228-0658-small-fill-checks.md`](data/20261228-0658-small-fill-checks.md) | evidence | 2026-12-28 | — | 单日精确回执追加至原始层后的新快照。原起点缺失归零，其他起点仍缺 3,778 个去重证券日。 |
 | [`data/20261228-0938-main-board-evidence.md`](data/20261228-0938-main-board-evidence.md) | evidence | 2026-12-28 | — | 主板 60 日基础路径收盘推算价带的独立日线复核。最近变仓 575 个证券日，复用区间证据后缺 518 个。 |
 | [`data/20261228-0955-main-board-receipts.md`](data/20261228-0955-main-board-receipts.md) | evidence | 2026-12-28 | — | 主板变仓最近 575 键全部取得，564 键完全一致，11 键仅成交额有差异。按原截止复验旧档。 |
+| [`data/20261228-1056-main-board-history.md`](data/20261228-1056-main-board-history.md) | evidence | 2026-12-28 | — | 严格完成的 47 条原主板变仓长路径推算价带已有日线对照。量额差异 2,295 键，价格与状态一致。 |
 | [`modules/20261227-2359-schema-v1-table-contracts.md`](modules/20261227-2359-schema-v1-table-contracts.md) | plan | 2026-12-27 | — | 保留 V1 初始设计，用于核查字段与约束沿革。 |
 | [`plans/20261118-1435-frontend-backend-capability-gap-analysis.md`](plans/20261118-1435-frontend-backend-capability-gap-analysis.md) | analysis | 2026-11-18 | — | — |
 | [`plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md`](plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md) | plan | 2026-12-18 | — | PBO（回测过拟合概率）诊断脚本的详细落地方案，已实施并验证。 实现：`app/services/backtest_overfit.py`（CSCV-PBO + block bootstrap 纯函数）、 `scripts/factors/backtest_overfit_probability.py`（CLI 只读入口）、 `tests/test_backtest_overfit.py`（9 项单测）。冒烟：volume_stability_20 版本间 PBO=0、difference 模式 p=0.4689 不显著，均只读不写库。 |
@@ -138,7 +139,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 305 份带时间戳文档，不含自动生成的索引页。
+合计 306 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
