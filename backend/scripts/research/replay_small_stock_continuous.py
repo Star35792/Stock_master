@@ -309,12 +309,16 @@ def snapshot(states, names, days, offset, ends):
     )
 
 
+def requested(plans, grid, names):
+    """Load a common quote set, never assuming the experimental targets equal the control."""
+    return {d: {s for name in names for s in plans[PARENT.get(name, name)][d]} for d in grid}
+
+
 def group(con, states, offset, names, days, grid, plans, prior, anchors):
     current = [states[offset, mode, name] for mode in MODES for name in names]
     if not current or all(row.failure for row in current):
         return
-    original = names == ["original20"]
-    symbols = needed(plans["original20" if original else "retain8"], grid, current)
+    symbols = needed(requested(plans, grid, names), grid, current)
     # Only the immediately preceding exchange day is needed for adjacent price bands.
     market = small.inputs_for(con, symbols, prior[-1:]+days)
     for name in names:
@@ -328,7 +332,7 @@ def group(con, states, offset, names, days, grid, plans, prior, anchors):
             )
 
 
-def segment(con, store, label, decisions, archive, prior, states, names, extra):
+def segment(con, store, label, decisions, archive, prior, states, names, extra, baskets):
     period = ref.PERIODS[label]
     replay.prepare_market(con, store, ref.RELEASE, period.history, period.end)
     control = replay.control_digest(con, period.history, period.end)
@@ -341,7 +345,8 @@ def segment(con, store, label, decisions, archive, prior, states, names, extra):
     anchors = archive["phases"]
     plans = restore(days, decisions["decisions"], anchors)
     for key, budgets in extra.items():
-        plans[key] = {d: dict.fromkeys(plans["retain8"][d], budgets[d]/8) for d in days}
+        selected = baskets.get(key, plans["retain8"])
+        plans[key] = {d: dict.fromkeys(selected[d], budgets[d]/8) for d in days}
     ref.build_history(con, break_ambiguous_actions=True)
     for offset in range(HOLD):
         grid = local_grid(days, len(prior), offset)
@@ -355,16 +360,19 @@ def segment(con, store, label, decisions, archive, prior, states, names, extra):
 
 def run(
     signal_bytes, schedule_bytes, *, names=PRIMARY, extra=None, ticket_audit=None, variants=None,
+    baskets=None,
 ):
     frozen = risk.read_archive(signal_bytes, DECISIONS)
     study_data = risk.read_archive(schedule_bytes, SCHEDULE)
     extra = {} if extra is None else extra
     variants = {} if variants is None else variants
+    baskets = {} if baskets is None else baskets
     store = replay.WarmLayerStore()
     files = replay.verified_files(store, ref.RELEASE)
     if (
         len(names) > len(PRIMARY)
         or not set(variants) <= set(extra)
+        or not set(baskets) <= set(extra)
         or set(extra) & set(PRIMARY) or not set(names) <= (set(PRIMARY) | set(extra))
         or len(set(names)) != len(names) or BASE not in names or not set(extra) <= set(names)
         or set(extra) & {"retain8"}
@@ -384,6 +392,12 @@ def run(
         ):
             raise ValueError("unverified market or changed account settings")
     verified_days = verify_status()
+    for selected in baskets.values():
+        if list(selected) != verified_days or any(
+            len(row) != 8 or len(set(row)) != 8 or not all(map(small.main_board, row))
+            for row in selected.values()
+        ):
+            raise ValueError("invalid eight-name main-board schedule")
     days = []
     states = {
         (i, mode, n): variants.get(n, Account)(mode)
@@ -395,7 +409,7 @@ def run(
         }) as con:
             days.extend(segment(
                 con, store, label, frozen["periods"][label], study_data["periods"][label],
-                days, states, names, extra,
+                days, states, names, extra, baskets,
             ))
     if (
         days != verified_days or days != verify_status()
