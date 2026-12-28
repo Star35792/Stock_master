@@ -50,7 +50,7 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 | --- | --- |
 | 数据中心、因子工厂、研究平台各阶段交付和验证基线 | [V1–V4 交付记录](20261227-2359-roadmap-stage-deliveries.md) |
 | 初筛与治理、因子资格、估值历史和行业时点 | [价值选股与因子证据沿革](20261227-2359-roadmap-value-and-factors.md) |
-| ETF、条件单、观察窗、递补和 CV20 压力测试 | [V4 回测实验记录](20261227-2359-roadmap-backtest-experiments.md) |
+| ETF、条件单、观察窗、递补和 CV20 压力测试 | [定价卖出](../research/20261228-1327-cash-conditional.md) · [V4 回测实验记录](20261227-2359-roadmap-backtest-experiments.md) |
 | 动态池、训练窗评审、数据缺口和智能体 | [研究验证、数据与智能体进展](20261227-2359-roadmap-research-progress.md) |
 
 研究产物默认仅供研究。晋级条件与检查结果见[研究资格门槛](research-qualification-gates.md)。
