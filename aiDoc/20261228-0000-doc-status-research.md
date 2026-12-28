@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 150 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 151 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -159,5 +159,6 @@ note: >-
 | [`research/20261228-0323-stock-execution-bounds.md`](research/20261228-0323-stock-execution-bounds.md) | decision | 2026-12-28 | — | 原版保留持有无法结算事件的阻断。隔离估算送转零股、预先放弃配股，另加科创板单笔数量检查。不能把两种取整收益当成数学界限。 |
 | [`research/20261228-0403-rejection-factor-ablation.md`](research/20261228-0403-rejection-factor-ablation.md) | evidence | 2026-12-28 | — | 五段 2210 日，固定候选池与预算，在训练拒绝时分别将三项排序权重归零。成交量稳定度归零后换手下降，全截面预测未改善。研究专用。 |
 | [`research/20261228-0410-rejection-action-comparison.md`](research/20261228-0410-rejection-action-comparison.md) | evidence | 2026-12-28 | — | 五段原三因子回退方案，比较拒绝后何时退出和何时延用旧目标。分步降仓三胜两负，含原六窗回撤恶化。仅作研究。 |
+| [`research/20261228-0422-rejection-boundary.md`](research/20261228-0422-rejection-boundary.md) | evidence | 2026-12-28 | — | 对两种拒绝期评分同步扰动末两席并重放零成本。30 对全部降低换手，24 对提高原成本收益，只有第四段有区间全正。研究专用。 |
 | [`research/20261228-0940-training-ic-v1-independent-review.md`](research/20261228-0940-training-ic-v1-independent-review.md) | analysis | 2026-12-28 | — | 用户独立复核 training_ic_v1 滚动回测（2025-12-30～2026-12-25，240 交易日）后给出的完整评价与优化建议。 取代 20261226-0747-training-ic-v1-oos-review.md 中的问题清单与优化优先级口径； 该旧文档的业绩复核数据仍然有效，故标 partially_superseded。 |
 | [`research/20261228-1054-training-ic-v2-implementation-and-replay.md`](research/20261228-1054-training-ic-v2-implementation-and-replay.md) | evidence | 2026-12-28 | — | training_ic_v2 选参口径落地（独立复核 B1/B2/B3）与门槛拒绝 30% 回退（B4）的实现、 契约测试与 recent 时段三组同驱动实跑对照。v1 逐字节冻结；产物仍 research_only， 不构成晋级依据。 |

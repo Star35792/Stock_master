@@ -152,7 +152,7 @@ def comparison(a, b, initial):
     return result
 
 
-def experiment(con, store, period, build=factor_paths):
+def experiment(con, store, period, build=factor_paths, *, controls=None, scenarios=SCENARIOS):
     control, config, candidates, days, policy, evidence, ambiguous = ref.prepare_panel(
         con, store, period, selection_policy="training_ic_v2", include_label_bars=True,
     )
@@ -164,17 +164,26 @@ def experiment(con, store, period, build=factor_paths):
     paths, scores = build(con, windows, decisions)
     if replay.digest(paths["plain"].signals) != replay.digest(oracle["plain"].signals):
         raise ValueError("original targets or exits changed")
+    if controls is None:
+        controls = {name: "plain" for name in paths if name != "plain"}
+    elif (
+        set(controls) | set(controls.values()) != paths.keys()
+        or set(controls) & set(controls.values())
+    ):
+        raise ValueError("each path must be a candidate or its matched control")
     sessions = days[ref.TRAIN:]
     accounts = {
-        name: portfolios.evaluate(con, path, windows, scenarios=SCENARIOS, include_equity=True)
+        name: portfolios.evaluate(con, path, windows, scenarios=scenarios, include_equity=True)
         for name, path in paths.items()
     }
     comparisons = {
         name: {
-            scenario: comparison(accounts["plain"][scenario], results[scenario],
-                                 Decimal(config["initial_cash"])) for scenario in SCENARIOS
+            scenario: comparison(
+                accounts[control_name][scenario], accounts[name][scenario],
+                Decimal(config["initial_cash"]),
+            ) for scenario in scenarios
         }
-        for name, results in accounts.items() if name != "plain"
+        for name, control_name in controls.items()
     }
     for results in accounts.values():
         results["adjacent"].pop("daily_equity", None)
@@ -196,7 +205,9 @@ def experiment(con, store, period, build=factor_paths):
     )
 
 
-def run(periods=PERIODS, *, build=factor_paths):
+def run(periods=PERIODS, *, build=factor_paths, controls=None, scenarios=SCENARIOS):
+    if "adjacent" not in scenarios:
+        raise ValueError("adjacent reference is required")
     store = replay.WarmLayerStore()
     files = replay.verified_files(store, ref.RELEASE)
     reports = {}
@@ -204,7 +215,9 @@ def run(periods=PERIODS, *, build=factor_paths):
         with duckdb.connect(config={
             "threads": 4, "memory_limit": "5GB", "max_temp_directory_size": "0B",
         }) as con:
-            reports[label] = experiment(con, store, ref.PERIODS[label], build)
+            reports[label] = experiment(
+                con, store, ref.PERIODS[label], build, controls=controls, scenarios=scenarios,
+            )
     if files != replay.verified_files(store, ref.RELEASE):
         raise ValueError("warm inputs changed during replay")
     return dict(
@@ -213,14 +226,18 @@ def run(periods=PERIODS, *, build=factor_paths):
         market_sha256=replay.digest(files), band_rule_version=ref.BAND_RULE_VERSION,
         status_policy=ref.STATUS_POLICY, factor_version=ref.VERSION,
         experiment=build.__name__, block_sessions=BLOCK, draws=DRAWS, seed=SEED, periods=reports,
+        **({"pair_controls": controls} if controls is not None else {}),
     )
 
 
-def main(build=factor_paths):
+def main(build=factor_paths, *, controls=None, scenarios=SCENARIOS):
     parser = argparse.ArgumentParser(description=build.__doc__ or __doc__)
     parser.add_argument("--period", choices=PERIODS)
     arg = parser.parse_args()
-    report = run([arg.period] if arg.period else PERIODS, build=build)
+    report = run(
+        [arg.period] if arg.period else PERIODS, build=build,
+        controls=controls, scenarios=scenarios,
+    )
     print(json.dumps(
         report, default=str, sort_keys=True, ensure_ascii=False, separators=(",", ":"),
     ))

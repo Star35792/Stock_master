@@ -73,6 +73,9 @@ def make_paths(con, days, length, config, candidates, evidence, trials, *, targe
 
 
 def cost_terms(config, scenario):
+    if scenario == "frictionless":
+        # Explicit sensitivity only. Preserve trading status, lots and cash constraints.
+        return {**config, **dict.fromkeys(FEE_RATES, "0")}, Decimal(0)
     if scenario == "double":
         return {**config, **{k: str(Decimal(config[k]) * 2) for k in FEE_RATES}}, Decimal(0)
     if scenario == "stress":
