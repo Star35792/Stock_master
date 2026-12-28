@@ -114,7 +114,7 @@ def collect(report, sdk):
 
 
 def _append_groups(pending, sdk):
-    """Only the two callers with frozen collection scopes construct pending requests."""
+    """Only callers with frozen collection scopes construct pending requests."""
     if not pending:
         return
     path = Path(settings.metadata_db_path).resolve(strict=True)

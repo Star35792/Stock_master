@@ -224,6 +224,8 @@ uv run --no-sync python -m scripts.ingest.collect_small_stock_fill_gaps --decisi
 哈希、请求、当时已完成批次、相交键和重复数据都要核对。仅输出最近变仓的缺键，成交额或成交量不同不得归为缺失。
 此步骤只读，未将回执回流至策略或市场。
 
+在 `backend/` 运行 `.venv/Scripts/python.exe -B -X utf8 -m scripts.ingest.collect_main_board_evidence` 默认只读。显式加 `--collect` 才使用可选的 BaoStock SDK 逐日补证，范围锁定为上述冻结报告最近段 60 日变仓趋势组的 518 个缺失证券日，重跑只取仍缺子集。每组同日最多 8 键、每键原件正文上限 64,000 字节。组内持写锁查重、事务外请求、分组写入 `raw` 后回读，异常中止，保留已提交记录。请求前和结束时（含异常）按旧截止重验摘要。已匹配或有差异的键均不补采，不覆盖旧版，不改 `market`，不产生交易信号。
+
 ## 7. QMT / MiniQMT 导入策略
 
 后续接入 QMT 时必须明确：
