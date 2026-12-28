@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（34 份）
+## 一次性快照 `status: snapshot`（35 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -52,6 +52,7 @@ note: >-
 | [`research/20261228-0620-small-matched-plans.md`](research/20261228-0620-small-matched-plans.md) | evidence | 2026-12-28 | — | 收盘计划匹配后，合并双批在 48 对中 38 对回撤更浅、25 对双改善。跳过小额补仓在上涨段十组全落后。 |
 | [`research/20261228-0644-small-continuous.md`](research/20261228-0644-small-continuous.md) | evidence | 2026-12-28 | — | 同一资金账户连续 2,210 日，分段冻结选股。半预算 14/20 完成，累计收益中位 +11.44%，最大回撤中位 17.57%。仅 4 组可与原版严格配对。 |
 | [`research/20261228-0700-small-market-budget.md`](research/20261228-0700-small-market-budget.md) | evidence | 2026-12-28 | — | 共同完成的 14 个调仓起点，趋势和组合预算均无一降低回撤，波动预算仅一对兼得。核对双向最低佣金。 |
+| [`research/20261228-0705-small-turnover.md`](research/20261228-0705-small-turnover.md) | evidence | 2026-12-28 | — | 旧股延留一次节约交易成本，但新股同分排序翻转就改变结论。暂停微调可小幅节省费用，未稳定改善回撤。 |
 
 ## 部分被取代 `status: partially_superseded`（44 份）
 
@@ -108,7 +109,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 275 份带时间戳文档，不含自动生成的索引页。
+合计 276 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
