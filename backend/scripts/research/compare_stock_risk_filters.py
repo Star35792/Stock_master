@@ -327,7 +327,7 @@ def paired_results(accounts):
 
 def prepare_panel(
     con, store, period, *, selection_policy="training_ic_v1",
-    ic_horizon=None, min_ic_observations=None, include_label_bars=False,
+    ic_horizon=None, min_ic_observations=None, include_label_bars=False, all_refits=False,
 ):
     """Bind the common training evidence before building any counterfactual accounts."""
     replay.prepare_market(con, store, RELEASE, period.history, period.end)
@@ -347,7 +347,9 @@ def prepare_panel(
     """).fetchall()
     build_history(con, break_ambiguous_actions=True, include_label_bars=include_label_bars)
     # The final training close is the last possible label, even for a short final test.
-    last_refit = TRAIN + (period.sessions - 1) // TEST * TEST
+    # Shifted training grids can refit on the very last test day. Selection still
+    # slices mature_ic_days on each individual trailing training window.
+    last_refit = len(days) - 1 if all_refits else TRAIN + (period.sessions - 1) // TEST * TEST
     evidence = daily_ics(con, days[0], days[last_refit - 1], horizon=policy.ic_horizon)
     return control, config, candidates, days, policy, evidence, ambiguous
 

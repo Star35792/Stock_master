@@ -9,10 +9,10 @@ note: >-
 
 按状态查找记录，引用前核对原文的日期、适用范围和[引用规则](#如何引用)。
 
-## 现行有效 `status: current`（191 份）
+## 现行有效 `status: current`（192 份）
 
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（39 份）
-- [现行文档 · 研究](20261228-0000-doc-status-research.md)（152 份）
+- [现行文档 · 研究](20261228-0000-doc-status-research.md)（153 份）
 
 ## 一次性快照 `status: snapshot`（22 份）
 
@@ -96,7 +96,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 258 份带时间戳文档，不含自动生成的索引页。
+合计 259 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
