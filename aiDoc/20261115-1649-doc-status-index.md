@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（41 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（157 份）
 
-## 一次性快照 `status: snapshot`（81 份）
+## 一次性快照 `status: snapshot`（82 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -97,6 +97,7 @@ note: >-
 | [`research/20261228-1227-002013-entitlement.md`](research/20261228-1227-002013-entitlement.md) | evidence | 2026-12-28 | — | 中航机电换股的历史账户核对。只追踪单笔权益，严格模式缺个人零碎股凭据，两个整数边界均为研究估算。 |
 | [`research/20261228-1230-main-board-tax-results.md`](research/20261228-1230-main-board-tax-results.md) | evidence | 2026-12-28 | — | 仅作现金红利卖出补税的历史敏感性重放。旧研究原样保留。 |
 | [`research/20261228-1231-mixed-account-metrics.md`](research/20261228-1231-mixed-account-metrics.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1236-mixed-etf-actions.md`](research/20261228-1236-mixed-etf-actions.md) | decision | 2026-12-28 | — | 股票与行业 ETF 共用持仓时，按登记、除息、支付及拆并日分阶段核对 ETF 权益。限研究用。 |
 | [`research/20261228-1236-mixed-selection-plan.md`](research/20261228-1236-mixed-selection-plan.md) | plan | 2026-12-28 | — | 在查看混合账户盈亏前固定第一轮假设与检验。已见旧账户、名单覆盖、行业及市场表现，不能视作盲测。 |
 | [`research/20261228-1241-frozen-stock-queues.md`](research/20261228-1241-frozen-stock-queues.md) | evidence | 2026-12-28 | — | 事后冻结收盘候选，未累计交易和收益。不替代历史公告时点验证。 |
 
@@ -156,7 +157,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 325 份带时间戳文档，不含自动生成的索引页。
+合计 326 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
