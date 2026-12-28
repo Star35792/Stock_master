@@ -27,6 +27,42 @@ class ExecutionQuote:
     adjust_type: ClassVar[str] = "none"
 
 
+class _ReplayValues:
+    """Share immutable values within one load, including the original Decimal scale."""
+
+    def __init__(self, limit=65536):
+        self.limit = limit
+        self.prices = {}
+        self.bands = {}
+        self.states = {}
+        self.history = {}
+
+    def _share(self, cache, key, value):
+        if len(cache) < self.limit:
+            return cache.setdefault(key, value)
+        return cache.get(key, value)
+
+    def price(self, value):
+        # Ordinary Decimal equality merges 1, 1.00 and signed zeros. The
+        # canonical string retains every digit, exponent and original sign.
+        if value is None:
+            return None
+        return self._share(self.prices, str(value), value)
+
+    def policy(self, stored, adjacent):
+        # The two checks use identical status observations. Only their bands differ.
+        for k, state in stored.status.items():
+            stored.status[k] = self._share(self.states, state, state)
+        for history in stored.status_history.values():
+            for i, item in enumerate(history):
+                history[i] = self._share(self.history, item, item)
+        for policy in (stored, adjacent):
+            for k, band in policy.bands.items():
+                kind, up, down = band
+                key = kind, str(up), str(down)
+                policy.bands[k] = self._share(self.bands, key, band)
+
+
 def _merge_policies(policies, symbols, *, adjacent):
     """Keep original policy.check/report. The source summaries remain per batch."""
     combined = copy(policies[0])
@@ -78,6 +114,7 @@ def batched_inputs(con, signals, days, slippage_bps, size):
     events = defaultdict(dict)
     industries = {d: {} for d in days}
     stored, inferred = [], []
+    pool = _ReplayValues()
     for group in chunks:
         inputs = replay.market_inputs(
             con, [by_symbol[s] for s in group], days,
@@ -88,6 +125,7 @@ def batched_inputs(con, signals, days, slippage_bps, size):
             raise ValueError("incomplete batch calendar or audit")
         stored.append(inputs.audit)
         inferred.append(inputs.audit.with_adjacent_closes(inputs.quotes, inputs.events, days))
+        pool.policy(stored[-1], inferred[-1])
         for (s, d), bar in inputs.quotes.items():
             if (
                 bar.symbol != s or bar.trade_date != d or bar.adjust_type != "none"
@@ -96,7 +134,8 @@ def batched_inputs(con, signals, days, slippage_bps, size):
                 raise ValueError("unexpected stock quote")
             symbol, day = names[s], dates[d]
             quotes[symbol, day] = ExecutionQuote(
-                symbol, day, bar.open, bar.close, bar.is_suspended, bar.limit_up, bar.limit_down,
+                symbol, day, pool.price(bar.open), pool.price(bar.close), bar.is_suspended,
+                pool.price(bar.limit_up), pool.price(bar.limit_down),
             )
         calendar.update(inputs.calendar)
         marks.update(inputs.marks)
@@ -107,6 +146,7 @@ def batched_inputs(con, signals, days, slippage_bps, size):
                     raise ValueError("unexpected cross-batch observation")
                 dest[d].update(mapping)
         del inputs
+    del pool
     return (
         replay.ReplayInputs(
             quotes, calendar, marks, events, industries,

@@ -18,6 +18,7 @@ from app.strategies import FactorScoreSpec, MultiFactorStrategy
 from scripts.research import (
     compare_stock_factor_portfolios as portfolios,
     replay_dynamic_stock_pool as replay,
+    stock_replay_batches as batches,
 )
 from scripts.research.compare_stock_risk_filters import evaluate
 from scripts.research.continuous_stock_replay import (
@@ -389,6 +390,60 @@ def replay_market():
             replay.market_inputs(con, first.reset_signals, first.days),
         )
         yield con, periods, control
+
+
+def test_execution_value_pool_preserves_scale_sign_source_and_bounded_cardinality():
+    pool = batches._ReplayValues(limit=8)
+    amounts = ["1", "1.00", "1E+2", "100", "-0", "0", "0.00", "0E-6", "5", "6"]
+    retained = [pool.price(Decimal(s)) for s in amounts]
+    assert [v.as_tuple() for v in retained] == [Decimal(s).as_tuple() for s in amounts]
+    assert pool.price(Decimal("1.00")) is retained[1]
+    assert pool.price(Decimal("5")) is not retained[8]
+    assert pool.price(None) is None and len(pool.prices) == 8
+    assert batches._ReplayValues().price(Decimal("1.00")) is not retained[1]
+
+    # Include distinct kinds, trailing zeros, signed zeros and both empty sides.
+    a, b, c = Decimal("1"), Decimal("1.00"), Decimal("0")
+    history = {"A": [(DAYS[0], "normal")], "B": [(DAYS[0], "normal")]}
+    original = {
+        1: ("own", a, c), 2: ("own", b, c), 3: ("own", a, Decimal("-0")),
+        4: ("inferred", a, c), 5: ("missing", None, None), 6: ("own", b, c),
+    }
+    stored = SimpleNamespace(
+        status={i: "normal" for i in original}, bands=original.copy(), status_history=history,
+    )
+    following = {**original, 5: ("own", Decimal("1.00"), Decimal(0))}
+    other = SimpleNamespace(bands=following.copy())
+    pool.policy(stored, other)
+    assert repr(stored.bands) == repr(original)
+    assert repr(other.bands) == repr(following)
+    assert stored.bands[2] is stored.bands[6] is other.bands[5]
+    assert stored.status_history["A"][0] is stored.status_history["B"][0]
+    assert stored.bands[5] == ("missing", None, None)
+    assert len(pool.bands) == 5
+    assert len(pool.history) == len(pool.states) == 1
+
+
+def test_batch_value_reuse_matches_unpooled_audit_and_execution(replay_market, monkeypatch):
+    con, periods, _ = replay_market
+    con.execute("""
+        CREATE VIEW label_bars AS SELECT symbol,trade_date,amount FROM market.daily_bar;
+        UPDATE market.daily_bar SET pre_close=NULL WHERE symbol='600002.SH';
+    """)
+    path = SelectionPath(signals=continuous_signals(con, periods, rank_buffer=False))
+
+    def evaluate_once():
+        return portfolios.evaluate(
+            con, path, periods, scenarios=(*portfolios.COSTS, "stored"),
+            batch_size=1, include_equity=True,
+        )
+
+    actual = evaluate_once()
+    monkeypatch.setattr(batches._ReplayValues, "price", lambda self, v: v)
+    monkeypatch.setattr(batches._ReplayValues, "policy", lambda self, a, b: None)
+    expected = evaluate_once()
+    assert actual == expected
+    assert replay.digest(actual) == replay.digest(expected)
 
 
 @pytest.mark.parametrize("missing_reference", [True, False])
