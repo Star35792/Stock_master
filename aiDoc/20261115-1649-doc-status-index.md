@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（39 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（151 份）
 
-## 一次性快照 `status: snapshot`（21 份）
+## 一次性快照 `status: snapshot`（22 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -24,6 +24,7 @@ note: >-
 | [`data/20261222-1440-warm-coverage-recovery.md`](data/20261222-1440-warm-coverage-recovery.md) | evidence | 2026-12-22 | — | — |
 | [`data/20261222-1536-warm-release-coverage-refresh.md`](data/20261222-1536-warm-release-coverage-refresh.md) | evidence | 2026-12-22 | — | — |
 | [`data/20261228-0301-csi300-total-return-receipts.md`](data/20261228-0301-csi300-total-return-receipts.md) | evidence | 2026-12-28 | — | 12 份中证全收益响应逐日覆盖沪深两所 2,210 个共同交易日。含多余休市日期的 2018 年原批次整批隔离。仅记录原件验收。 |
+| [`data/20261228-0428-stock-inferred-fill-audit.md`](data/20261228-0428-stock-inferred-fill-audit.md) | evidence | 2026-12-28 | — | v2 近期基准推算成交逐笔核对，231 笔全匹配、17 笔量额差、51 笔无合格回包。补证前的只读快照。 |
 | [`modules/20261227-2359-schema-v1-table-contracts.md`](modules/20261227-2359-schema-v1-table-contracts.md) | plan | 2026-12-27 | — | 保留 V1 初始设计，用于核查字段与约束沿革。 |
 | [`plans/20261118-1435-frontend-backend-capability-gap-analysis.md`](plans/20261118-1435-frontend-backend-capability-gap-analysis.md) | analysis | 2026-11-18 | — | — |
 | [`plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md`](plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md) | plan | 2026-12-18 | — | PBO（回测过拟合概率）诊断脚本的详细落地方案，已实施并验证。 实现：`app/services/backtest_overfit.py`（CSCV-PBO + block bootstrap 纯函数）、 `scripts/factors/backtest_overfit_probability.py`（CLI 只读入口）、 `tests/test_backtest_overfit.py`（9 项单测）。冒烟：volume_stability_20 版本间 PBO=0、difference 模式 p=0.4689 不显著，均只读不写库。 |
@@ -95,7 +96,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 256 份带时间戳文档，不含自动生成的索引页。
+合计 257 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
