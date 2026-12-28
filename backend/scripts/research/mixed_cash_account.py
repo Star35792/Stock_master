@@ -113,12 +113,16 @@ class Book:
             bar = market.record(s)[0]
             if not (bar.low is not None and bar.high is not None and 0 < bar.low <= px <= bar.high):
                 raise ValueError("opening outside the subsequent reported daily range")
+        self._after_open(market, blocked, retry, buys, sells, first)
         self.pending = ()
         self.cash += self.stocks.close(d, self.holdings, buys, sells)
         self.cash += self.funds.close(d, self.holdings)
         if self.cash < 0:
             raise UnsettledStockAction(f"negative cash after settlement on {d}")
         return blocked, retry
+
+    def _after_open(self, market, blocked, retry, buys, sells, first):
+        """Optional post-auction activity, before either ledger settles the day."""
 
     def _mark(self, market):
         stock = fund = ZERO
@@ -156,29 +160,33 @@ class Book:
             market, cfg.name, candidates[cfg.name], self.holdings, equity, cfg.stress, self.audit,
         )
 
+    def _schedule(
+        self, market, decision, equity, blocked, retry, cash, *, occupied=frozenset(),
+    ):
+        if decision is None and self.plan is None:
+            return
+        second = decision is None
+        if not second:
+            if self.plan is not None:
+                raise ValueError("a fresh plan cannot replace an unprocessed second batch")
+            self.plan = decision
+        # Only failed first sales can retry. An action invalidates the old target.
+        self.pending = orders.freeze(
+            market, self.plan, self.holdings, self.prices, equity, cash, self.setup.stress,
+            self.audit, second=second, invalidated=blocked | occupied if second else occupied,
+            retry=retry if second else None,
+        )
+        if second:
+            self.plan = None
+
     def step(self, market, candidates):
         if self.failure is not None:
             return
         try:
             blocked, retry = self._opening(market)
             equity = self._mark(market)
-            cfg = self.setup
             decision = self.decision(market, candidates, equity)
-            if decision is not None:
-                if self.plan is not None:
-                    raise ValueError("a fresh plan cannot replace an unprocessed second batch")
-                self.plan = decision
-                self.pending = orders.freeze(
-                    market, self.plan, self.holdings, self.prices, equity, self.cash, cfg.stress,
-                    self.audit,
-                )
-            elif self.plan is not None:
-                # Retry at most once. A conversion invalidates the old share target.
-                self.pending = orders.freeze(
-                    market, self.plan, self.holdings, self.prices, equity, self.cash, cfg.stress,
-                    self.audit, second=True, invalidated=blocked, retry=retry,
-                )
-                self.plan = None
+            self._schedule(market, decision, equity, blocked, retry, self.cash)
         except (UnsettledStockAction, replay.UnresolvedStockMark) as exc:
             self.failure = str(exc)
 

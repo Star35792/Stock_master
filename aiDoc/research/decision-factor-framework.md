@@ -58,7 +58,7 @@
 各实验保留时点和适用范围。
 
 - [沪深替补与组合归因](20261227-2359-factor-research-replays.md#沪深替补收益归因与候选组合) · [动态股票池与训练](20261227-2359-factor-research-replays.md#动态股票池训练与监控)
-- [ETF 配置与退出](20261227-2359-factor-research-replays.md#etf-配置与退出情景) · [股票条件单与历史成交](20261227-2359-factor-research-replays.md#股票条件单限价与历史成交证据) · [定价卖出](20261228-1327-cash-conditional.md)
+- [ETF 配置与退出](20261227-2359-factor-research-replays.md#etf-配置与退出情景) · [股票条件单与历史成交](20261227-2359-factor-research-replays.md#股票条件单限价与历史成交证据) · [定价卖出](20261228-1327-cash-conditional.md) · [条件账户](20261228-1348-mixed-condition-ledgers.md)
 - [第二笔委托与财报时点](20261227-2359-factor-research-replays.md#第二笔委托与财报时点) · [信号窗口与预算递补](20261227-2359-factor-research-replays.md#信号窗口预算递补与委托期限)
 
 ### 因子存储、恢复和证据资格
