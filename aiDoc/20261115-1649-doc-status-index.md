@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（37 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（147 份）
 
-## 一次性快照 `status: snapshot`（20 份）
+## 一次性快照 `status: snapshot`（21 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -23,6 +23,7 @@ note: >-
 | [`data/20261218-1040-data-completion-audit.md`](data/20261218-1040-data-completion-audit.md) | analysis | 2026-12-18 | [`data/20261218-1417-factor-ic-evidence-backfill-complete.md`](data/20261218-1417-factor-ic-evidence-backfill-complete.md) | 数据补全盘点：精确核查 daily_bar / 估值温层 / 调整因子 / 因子 IC 证据的当前 覆盖状态，产出可执行的补数据清单。源自「优化方向」判断——项目方法论已远超 数据可支撑程度，第一杠杆是把证据地基喂饱，而非引入新算法。 其中 §0/§4「10 个因子有 IC 证据、其余 9 域 0 证据」的结论已因 2026-12-18 的 IC 证据全量补跑而过时（现已 51 个因子有证据）， 见取代文档；本文其余数据面（daily_bar/估值/调整因子）结论仍有效。 |
 | [`data/20261222-1440-warm-coverage-recovery.md`](data/20261222-1440-warm-coverage-recovery.md) | evidence | 2026-12-22 | — | — |
 | [`data/20261222-1536-warm-release-coverage-refresh.md`](data/20261222-1536-warm-release-coverage-refresh.md) | evidence | 2026-12-22 | — | — |
+| [`data/20261228-0301-csi300-total-return-receipts.md`](data/20261228-0301-csi300-total-return-receipts.md) | evidence | 2026-12-28 | — | 12 份中证全收益响应逐日覆盖沪深两所 2,210 个共同交易日。含多余休市日期的 2018 年原批次整批隔离。仅记录原件验收。 |
 | [`modules/20261227-2359-schema-v1-table-contracts.md`](modules/20261227-2359-schema-v1-table-contracts.md) | plan | 2026-12-27 | — | 保留 V1 初始设计，用于核查字段与约束沿革。 |
 | [`plans/20261118-1435-frontend-backend-capability-gap-analysis.md`](plans/20261118-1435-frontend-backend-capability-gap-analysis.md) | analysis | 2026-11-18 | — | — |
 | [`plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md`](plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md) | plan | 2026-12-18 | — | PBO（回测过拟合概率）诊断脚本的详细落地方案，已实施并验证。 实现：`app/services/backtest_overfit.py`（CSCV-PBO + block bootstrap 纯函数）、 `scripts/factors/backtest_overfit_probability.py`（CLI 只读入口）、 `tests/test_backtest_overfit.py`（9 项单测）。冒烟：volume_stability_20 版本间 PBO=0、difference 模式 p=0.4689 不显著，均只读不写库。 |
@@ -94,7 +95,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 249 份带时间戳文档，不含自动生成的索引页。
+合计 250 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
