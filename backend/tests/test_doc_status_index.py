@@ -16,6 +16,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 AIDOC = REPO_ROOT / "aiDoc"
 INDEX_PATH = AIDOC / "20261115-1649-doc-status-index.md"
+CURRENT_PATH = AIDOC / "20261228-0000-doc-status-current.md"
+RESEARCH_PATH = AIDOC / "20261228-0000-doc-status-research.md"
 GENERATOR = REPO_ROOT / "scripts" / "doc_status_index.py"
 
 DOC_TYPES = {"decision", "plan", "evidence", "analysis", "config", "index"}
@@ -81,3 +83,24 @@ def test_index_is_generated_from_frontmatter() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_index_lists_each_source_once_on_the_right_page() -> None:
+    expected = {INDEX_PATH: [], CURRENT_PATH: [], RESEARCH_PATH: []}
+    for path in timestamped_docs():
+        if path in expected:
+            continue
+        rel = path.relative_to(AIDOC).as_posix()
+        page = INDEX_PATH
+        if frontmatter(path)["status"] == "current":
+            page = RESEARCH_PATH if rel.startswith("research/") else CURRENT_PATH
+        expected[page].append(rel)
+
+    main = INDEX_PATH.read_text(encoding="utf-8")
+    for page, sources in expected.items():
+        content = page.read_text(encoding="utf-8")
+        if page != INDEX_PATH:
+            assert f"]({page.name})" in main
+            assert f"]({INDEX_PATH.name})" in content
+        links = re.findall(r"^\| \[`[^`]+`\]\(([^)]+)\)", content, re.M)
+        assert sorted(links) == sorted(sources), page.name

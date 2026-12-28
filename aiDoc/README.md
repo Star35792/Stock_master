@@ -28,7 +28,7 @@
 | --- | --- | --- |
 | 重大决策、AI 提交前评审 | `aiDoc/plans/decision-review-protocol.md` | 按受影响边界读取下方对应文档 |
 | 研究资格门槛、晋级条件与门槛当前状态 | `aiDoc/plans/research-qualification-gates.md` | [training_ic_v1 独立复核评价](research/20261228-0940-training-ic-v1-independent-review.md)、[优化执行计划](plans/20261228-0940-training-ic-v1-optimization-plan.md)、`scripts/research_qualification_gate.py` |
-| 阶段计划、路线、MVP | `aiDoc/plans/README.md` | `aiDoc/plans/roadmap.md` |
+| 阶段计划、路线、MVP | [当前阶段](plans/README.md) | [路线图](plans/roadmap.md) · [交付与实验记录](plans/roadmap.md#分主题查阅) |
 | 架构、数据流、存储边界 | `aiDoc/relations/system-map.md` | `aiDoc/relations/trusted-daily-data-center.md` |
 | 本机单份数据保留、冗余清理与容量验收 | [本机存储保留与清理交接](relations/20261112-1341-local-storage-retention-and-cleanup.md) | [历史存储诊断](relations/20261013-2207-storage-diagnosis-and-plan.md)、`aiDoc/relations/system-map.md` |
 | 真实持仓账本存储（SQLite 例外）、持仓分析与偏离检测 | [持仓账本 SQLite ADR](relations/20261023-1925-position-ledger-sqlite.md) | `aiDoc/plans/roadmap.md` V5.4、`aiDoc/modules/schema-plan.md` |
@@ -49,9 +49,9 @@
 | 信号前缀行为审计、原运行核验与 A2 事件证据合同 | [信号行为审计首片](research/20261118-1746-signal-behavior-audit.md) | `aiDoc/plans/roadmap.md`；因子到信号的范围、状态与资源上限 |
 | 现金分红合成账本、既有运行单/双轴敏感性比较 | [分红情景与敏感性首片](research/20261118-2017-dividend-scenario-and-sensitivity.md) | `aiDoc/plans/roadmap.md`；合成税费/应收口径、固定合同与输入身份、缺失窗口及导出边界 |
 | 训练窗 RankIC 统计诊断、HAC/BH 与旧产物边界 | [训练窗统计诊断首片](research/20261118-2036-training-ic-statistical-diagnostics.md) | [训练窗自动选参计划](plans/20261024-1522-training-window-selection-plan.md)；逐日证据、固定日期网格、声明检验族、容量与不晋级边界 |
-| schema、表、迁移 | `aiDoc/modules/module-index.md` | `aiDoc/modules/schema-plan.md`、`backend/app/database/` 初始化与兼容桥 |
-| 数据导入、质量、修复 | `aiDoc/relations/system-map.md` | `aiDoc/data/*.md` |
-| 因子、研究、回测 | `aiDoc/modules/module-index.md` | `aiDoc/research/decision-factor-framework.md`、`aiDoc/plans/roadmap.md` |
+| schema、表、迁移 | `aiDoc/modules/module-index.md` | [Schema 规划](modules/schema-plan.md) · [V1 表契约](modules/20261227-2359-schema-v1-table-contracts.md) · `backend/app/database/` 初始化与兼容桥 |
+| 数据导入、质量、修复 | [系统地图](relations/system-map.md) | [通用导入与估值](data/source-ingestion-policy.md) · [公司行为与交易状态](data/20261227-2359-source-ingestion-events-and-status.md) · [质量与修复](data/quality-validation-and-repair.md) |
+| 因子、研究、回测 | [模块索引](modules/module-index.md) | [决策因子体系](research/decision-factor-framework.md) · [股票与 ETF 对照](research/20261227-2359-factor-research-replays.md) · [路线图](plans/roadmap.md) |
 | 回测列表与详情夏普、研究比较预览 | [历史回测夏普与比较预览决策](research/20261116-1508-backtest-research-comparison-preview.md) | [早期展示决策](research/20261116-1440-backtest-sharpe-visibility.md)、`aiDoc/plans/roadmap.md` V4 |
 | 回测候选筛选、比较前口径检查 | [回测候选筛选决策](research/20261116-1546-backtest-run-discovery.md) | `aiDoc/plans/roadmap.md` V4 |
 | 回测基准差值、策略合同差异 | [策略合同差异决策](research/20261116-1619-backtest-strategy-contract-diff.md) | [基准差值决策](research/20261116-1606-backtest-comparison-baseline-deltas.md)、`aiDoc/plans/roadmap.md` V4 |
@@ -60,7 +60,7 @@
 | 外部因子池选型、策略层代码级优化 | [策略优化评审](research/20261013-2021-strategy-optimization-review.md) | `aiDoc/research/decision-factor-framework.md`、`aiDoc/plans/hard-gates-execution-plan.md` |
 | 产品定位、投资者评估、量化工具愿景 | `aiDoc/strategy/product-investment-assessment.md` | `aiDoc/strategy/quantitative-tool-vision.md` |
 | 价格与价值匹配、安全边际研究及假设历史回测 | [策略定义](strategy/20260922-1314-price-value-margin-strategy.md) | `aiDoc/research/decision-factor-framework.md` |
-| 选股与持仓管控路线 | `aiDoc/plans/auto-selection-position-roadmap.md` | `aiDoc/plans/hard-gates-execution-plan.md` |
+| 选股与持仓管控路线 | [选股与持仓路线](plans/auto-selection-position-roadmap.md) | [硬门槛执行计划](plans/hard-gates-execution-plan.md) · [历史评审](plans/20261227-2359-hard-gates-reviews.md) |
 | 研究产出修复与因子证据 | [研究产出最大化行动计划](plans/20261021-1708-research-output-maximization-plan.md) | `aiDoc/plans/roadmap.md`、[温层因子回填与 IC 证据](data/20261023-0247-warm-factor-ic-evidence.md) |
 | 温层因子回填、IC 证据与回测口径 | [温层因子回填与 IC 证据](data/20261023-0247-warm-factor-ic-evidence.md) | `aiDoc/relations/trusted-daily-data-center.md` 第 10.1 节 |
 | 估值历史回填、字段级 PIT 判定与偏差登记 | [估值历史回填](data/20261026-valuation-history-backfill.md) | `aiDoc/modules/schema-plan.md` §17、`aiDoc/data/source-ingestion-policy.md` §13 |

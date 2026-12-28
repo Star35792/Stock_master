@@ -17,6 +17,6 @@
 
 ## doc_status_index.py
 
-- 从 `aiDoc/` 各时间戳文档的 YAML frontmatter 生成[文档状态索引](../aiDoc/20261115-1649-doc-status-index.md)，`--check` 只比不写；索引是生成物，不手工编辑。
-- 契约由 `backend/tests/test_doc_status_index.py` 锁定（缺 frontmatter、悬空 `superseded_by`、索引未再生成都会失败），该测试在 backend 全量 pytest 内，因此已随 CI 生效。
+- 从 `aiDoc/` 各时间戳文档的 YAML frontmatter 生成[文档状态索引](../aiDoc/20261115-1649-doc-status-index.md)。主索引保留快照、部分被取代和已撤销的文档，现行文档按研究和其他主题分表。生成和 `--check` 覆盖全部页面，检查模式只比不写。
+- 索引页不参与自身统计。`backend/tests/test_doc_status_index.py` 检查 frontmatter、取代路径、分表归属、条目唯一性和索引漂移。文档大小检查见[根规则](../AGENTS.md#文档维护)。
 - `superseded_by` 路径相对 `aiDoc/`，`../` 开头指向仓库根方向；词表改动要同步根 `AGENTS.md` 的「文档维护」小节。

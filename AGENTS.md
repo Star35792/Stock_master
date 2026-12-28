@@ -93,12 +93,14 @@ T0 只做常规检查，T1 只核对受影响的视角。T2 按评审协议中�
 
 ## 文档维护
 
+- 项目内每份 Markdown 文档（`.md` 扩展名不区分大小写，含规则、历史文档和生成索引）必须同时满足 **不超过 500 行**、**不超过 50 KB（50,000 字节）**。按文件实际字节计大小，空行、YAML 头和末尾无换行的最后一行均计入行数。预计超限时按主题或完整章节拆分，原入口保留导航，分篇回链并核对原有引用和历史口径。生成物在生成器中拆分。
+- `backend/tests/test_markdown_limits.py` 随后端 pytest 检查 Git 跟踪的文档和未被忽略的新增文档。修改后可在 `backend/` 运行 `uv run --extra dev pytest -q tests/test_markdown_limits.py --basetemp=.pytest_tmp/markdown`。
 - 本文件只保留高层、稳定、跨任务的规则；模块级命令与边界写进模块 `AGENTS.md`；产品、架构、数据、schema、研究和路线设计统一写入 `aiDoc/`，并按主题分文件，避免入口文件膨胀。
 - `aiDoc/README.md` 只做导航，不承载完整设计；深入内容通过 Reference Map 按需读取。
 - 需要新建文档文件时，文件名必须以前缀时间戳开头，时间从当前系统获取、精确到分钟，格式为 `yyyyMMdd-HHmm-`。已存在的两份 `20261019-low-price-rebound-backtest.md`、`20261026-valuation-history-backfill.md` 是缺分钟的历史例外，只保留不改名（改名会让既有引用失效）。
 - 文档分两层：无时间戳的 living docs（`roadmap.md`、`system-map.md`、`module-index.md`、`schema-plan.md`、`data/daily-bar-contract.md`、`memory/README.md` 等）承载**当前状态**，随代码回写；`yyyyMMdd-HHmm-` 前缀文档承载**决策与证据的历史层**，落定后不再回改正文事实。
 - 每份时间戳文档头部必须有 YAML frontmatter：`doc_type`（`decision`/`plan`/`evidence`/`analysis`/`config`/`index`）、`status`（`current`/`snapshot`/`partially_superseded`/`withdrawn`）、`as_of`（口径最后核实日），以及按需 `superseded_by`、`note`。`superseded_by` 的路径**相对 `aiDoc/`**，`../` 开头表示仓库根方向。引用前先查状态，不用整篇重写来标注陈旧。
-- [文档状态索引](aiDoc/20261115-1649-doc-status-index.md) 由 `uv run --project backend python scripts/doc_status_index.py` 从各文档 frontmatter 生成，不手工编辑；新增时间戳文档、改 `status`/`as_of`/`superseded_by`/`note` 或移动文件后必须重新运行，并用 `--check` 确认无漂移。`backend/tests/test_doc_status_index.py` 会挡住缺 frontmatter、悬空取代引用和索引未再生成三种违约。状态真源是各文档自己的 frontmatter，索引只做聚合。
+- [文档状态索引](aiDoc/20261115-1649-doc-status-index.md) 由 `uv run --project backend python scripts/doc_status_index.py` 从各文档 frontmatter 生成，主索引与现行文档分表均不手工编辑；新增时间戳文档、改 `status`/`as_of`/`superseded_by`/`note` 或移动文件后必须重新运行，并用 `--check` 确认无漂移。`backend/tests/test_doc_status_index.py` 会挡住缺 frontmatter、悬空取代引用和索引未再生成三种违约。状态真源是各文档自己的 frontmatter，索引只做聚合。
 - 开发协作的长期事实与业务经验放在 `aiDoc/memory/`；产品内由用户明确保存的智能体记忆放在 `backend/data/agent.db`，两者不互作事实源。项目级 AI 规则变化时先改本文件，再按需更新模块 `AGENTS.md` 与适配层。
 - 过程文件与交付物统一落在项目既有目录：文档与评审写 `aiDoc/`（按主题分 `research/`、`plans/`、`data/` 等），可复现交付物写 `deliverables/`，脚本写 `scripts/` 或 `backend/scripts/`，测试写 `backend/tests/`；不往 `.workbuddy/` 写交付物或过程文件，不为单个任务或单个 agent 新建独立文件夹。`.workbuddy/memory/` 是系统工作记忆，不属交付物、不迁移、不删除。
 
