@@ -169,7 +169,7 @@ def compare_ics(left, right):
     return result
 
 
-def experiment(con, store, period):
+def prepare(con, store, period):
     control, config, candidates, days, policy, original, _ = ref.prepare_panel(
         con, store, period, selection_policy="training_ic_v2", include_label_bars=True,
     )
@@ -182,6 +182,20 @@ def experiment(con, store, period):
     finally:
         con.execute("DROP TABLE temp.training_scope")
     paths, windows, decisions = build_paths(con, days, config, candidates, policy, evidence)
+    inputs = dict(
+        control_sha256=control, sessions_sha256=replay.digest(days), policy=policy.to_snapshot(),
+        coverage=coverage, windows=decisions, test=[period.start, period.end], days=period.sessions,
+        ic_changes={k: compare_ics(evidence[v], evidence[k]) for k, v in CONTRASTS.items()},
+        execution={k: config[k] for k in (
+            "initial_cash", "top_n", "rebalance_interval", "signal_lag", "lot_size",
+            "portfolio_constraints", "fee_model_version", *ref.FEE_RATES,
+        )},
+    )
+    return inputs, paths, windows
+
+
+def experiment(con, store, period):
+    inputs, paths, windows = prepare(con, store, period)
     accounts = {
         name: portfolios.evaluate(
             con, path, windows, scenarios=study.SCENARIOS, include_equity=True,
@@ -190,28 +204,22 @@ def experiment(con, store, period):
     comparisons = {
         arm: {
             scenario: study.comparison(
-                accounts[base][scenario], accounts[arm][scenario], Decimal(config["initial_cash"]),
+                accounts[base][scenario], accounts[arm][scenario],
+                Decimal(inputs["execution"]["initial_cash"]),
             ) for scenario in study.SCENARIOS
         } for arm, base in CONTRASTS.items()
     }
     for row in accounts.values():
         row["adjacent"].pop("daily_equity", None)
-    if control != replay.control_digest(con, period.history, period.end):
+    if inputs["control_sha256"] != replay.control_digest(con, period.history, period.end):
         raise ValueError("control inputs changed")
     return dict(
-        control_sha256=control, sessions_sha256=replay.digest(days), policy=policy.to_snapshot(),
-        coverage=coverage, windows=decisions, test=[period.start, period.end], days=period.sessions,
-        targets_sha256={k: replay.digest(v.signals) for k, v in paths.items()},
-        ic_changes={k: compare_ics(evidence[v], evidence[k]) for k, v in CONTRASTS.items()},
-        execution={k: config[k] for k in (
-            "initial_cash", "top_n", "rebalance_interval", "signal_lag", "lot_size",
-            "portfolio_constraints", "fee_model_version", *ref.FEE_RATES,
-        )},
+        **inputs, targets_sha256={k: replay.digest(v.signals) for k, v in paths.items()},
         accounts=accounts, comparisons=comparisons,
     )
 
 
-def run(periods=study.PERIODS):
+def run(periods=study.PERIODS, *, evaluate=experiment):
     store = replay.WarmLayerStore()
     files = replay.verified_files(store, ref.RELEASE)
     reports = {}
@@ -219,7 +227,7 @@ def run(periods=study.PERIODS):
         with duckdb.connect(config={
             "threads": 2, "memory_limit": "3GB", "max_temp_directory_size": "0B",
         }) as con:
-            reports[label] = experiment(con, store, ref.PERIODS[label])
+            reports[label] = evaluate(con, store, ref.PERIODS[label])
     if files != replay.verified_files(store, ref.RELEASE):
         raise ValueError("warm inputs changed")
     return dict(

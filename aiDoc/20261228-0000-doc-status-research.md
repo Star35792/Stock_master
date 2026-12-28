@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 154 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 155 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -163,5 +163,6 @@ note: >-
 | [`research/20261228-0442-stock-label-continuity.md`](research/20261228-0442-stock-label-continuity.md) | evidence | 2026-12-28 | — | 五段 v2 原版的 20 日训练标签中有 69,772 个中途断档，改为连续收盘未改变交易。同一训练样本换用开盘标签，三窗转拒绝。仅研究。 |
 | [`research/20261228-0446-rejection-calendar-phases.md`](research/20261228-0446-rejection-calendar-phases.md) | evidence | 2026-12-28 | — | 训练和调仓联合平移。100 对中 82 对可比，去稳量后全部减换手，56 对收益提高，剔除相对贡献最大的三日后仍领先 27 对。研究专用。 |
 | [`research/20261228-0450-fractional-grant-sensitivity.md`](research/20261228-0450-fractional-grant-sensitivity.md) | evidence | 2026-12-28 | — | 两种取整均支持保留低波动与流动性作比较基准。另有三个起点恢复估算配对，一个仍缺除权日报价。严格版未修改。 |
+| [`research/20261228-0453-stock-label-attribution.md`](research/20261228-0453-stock-label-attribution.md) | evidence | 2026-12-28 | — | 共样本开盘与收盘标签分别决策，再交叉名单与预算。原六窗总差 −10.52 个百分点中，单改预算贡献 −9.48。研究专用。 |
 | [`research/20261228-0940-training-ic-v1-independent-review.md`](research/20261228-0940-training-ic-v1-independent-review.md) | analysis | 2026-12-28 | — | 用户独立复核 training_ic_v1 滚动回测（2025-12-30～2026-12-25，240 交易日）后给出的完整评价与优化建议。 取代 20261226-0747-training-ic-v1-oos-review.md 中的问题清单与优化优先级口径； 该旧文档的业绩复核数据仍然有效，故标 partially_superseded。 |
 | [`research/20261228-1054-training-ic-v2-implementation-and-replay.md`](research/20261228-1054-training-ic-v2-implementation-and-replay.md) | evidence | 2026-12-28 | — | training_ic_v2 选参口径落地（独立复核 B1/B2/B3）与门槛拒绝 30% 回退（B4）的实现、 契约测试与 recent 时段三组同驱动实跑对照。v1 逐字节冻结；产物仍 research_only， 不构成晋级依据。 |
