@@ -29,6 +29,45 @@ def test_every_reset_recreates_own_exits_and_rejects_unexpected_dates():
         reset.reset_targets(baskets, grid[::-1])
 
 
+def test_paired_reset_matches_exposure_only_by_secondary_gate_even_on_switches():
+    fits = [
+        dict(
+            test=[DAYS[i], DAYS[i+59]],
+            secondary=dict(
+                train=[DAYS[i]-timedelta(days=170), DAYS[i]-timedelta(days=1)],
+                gate="pass" if i == 0 else "exit",
+            ),
+            decisions=[dict(day=d, style={"switch": True}) for d in DAYS[i:i+60:20]],
+        )
+        for i in (0, 60)
+    ]
+    local = {
+        key: {
+            d: {f"{j+30*k:06d}.SH": D(".015") if not k and d >= DAYS[60] else D(".05")
+                for j in range(20)}
+            for d in DAYS[:120:20]
+        }
+        for k, key in enumerate(("baseline", "style", "split"))
+    }
+    actual = reset.matched_budgets(local, fits)
+    for name, key in reset.BUDGET_PAIRS.items():
+        for d, basket in actual[name].items():
+            assert list(basket) == list(local[key][d])
+            assert sum(basket.values()) == (D(".3") if d >= DAYS[60] and key != "baseline" else 1)
+    assert sum(local["style"][DAYS[60]].values()) == 1
+    assert sum(local["baseline"][DAYS[60]].values()) == D(".3")
+    with pytest.raises(ValueError, match="unpaired"):
+        reset.matched_budgets(local, fits[:1])
+    with pytest.raises(ValueError, match="ambiguous"):
+        reset.matched_budgets(local, fits+fits)
+    local["baseline"][DAYS[60]]["000000.SH"] = D(".05")
+    with pytest.raises(ValueError, match="weights"):
+        reset.matched_budgets(local, fits)
+    fits[1]["secondary"]["train"][1] = DAYS[60]
+    with pytest.raises(ValueError, match="unavailable"):
+        reset.matched_budgets(local, fits)
+
+
 def accounts(*, cash_only=False):
     results = []
     for i in range(6):

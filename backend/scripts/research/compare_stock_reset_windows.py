@@ -32,6 +32,9 @@ from scripts.research.dynamic_stock_universe import (
 from scripts.research.stock_training_labels import LONG_TRAIN
 
 ACCOUNTS = ("baseline", "long", "split", "style", "style75")
+BUDGET_PAIRS = {
+    "baseline_full": "baseline", "split_reject30": "split", "style_reject30": "style",
+}
 SCENARIOS = ("legacy", "tax20", "adjacent", "stored")
 TERMS = (
     "initial_cash", "top_n", "signal_lag", "rebalance_rule", "rebalance_interval", "lot_size",
@@ -60,24 +63,61 @@ def reset_targets(baskets, windows):
     ]
 
 
-def candidates(con, store):
+def matched_budgets(local, fits):
+    """Keep the exact lists and apply v2 exposure only from each frozen training decision."""
+    budgets = {}
+    for w in fits:
+        gate = w["secondary"]["gate"]
+        if gate not in {"pass", "exit"} or not w["secondary"]["train"][1] < w["test"][0]:
+            raise ValueError("unavailable reset budget")
+        for row in w["decisions"]:
+            day = row["day"]
+            if day in budgets or not w["test"][0] <= day <= w["test"][1]:
+                raise ValueError("ambiguous reset budget date")
+            budgets[day] = Decimal("0.05") if gate == "pass" else Decimal("0.015")
+    for key in BUDGET_PAIRS.values():
+        if set(local[key]) != set(budgets):
+            raise ValueError("unpaired budget dates")
+        for day, positions in local[key].items():
+            expected = budgets[day] if key == "baseline" else Decimal("0.05")
+            if len(positions) != dual.SIZE or set(positions.values()) != {expected}:
+                raise ValueError("reference weights differ from model gate")
+    return {
+        name: {
+            day: dict.fromkeys(target, Decimal("0.05") if key == "baseline" else budgets[day])
+            for day, target in local[key].items()
+        }
+        for name, key in BUDGET_PAIRS.items()
+    }
+
+
+def candidates(con, store, *, paired=False):
     period = ref.PERIODS["original"]
     start, control, days, config, specs, daily = risk.prepare_period(con, store, period)
     paths, fits, policy = dual.make_paths(con, days, config, specs, daily)
     windows = paths["split"][1]
     validate_windows(windows, days[LONG_TRAIN:])
     local = study.segment_targets(con, paths, fits, sensitivity=True)
-    orders = {k: reset_targets(local[k], windows) for k in ACCOUNTS}
+    contracts = {k: study.account_contract(k) for k in ACCOUNTS}
+    if paired:
+        local.update(matched_budgets(local, fits))
+        for name, source in BUDGET_PAIRS.items():
+            contracts[name] = dict(
+                **{k: v for k, v in contracts[source].items() if k != "rejection_multiplier"},
+                rejection_multiplier=Decimal(1) if source == "baseline" else Decimal("0.3"),
+                budget_gate="secondary_v2", selection_source=source,
+            )
+    orders = {k: reset_targets(local[k], windows) for k in contracts}
     metadata = dict(
         start=start, control_sha256=control, sessions_sha256=replay.digest(days),
         decisions_sha256=replay.digest(fits),
         continuous_targets_sha256={
             k: gates.target_digest(study.continuous_path(local[k], windows).signals)
-            for k in ACCOUNTS
+            for k in contracts
         },
         primary=risk.CANDIDATE.contract(LONG_TRAIN), secondary=policy.to_snapshot(),
         fixed_specs=[asdict(s) for s in ref.BALANCED],
-        contracts={k: study.account_contract(k) for k in ACCOUNTS},
+        contracts=contracts,
     )
     if replay.control_digest(con, start, period.end) != control:
         raise ValueError("training inputs changed")
@@ -179,13 +219,13 @@ def verify_archive(report):
             raise ValueError("archived reset fills differ")
 
 
-def run(*, summary=False):
+def run(*, summary=False, paired=False):
     store = replay.WarmLayerStore()
     files = replay.verified_files(store, ref.RELEASE)
     with duckdb.connect(config={
         "threads": 4, "memory_limit": "5GB", "max_temp_directory_size": "0B",
     }) as con:
-        windows, orders, metadata = candidates(con, store)
+        windows, orders, metadata = candidates(con, store, paired=paired)
         replay.set_market_dates(con, date(2022, 1, 1), date(2024, 4, 23))
         days = replay.reference_days(con)
         test_days = days[ref.TRAIN:]
@@ -194,7 +234,7 @@ def run(*, summary=False):
         build_history(con)
         evidence = daily_ics(con, days[0], days[-ref.TEST-1])
         reference, details = [], []
-        groups = {k: {s: [] for s in SCENARIOS} for k in ("dynamic", *ACCOUNTS)}
+        groups = {k: {s: [] for s in SCENARIOS} for k in ("dynamic", *orders)}
         for i, (run_id, w) in enumerate(zip(range(89, 95), windows, strict=True)):
             train = days[i*ref.TEST:i*ref.TEST+ref.TRAIN]
             config, specs, original = replay.baseline(con, run_id, train, w.days)
@@ -226,7 +266,8 @@ def run(*, summary=False):
         for k, g in groups.items()
     }
     out = dict(
-        policy="stock_reset_comparison_v1", factor_version=VERSION, release=ref.RELEASE,
+        policy="stock_reset_budgets_v1" if paired else "stock_reset_comparison_v1",
+        factor_version=VERSION, release=ref.RELEASE,
         market_sha256=replay.digest(files), control_sha256=control,
         evidence_sha256=replay.digest({k: list(v.items()) for k, v in evidence.items()}),
         candidate_training=metadata, execution=execution_terms(windows[0].config),
@@ -246,4 +287,6 @@ def run(*, summary=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--summary", action="store_true")
-    print(json.dumps(run(summary=parser.parse_args().summary), sort_keys=True, default=str))
+    parser.add_argument("--paired", action="store_true", help="add matched v2 budget accounts")
+    args = parser.parse_args()
+    print(json.dumps(run(summary=args.summary, paired=args.paired), sort_keys=True, default=str))
