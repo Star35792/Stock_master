@@ -133,7 +133,7 @@ def _target_keys(path):
 
 def evaluate_budgets(
     con, paths, windows, *, markets, scenarios, batch_size, include_equity=False,
-    measure_execution=None,
+    measure_execution=None, signal_offset=0,
 ):
     """Reuse frozen input quotes only for identical ordered targets and exits.
 
@@ -145,14 +145,27 @@ def evaluate_budgets(
     base = next(iter(paths.values()))
     keys = _target_keys(base)
     days = [d for w in windows for d in w.days]
-    validate_windows(windows, days)
+    config = windows[0].config
+    if signal_offset:
+        # All phases keep the exact same valuation windows, including initial cash.
+        # A shifted first close need not fall on the first day of a window.
+        stride = config["rebalance_interval"]
+        if (
+            not 0 < signal_offset < len(days) or stride <= 0
+            or days != sorted(set(days)) or any(not w.days for w in windows)
+        ):
+            raise ValueError("invalid budget schedule offset")
+        wanted = set(days[signal_offset::stride])
+        if any(w.dates != [d for d in w.days if d in wanted] for w in windows):
+            raise ValueError("shifted budget schedule does not match the declared offset")
+    else:
+        validate_windows(windows, days)
     dates = [d for w in windows for d in w.dates]
     if (
         list(dict.fromkeys(d for d, _, _ in keys)) != dates
         or any(_target_keys(p) != keys for p in paths.values())
     ):
         raise ValueError("budget signals or exits changed")
-    config = windows[0].config
     if any(w.config != config for w in windows):
         raise ValueError("budget group requires a single execution contract")
     costs = {name: _scenario_terms(config, scenarios) for name in paths}

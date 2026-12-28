@@ -52,22 +52,23 @@ def anchor(training_phase, session):
     return training_phase + (session-training_phase) // ref.TEST * ref.TEST
 
 
-def training_slices(history, offset):
-    start = len(history) - ref.PERIODS["recent"].sessions + offset
+def training_slices(history, offset, *, size=ref.PERIODS["recent"].sessions):
+    start = len(history) - size + offset
     if start < LONG_TRAIN + 60 or start >= len(history):
         raise ValueError("insufficient historical prices before refit")
     return history[start-LONG_TRAIN:start], history[start-ref.TRAIN:start]
 
 
-def train(con, history, specs, offsets):
-    first = training_slices(history, min(offsets))[0][0]
-    last = training_slices(history, max(offsets))[0][-1]
+def train(con, history, specs, offsets, *, size=ref.PERIODS["recent"].sessions):
+    first = training_slices(history, min(offsets), size=size)[0][0]
+    last = training_slices(history, max(offsets), size=size)[0][-1]
     long_ics = daily_ics(con, first, last)
-    short_ics = daily_ics(con, training_slices(history, min(offsets))[1][0], last, horizon=HOLD)
+    short_start = training_slices(history, min(offsets), size=size)[1][0]
+    short_ics = daily_ics(con, short_start, last, horizon=HOLD)
     policy = ref.build_training_selection_policy("training_ic_v2", ic_horizon=HOLD)
     fits, reports = {}, {}
     for epoch in sorted(offsets):
-        a, b = training_slices(history, epoch)
+        a, b = training_slices(history, epoch, size=size)
         long, primary = fit(specs, {"close1": long_ics}, a, risk.CANDIDATE)
         short, secondary = dual.fit_short(specs, short_ics, b, policy)
         if any(not n or n > LONG_TRAIN-1 for n in primary["observations"].values()) or any(
@@ -82,12 +83,15 @@ def train(con, history, specs, offsets):
     return fits, reports, policy
 
 
-def ranks(con, day, fitted, top, switch):
+def ranks(con, day, fitted, top, switch, *, cache=None):
     long, short = fitted
-    cache = {}
+    # Optional cache belongs to a single close. Include the date in the key
+    # to keep rankings isolated if a caller reuses it on another close.
+    if cache is None:
+        cache = {}
 
     def ranked(specs):
-        key = tuple(specs)
+        key = day, tuple(specs)
         if key not in cache:
             cache[key] = rank_day(con, specs, day, top).ranked
         return cache[key]
