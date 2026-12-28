@@ -73,7 +73,6 @@ note: >-
 | [`research/20261228-0827-fund-small-adds.md`](research/20261228-0827-fund-small-adds.md) | evidence | 2026-12-28 | — | 小额增持过滤省下了最低手续费，但 20 日组两段基础账户均无一对同时增收降回撤。附最后 240 日历史建账样例。 |
 | [`research/20261228-0828-flexible-allocation-plan.md`](research/20261228-0828-flexible-allocation-plan.md) | plan | 2026-12-28 | — | 预先固定允许全部现金至无杠杆全额目标的检验，分开预算、资产取舍、整手和实际成交。不设空仓或持仓率门槛。 |
 | [`research/20261228-0839-flexible-allocation-results.md`](research/20261228-0839-flexible-allocation-results.md) | evidence | 2026-12-28 | — | 允许全部现金至无杠杆全额目标。60 日正收益筛选在两个全程主比较均无一对同时增收降回撤。较高预算带来更高收益和更大回撤。 |
-| [`research/20261228-0859-main-board-scope.md`](research/20261228-0859-main-board-scope.md) | plan | 2026-12-28 | — | 五万元只假设沪深普通主板权限。先审计老目标，再冻结主板内排序和交易对照，研究专用。 |
 | [`research/20261228-0910-main-board-ranks.md`](research/20261228-0910-main-board-ranks.md) | evidence | 2026-12-28 | — | 先限定当日合格主板再计算两个截面秩。冻结五段前 16 和动量方向，未使用账户收益。 |
 | [`research/20261228-0923-main-board-accounts.md`](research/20261228-0923-main-board-accounts.md) | evidence | 2026-12-28 | — | 仅沪深普通主板。全段 60 日变仓严格完成 47/60，最近段 60/60。按同起点配对，不将缺数据或未成交当主动空仓。 |
 | [`research/20261228-0934-main-board-matched.md`](research/20261228-0934-main-board-matched.md) | evidence | 2026-12-28 | — | 五万元主板配对补齐。最近变仓降频 40/60 兼得，估算补足的 13 条长路径回撤更深。 |
@@ -89,8 +88,9 @@ note: >-
 | [`research/20261228-1124-main-board-sharpe.md`](research/20261228-1124-main-board-sharpe.md) | evidence | 2026-12-28 | — | 原账户净值核对与日频夏普。最近一段明显高于九年连续样本，费用与参照利率会改变结论。 |
 | [`research/20261228-1126-main-board-exit-plan.md`](research/20261228-1126-main-board-exit-plan.md) | plan | 2026-12-28 | — | 锁定低频选股、中间两次仅检查持股动量的退出对照。事后研究，禁止按结果调整条件。 |
 | [`research/20261228-1138-main-board-risk.md`](research/20261228-1138-main-board-risk.md) | evidence | 2026-12-28 | — | 日频下行、回撤持续期、长线按年拆分和指数敏感性。补估账户最长低于前高的时长中位数 1,388.5 个交易日。 |
+| [`research/20261228-1205-cash-trading-rules.md`](research/20261228-1205-cash-trading-rules.md) | decision | 2026-12-28 | — | 用户五万元个人账户的主板个股和普通境内股票 ETF 研究规则。费用按日计，权限、持仓权益、现金分配与税务单独核对。 |
 
-## 部分被取代 `status: partially_superseded`（44 份）
+## 部分被取代 `status: partially_superseded`（45 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -134,6 +134,7 @@ note: >-
 | [`research/20261128-2310-stock-signal-lookback-forward-cohort.md`](research/20261128-2310-stock-signal-lookback-forward-cohort.md) | plan | 2026-11-28 | [`research/20261129-1136-stock-forward-single-slot-tenure.md`](research/20261129-1136-stock-forward-single-slot-tenure.md) | 盘前冻结、四个目标和第五日主价格指标继续沿用。第三日单委托补充标签使用新计划。 |
 | [`research/20261226-0747-training-ic-v1-oos-review.md`](research/20261226-0747-training-ic-v1-oos-review.md) | analysis | 2026-12-26 | — | 问题清单与优化优先级已被 20261228-0940 独立复核取代（后者含更细的数字证据、参数门槛与执行优先级）； 本文件的业绩复核表与分窗口数据仍然有效，故为 partially_superseded 而非 withdrawn。 原结论：风控闸门有效、因子选股未通过样本外检验；PIT/可交易性/幸存者偏差三项仍未验证。 |
 | [`research/20261227-0115-stock-target-market-scope.md`](research/20261227-0115-stock-target-market-scope.md) | evidence | 2026-12-27 | [`data/20261227-0616-baostock-daily-status-refresh.md`](data/20261227-0616-baostock-daily-status-refresh.md) | 沪深状态截至 12 月 21 日的覆盖描述已由后续四日增量更新。原对照数字保留，北交所缺口未变。 只读研究。在发现北交所逐日状态覆盖缺口后追加的目标市场范围对照。 保留全市场训练、评分和原执行约束，不变更默认策略、冻结结果或状态数据。 |
+| [`research/20261228-0859-main-board-scope.md`](research/20261228-0859-main-board-scope.md) | plan | 2026-12-28 | [`research/20261228-1205-cash-trading-rules.md`](research/20261228-1205-cash-trading-rules.md) | 股票限制与原对照保留。新研究另允许经核实的境内股票型 ETF 与主板个股共用现金。 |
 | [`research/20261228-1600-tiered-provisional-status-scenario.md`](research/20261228-1600-tiered-provisional-status-scenario.md) | evidence | 2026-12-28 | — | 仅推导价带版本由 v2 接替。下述状态逻辑和 v1 历史实跑记录保留。 分层 provisional 状态执行场景（tiered_provisional_status_v1）的定义、契约测试、金融专家 独立复核与 recent 时段实跑。实跑结论：该时段的 unknown 全部来自整段无观察的证券， 场景按设计零提级，tiered 与 adjacent 逐项相同；stored→adjacent 差距来自参考价而非状态。 产物 research_only，不构成晋级依据。 |
 | [`strategy/20260922-1314-price-value-margin-strategy.md`](strategy/20260922-1314-price-value-margin-strategy.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
 | [`strategy/20261227-2359-price-value-v1-v2.md`](strategy/20261227-2359-price-value-v1-v2.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
@@ -145,7 +146,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 312 份带时间戳文档，不含自动生成的索引页。
+合计 313 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 

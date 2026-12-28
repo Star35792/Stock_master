@@ -45,7 +45,7 @@
 [拒绝窗逐项归零](20261228-0403-rejection-factor-ablation.md)保留三列覆盖，区分换手、成本与全截面预测。[头部选股](20261228-0512-rejection-top-selection.md)固定名单后核对独有股票与缺失。
 
 [个股连续账户](20261228-0644-small-continuous.md)分开核对现金和未成交。[下行波动](20261228-0726-small-downside-study.md)与[同分排序](20261228-0738-small-tie-comparison.md)未稳定改善。[股债金](20261228-0750-small-etf-comparison.md)、[同日对照](20261228-0816-common-stock-etf.md)与[可变仓位](20261228-0839-flexible-allocation-results.md)为历史研究，未假设基金权限。
-[五万元主板范围](20261228-0859-main-board-scope.md) · [排名](20261228-0910-main-board-ranks.md) · [账户](20261228-0923-main-board-accounts.md) · [六十起点](20261228-0934-main-board-matched.md) · [退出检验计划](20261228-1126-main-board-exit-plan.md) · [年度与风险](20261228-1138-main-board-risk.md)
+[五万元主板范围](20261228-0859-main-board-scope.md) · [交易与税费](20261228-1205-cash-trading-rules.md) · [主板风险](20261228-1138-main-board-risk.md)
 
 [排序边界与费用](20261228-0422-rejection-boundary.md)对两组同步替换末两席，避免择优截点。[起点平移](20261228-0446-rejection-calendar-phases.md)检验同日历下的换手与收益。[送转零股](20261228-0450-fractional-grant-sensitivity.md)单列取整影响。[停牌递延](20261228-0545-stock-suspended-settlement.md)仅作估算。
 

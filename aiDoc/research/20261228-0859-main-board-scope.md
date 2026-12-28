@@ -1,9 +1,11 @@
 ---
 doc_type: plan
-status: snapshot
+status: partially_superseded
 as_of: 2026-12-28
+superseded_by:
+  - research/20261228-1205-cash-trading-rules.md
 note: >-
-  五万元只假设沪深普通主板权限。先审计老目标，再冻结主板内排序和交易对照，研究专用。
+  股票限制与原对照保留。新研究另允许经核实的境内股票型 ETF 与主板个股共用现金。
 ---
 
 # 五万元账户的主板权限与复验计划
