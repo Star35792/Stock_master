@@ -44,7 +44,7 @@
 
 [拒绝窗逐项归零](20261228-0403-rejection-factor-ablation.md)保留三列覆盖，区分换手、成本与全截面预测。[头部选股](20261228-0512-rejection-top-selection.md)固定名单后核对独有股票与缺失。
 
-[个股连续账户](20261228-0644-small-continuous.md)分开核对现金和未成交。[下行波动](20261228-0726-small-downside-study.md)与[同分排序](20261228-0738-small-tie-comparison.md)未稳定改善。[股债金对照](20261228-0750-small-etf-comparison.md)含同股数影子账。[调仓间隔](20261228-0801-small-etf-cadence.md)和[国债压力](20261228-0803-small-etf-bond-hit.md)。[省费与波动](20261228-0813-fund-risk-and-cost.md)。[同日对照](20261228-0816-common-stock-etf.md)。
+[个股连续账户](20261228-0644-small-continuous.md)分开核对现金和未成交。[下行波动](20261228-0726-small-downside-study.md)与[同分排序](20261228-0738-small-tie-comparison.md)未稳定改善。[股债金对照](20261228-0750-small-etf-comparison.md)含同股数影子账。[调仓间隔](20261228-0801-small-etf-cadence.md)和[国债压力](20261228-0803-small-etf-bond-hit.md)。[省费与波动](20261228-0813-fund-risk-and-cost.md)。[同日对照](20261228-0816-common-stock-etf.md)。[风险分组](20261228-0820-fund-bond-volatility.md)。
 
 [排序边界与费用](20261228-0422-rejection-boundary.md)对两组同步替换末两席，避免择优截点。[起点平移](20261228-0446-rejection-calendar-phases.md)检验同日历下的换手与收益。[送转零股](20261228-0450-fractional-grant-sensitivity.md)单列取整影响。[停牌递延](20261228-0545-stock-suspended-settlement.md)仅作估算。
 
