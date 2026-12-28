@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（24 份）
+## 一次性快照 `status: snapshot`（25 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -42,6 +42,7 @@ note: >-
 | [`research/20261227-2359-factor-research-replays.md`](research/20261227-2359-factor-research-replays.md) | evidence | 2026-12-27 | — | 汇集原决策因子体系第 1 节的研究对照，结果只适用于各自记录的样本与假设。 |
 | [`research/20261228-0537-small-stock-capital.md`](research/20261228-0537-small-stock-capital.md) | evidence | 2026-12-28 | — | 五万元、双向万一五且单笔最低五元，按开盘定量的诊断。整手与手续费占比改变信号排序，不作为事前可下单结果。 |
 | [`research/20261228-0545-stock-suspended-settlement.md`](research/20261228-0545-stock-suspended-settlement.md) | evidence | 2026-12-28 | — | 百万账户历史对照的停牌分配压力测试。严格版 82 对，估算 100 对。未把假定到账日写回行情或小额账户。 |
+| [`research/20261228-0547-small-stock-close-budget.md`](research/20261228-0547-small-stock-close-budget.md) | evidence | 2026-12-28 | — | 五万元账户收盘锁单。五段八种预算和四种成交假设，区分主动现金、整手约束和无成交。广度叠加趋势未稳定增收。 |
 
 ## 部分被取代 `status: partially_superseded`（44 份）
 
@@ -98,7 +99,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 265 份带时间戳文档，不含自动生成的索引页。
+合计 266 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 

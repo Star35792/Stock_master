@@ -44,7 +44,7 @@
 
 [拒绝窗逐项归零](20261228-0403-rejection-factor-ablation.md)保留三列覆盖，区分换手、成本与全截面预测。[头部选股](20261228-0512-rejection-top-selection.md)固定名单后核对独有股票与缺失。
 
-[拒绝后的指令对照](20261228-0410-rejection-action-comparison.md)分开检验保留旧目标、暂停指令和分步降仓。[五万元诊断](20261228-0537-small-stock-capital.md)区分整手、最低佣金与板块。
+[拒绝后的指令对照](20261228-0410-rejection-action-comparison.md)分开检验保留旧目标、暂停指令和分步降仓。[五万元诊断](20261228-0537-small-stock-capital.md)区分整手、最低佣金与板块。[收盘锁单](20261228-0547-small-stock-close-budget.md)区分主动空仓与未成交。
 
 [排序边界与费用](20261228-0422-rejection-boundary.md)对两组同步替换末两席，避免择优截点。[起点平移](20261228-0446-rejection-calendar-phases.md)检验同日历下的换手与收益。[送转零股](20261228-0450-fractional-grant-sensitivity.md)单列取整影响。[停牌递延](20261228-0545-stock-suspended-settlement.md)仅作估算。
 
