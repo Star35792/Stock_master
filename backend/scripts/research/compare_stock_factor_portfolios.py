@@ -114,7 +114,7 @@ def capacity(con, trades):
 def evaluate(
     con, path, windows, *, attribution_windows=None, checked_conflicts=None,
     include_legs=False, include_symbols=False, markets=None, scenarios=COSTS, batch_size=None,
-    include_equity=False,
+    include_equity=False, measure_execution=None,
 ):
     if (include_legs or include_symbols) and attribution_windows is None:
         raise ValueError("exposure analysis needs a reconciled stock ledger")
@@ -174,6 +174,8 @@ def evaluate(
             status_audit=policy.report(inputs.quotes, None, result),
             execution_events_sha256=replay.digest(result.execution_events),
         )
+        if measure_execution is not None:
+            record["execution_diagnostics"] = measure_execution(result)
         if checked_conflicts is not None:
             record["conflict_activity"] = policy.conflict_activity(result)
         if attribution_windows is not None:
