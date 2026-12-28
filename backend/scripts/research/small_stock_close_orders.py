@@ -267,8 +267,14 @@ class Book:
         )
         self.freeze(d, inputs, {t.symbol: t.target_quantity for t in plan.targets})
 
-    def next_close(self, d, inputs):
-        requests = {}
+    def follow_up_buys(self, d, inputs):
+        """Optional new buy intents for a non-rebalance close. Never alter the opening batch."""
+        return None
+
+    def next_close(self, d, inputs, *, extra=None):
+        requests = dict(extra or {})
+        if requests.keys() & (self.deferred_buys.keys() | self.retry_sells.keys()):
+            raise ValueError("duplicate secondary order")
         for s, target in self.deferred_buys.items():
             if s in inputs.events.get(d, {}) or self.positions.get(s, 0) >= target:
                 self.counts["cancel_deferred"] += 1
@@ -306,8 +312,10 @@ class Book:
                 self.allocate(d, inputs, weights[d], guard)
                 if on_plan is not None:
                     on_plan(d, self.projected_exposure(d, inputs))
-            elif self.deferred_buys or self.retry_sells:
-                self.next_close(d, inputs)
+            else:
+                extra = self.follow_up_buys(d, inputs)
+                if self.deferred_buys or self.retry_sells or extra:
+                    self.next_close(d, inputs, extra=extra)
 
     def validate_orders(self, sessions):
         if [p.trade_date for p in self.daily] != sessions or not self.budgets:

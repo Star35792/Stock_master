@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（61 份）
+## 一次性快照 `status: snapshot`（62 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -79,6 +79,7 @@ note: >-
 | [`research/20261228-0958-main-board-index.md`](research/20261228-0958-main-board-index.md) | evidence | 2026-12-28 | — | 主板 60 日策略扣费后与同仓位全收益指数配对，并区分等待、零目标和未持有。 |
 | [`research/20261228-1000-main-board-experiments.md`](research/20261228-1000-main-board-experiments.md) | plan | 2026-12-28 | — | 冻结两组主板试验，分开检验行业轮选与持续性、整手替代与现金分红后重试。 |
 | [`research/20261228-1009-main-board-factors.md`](research/20261228-1009-main-board-factors.md) | evidence | 2026-12-28 | — | 在主板 60 日规则上检验行业轮选和前 16 正动量出现频次。分散了行业，未稳定降低组合尾部回撤。 |
+| [`research/20261228-1013-main-board-execution.md`](research/20261228-1013-main-board-execution.md) | evidence | 2026-12-28 | — | 主板整手替代及分红后重试让最近正目标空仓由 360 降至 1 个账户日，但仅 4/60 对兼得。 |
 
 ## 部分被取代 `status: partially_superseded`（44 份）
 
@@ -135,7 +136,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 302 份带时间戳文档，不含自动生成的索引页。
+合计 303 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
