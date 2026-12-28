@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（169 份）
+## 现行有效 `status: current`（170 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -48,6 +48,7 @@ note: >-
 | [`data/20261227-0616-baostock-daily-status-refresh.md`](data/20261227-0616-baostock-daily-status-refresh.md) | evidence | 2026-12-27 | — | 使用本机时间命名。沪深交易状态增量至 2026-12-25，实际采集为事后观察。 四日全市场回包存 raw，未改证券主档、温层、默认策略或历史订单。 |
 | [`data/20261228-0012-csi300-price-coverage.md`](data/20261228-0012-csi300-price-coverage.md) | evidence | 2026-12-28 | — | 沪深 300 价格指数历史补缺及原记录一致性。仅用于回测后对照，不提供全收益或时点认证。 |
 | [`data/20261228-0114-csi300-earliest.md`](data/20261228-0114-csi300-earliest.md) | evidence | 2026-12-28 | — | 事后对照用沪深 300 价格指数向前补 600 日，原 1,610 日全列摘要不变。单源历史不构成当时可见性认证。 |
+| [`data/20261228-0116-stock-close-crosscheck.md`](data/20261228-0116-stock-close-crosscheck.md) | evidence | 2026-12-28 | — | 近期 12 个调仓次日的全市场独立回包抽查。52,030 个同价量额、无自身参考的键全部匹配上一交易日收盘，未写入行情。 |
 | [`plans/20261119-1014-operations-recovery-and-index-consistency.md`](plans/20261119-1014-operations-recovery-and-index-consistency.md) | decision | 2026-11-19 | — | — |
 | [`plans/20261119-1448-agent-recovery-and-evidence.md`](plans/20261119-1448-agent-recovery-and-evidence.md) | decision | 2026-11-19 | — | 智能体第四阶段：有限只读重试、精确确认身份查询、原产物绑定及受控恢复。 已整合第二/第三阶段稳定源；默认写关闭，生产全流程仍留到第五阶段。 |
 | [`plans/20261120-0748-agent-result-evidence-and-full-flow.md`](plans/20261120-0748-agent-result-evidence-and-full-flow.md) | decision | 2026-11-20 | — | 智能体第五阶段：写后复查实际产物、事实/缺失/推断三分离、执行观察注入解释上下文， 以及前端结果证据面板与原页面详情入口。默认写关闭；真实模型与浏览器全流程验收留待最后执行。 |
@@ -272,4 +273,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 224 份带时间戳文档。
+合计 225 份带时间戳文档。
