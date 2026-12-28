@@ -386,3 +386,4 @@ manual < vendor < qmt < csv < api < akshare
 - [18. 全市场退市日期、ST 与停牌日频状态](20261227-2359-source-ingestion-events-and-status.md#18-全市场退市日期st-与停牌日频状态)
 - [19. 窗口内退市股历史日线回补（2026-12-26）](20261227-2359-source-ingestion-events-and-status.md#19-窗口内退市股历史日线回补2026-12-26)
 - [中航机电换股公告](20261228-1217-002013-exchange-evidence.md)核对登记、未行权、零碎股和首次流通，主库只留原件。
+- [行业 ETF 研究原件](20261228-1217-industry-etf-evidence.md)保留沪市十二只基金的双源历史、上市与分配公告。只用完整版本在内存重建可信市场视图，留存批次与快照引用。
