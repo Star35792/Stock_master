@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（41 份）
+## 一次性快照 `status: snapshot`（42 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -59,6 +59,7 @@ note: >-
 | [`research/20261228-0726-small-downside-study.md`](research/20261228-0726-small-downside-study.md) | evidence | 2026-12-28 | — | 下行波动加减少微调的事前主比较未通过。严格共同完成 5 对，净收益差中位 −9.12 个百分点，回撤加深 4.07 个百分点。 |
 | [`research/20261228-0735-small-etf-plan.md`](research/20261228-0735-small-etf-plan.md) | plan | 2026-12-28 | — | 五万元账户的股、债、金 ETF 对照方法和输入指纹，先约定比较再计算业绩。仓位和空仓天数只作解释。 |
 | [`research/20261228-0738-small-tie-comparison.md`](research/20261228-0738-small-tie-comparison.md) | evidence | 2026-12-28 | — | 预先固定的 8 组排列均降低换手，收益和回撤对顺序敏感。原半预算为对照，不采纳任一排列。 |
+| [`research/20261228-0743-small-etf-execution.md`](research/20261228-0743-small-etf-execution.md) | evidence | 2026-12-28 | — | 按事前方案逐笔复核三只基金的整手委托、分配和现金路径。价格区间为推算，成交仍待验证。 |
 
 ## 部分被取代 `status: partially_superseded`（44 份）
 
@@ -115,7 +116,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 282 份带时间戳文档，不含自动生成的索引页。
+合计 283 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
