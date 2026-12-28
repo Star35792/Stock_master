@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（41 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（157 份）
 
-## 一次性快照 `status: snapshot`（93 份）
+## 一次性快照 `status: snapshot`（94 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -111,6 +111,7 @@ note: >-
 | [`research/20261228-1308-mixed-index.md`](research/20261228-1308-mixed-index.md) | decision | 2026-12-28 | — | 首轮混合账户的事后沪深 300 全收益对照，只核对归档，不给交易提供输入。 |
 | [`research/20261228-1309-mixed-etf-attribution.md`](research/20261228-1309-mixed-etf-attribution.md) | analysis | 2026-12-28 | — | 五万元混合账户成交后逐只核对行业基金贡献。仅解释历史净值，不改变信号或交易。 |
 | [`research/20261228-1309-mixed-stock-attribution.md`](research/20261228-1309-mixed-stock-attribution.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1312-mixed-first-results.md`](research/20261228-1312-mixed-first-results.md) | evidence | 2026-12-28 | — | 主板与十二只行业 ETF 首次共用五万元现金。保留全部中断，强度混排淘汰，收益及归因只作历史研究。 |
 
 ## 部分被取代 `status: partially_superseded`（45 份）
 
@@ -168,7 +169,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 337 份带时间戳文档，不含自动生成的索引页。
+合计 338 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
