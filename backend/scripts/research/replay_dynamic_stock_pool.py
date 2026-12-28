@@ -155,21 +155,28 @@ def check_baseline_anchor(store: WarmLayerStore, release_tag: str) -> None:
 
 def prepare_market(con, store: WarmLayerStore, release_tag: str, start: date, end: date):
     check_baseline_anchor(store, release_tag)
-    con.execute(f"""
+    con.execute("""
         ATTACH 'data/stock_master.duckdb' AS control (READ_ONLY);
         ATTACH 'data/research.duckdb' AS history (READ_ONLY);
         CREATE SCHEMA market;
         CREATE VIEW market.trading_calendar AS FROM control.market.trading_calendar;
         CREATE VIEW market.corporate_action AS FROM control.market.corporate_action;
         CREATE VIEW security AS FROM control.market.security;
-        CREATE VIEW actions AS FROM market.corporate_action
+    """)
+    set_market_dates(con, start, end)
+    con.execute(warm_daily_bar_view(store, release_tag))
+
+
+def set_market_dates(con, start: date, end: date):
+    """Use one pinned market connection for successive in-memory training panels."""
+    con.execute(f"""
+        CREATE OR REPLACE TEMP VIEW actions AS FROM market.corporate_action
             WHERE ex_date BETWEEN '{start.isoformat()}' AND '{end.isoformat()}';
-        CREATE VIEW sessions AS
+        CREATE OR REPLACE TEMP VIEW sessions AS
             SELECT trade_date, row_number() OVER (ORDER BY trade_date) AS seq
             FROM market.trading_calendar WHERE exchange='SH' AND is_open
               AND trade_date BETWEEN '{start.isoformat()}' AND '{end.isoformat()}'
     """)
-    con.execute(warm_daily_bar_view(store, release_tag))
 
 
 def prepare(con, store: WarmLayerStore, release_tag: str):
@@ -470,15 +477,17 @@ def verify_execution(con, result, marks, events, suspended_days=frozenset()):
             "cash_dividend", "bonus_share", "mixed"
         }:
             raise UnsettledStockAction(f"execution on unsupported ex date for {s} on {d}")
-    symbols = sorted({s for s, _ in exposed})
-    days = [d for _, d in exposed]
+    # The eligibility proof needs only actual symbol/day pairs. Transferring
+    # their Cartesian envelope can materialize millions of unrelated rows.
+    symbols, days = zip(*sorted(exposed), strict=True)
     eligible = set(
         con.execute(
             """
-        SELECT symbol, trade_date FROM panel
-        WHERE symbol IN (SELECT unnest(?)) AND trade_date BETWEEN ? AND ?
-    """,
-            [symbols, min(days), max(days)],
+            SELECT p.symbol, p.trade_date FROM panel p
+            JOIN (SELECT unnest(?) AS symbol, unnest(?) AS trade_date) e
+            USING (symbol, trade_date)
+            """,
+            [list(symbols), list(days)],
         ).fetchall()
     )
     if not fills.issubset(eligible) or not fills.isdisjoint(marks):

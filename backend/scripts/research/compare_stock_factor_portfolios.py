@@ -23,6 +23,7 @@ from scripts.research.dynamic_stock_universe import (
 )
 from scripts.research.stock_drawdown_attribution import attribution
 from scripts.research.stock_market_alignment import alignment
+from scripts.research.stock_replay_batches import batched_inputs
 from scripts.research.stock_status_audit import STATUS_POLICY
 from scripts.research.stock_training_labels import LONG_TRAIN, SUITES, fit, training_evidence
 
@@ -112,7 +113,8 @@ def capacity(con, trades):
 
 def evaluate(
     con, path, windows, *, attribution_windows=None, checked_conflicts=None,
-    include_legs=False, include_symbols=False, markets=None, scenarios=COSTS,
+    include_legs=False, include_symbols=False, markets=None, scenarios=COSTS, batch_size=None,
+    include_equity=False,
 ):
     if (include_legs or include_symbols) and attribution_windows is None:
         raise ValueError("exposure analysis needs a reconciled stock ledger")
@@ -132,17 +134,19 @@ def evaluate(
             row["blocked"] = "no accepted training windows"
         return reports
     days = [d for w in windows for d in w.days]
-    inputs = replay.market_inputs(
-        con,
-        signals,
-        days,
-        exclude_suspended=True,
-        defer_action_checks=True,
-        audit_slippage_bps=Decimal(config["slippage_bps"]),
-    )
-    if inputs.audit is None:
-        raise ValueError("missing status audit")
-    inferred = inputs.audit.with_adjacent_closes(inputs.quotes, inputs.events, days)
+    slippage = Decimal(config["slippage_bps"])
+    if batch_size is not None:
+        if checked_conflicts is not None or attribution_windows is not None:
+            raise ValueError("batched inputs support standard execution scenarios only")
+        inputs, inferred = batched_inputs(con, signals, days, slippage, batch_size)
+    else:
+        inputs = replay.market_inputs(
+            con, signals, days, exclude_suspended=True, defer_action_checks=True,
+            audit_slippage_bps=slippage,
+        )
+        if inputs.audit is None:
+            raise ValueError("missing status audit")
+        inferred = inputs.audit.with_adjacent_closes(inputs.quotes, inputs.events, days)
     if checked_conflicts is not None:
         inferred = inferred.with_checked_conflicts(
             checked_conflicts, inputs.quotes, inputs.events, days
@@ -198,6 +202,8 @@ def evaluate(
             missing_limits=0,
         )
         del report["changed"]
+        if include_equity and scenario == "adjacent":
+            report["daily_equity"] = [p.total_equity for p in result.equity_curve]
         if markets:
             report["alignment"] = {
                 name: alignment(result.equity_curve, windows, series)

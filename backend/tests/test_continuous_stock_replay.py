@@ -15,7 +15,10 @@ from app.backtest.stock_scenario import (
 )
 from app.portfolio import PortfolioConstraints
 from app.strategies import FactorScoreSpec, MultiFactorStrategy
-from scripts.research import replay_dynamic_stock_pool as replay
+from scripts.research import (
+    compare_stock_factor_portfolios as portfolios,
+    replay_dynamic_stock_pool as replay,
+)
 from scripts.research.compare_stock_risk_filters import evaluate
 from scripts.research.continuous_stock_replay import (
     FEE_RATES,
@@ -35,6 +38,22 @@ from scripts.research.dynamic_stock_universe import (
 
 DAYS = [date(2023, 1, 9) + timedelta(days=i) for i in range(5)]
 SPECS = [FactorScoreSpec("ret_1d", VERSION)]
+
+
+def test_execution_proof_requires_the_actual_symbol_and_day_together():
+    def point(symbol, day):
+        return SimpleNamespace(symbol=symbol, trade_date=day)
+
+    with duckdb.connect() as con:
+        con.execute("""
+            CREATE TABLE panel(symbol VARCHAR, trade_date DATE);
+            INSERT INTO panel VALUES ('A', ?), ('B', ?)
+        """, DAYS[:2])
+        result = SimpleNamespace(positions=[], trades=[point("B", DAYS[1]), point("A", DAYS[0])])
+        replay.verify_execution(con, result, {}, {})
+        result.trades.append(point("B", DAYS[0]))
+        with pytest.raises(ValueError, match="eligible trusted"):
+            replay.verify_execution(con, result, {}, {})
 
 
 def windows():
@@ -370,6 +389,52 @@ def replay_market():
             replay.market_inputs(con, first.reset_signals, first.days),
         )
         yield con, periods, control
+
+
+@pytest.mark.parametrize("missing_reference", [True, False])
+def test_symbol_batches_preserve_fills_actions_retries_and_continuous_nav(
+    replay_market, missing_reference,
+):
+    con, periods, _ = replay_market
+    con.execute("""
+        CREATE VIEW label_bars AS SELECT symbol,trade_date,amount FROM market.daily_bar;
+        INSERT INTO control.market.security_industry_history
+        SELECT DISTINCT symbol, DATE '2020-01-01', NULL, 'industry' FROM panel;
+    """)
+    if missing_reference:
+        con.execute("UPDATE market.daily_bar SET pre_close=NULL")
+        con.execute("DELETE FROM market.daily_bar WHERE symbol='600002.SH' AND trade_date=?",
+                    [DAYS[0]])
+    path = SelectionPath(signals=continuous_signals(con, periods, rank_buffer=False))
+
+    def run(batch):
+        results = portfolios.evaluate(
+            con, path, periods, scenarios=(*portfolios.COSTS, "stored"),
+            batch_size=batch, include_equity=True,
+        )
+        for item in results.values():
+            evidence = item["status_audit"]
+            if batch:
+                assert evidence["layout"] == "symbol_batches_v1"
+                assert len(evidence["batches"]) == (2 if batch == 1 else 1)
+            item["status_audit"] = {
+                key: evidence.get(key) for key in (
+                    "states", "bands", "source_rows", "security_days", "blocked_attempts",
+                    "adjacent_references", "fill_bands", "fill_band_origins",
+                )
+            }
+        return results
+
+    control = run(None)
+    assert run(1) == run(2) == control
+    assert len(control["adjacent"]["daily_equity"]) == len(DAYS)
+    assert "daily_equity" not in control["double"]
+    if missing_reference:
+        assert control["stored"]["blocked"] == "no fills"
+    with pytest.raises(ValueError, match="batch inputs"):
+        run(0)
+    with pytest.raises(ValueError, match="standard execution"):
+        portfolios.evaluate(con, path, periods, batch_size=1, checked_conflicts={})
 
 
 @pytest.mark.parametrize("suspended", [True, False])

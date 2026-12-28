@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（170 份）
+## 现行有效 `status: current`（171 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -200,6 +200,7 @@ note: >-
 | [`research/20261228-0037-grouped-stock-fallbacks.md`](research/20261228-0037-grouped-stock-fallbacks.md) | evidence | 2026-12-28 | — | 260 日沪深目标的训练拒绝处置与容量敏感性。三个拒绝窗只构成两段连续事件，全部为研究对照。 |
 | [`research/20261228-0046-dual-stock-rankings.md`](research/20261228-0046-dual-stock-rankings.md) | evidence | 2026-12-28 | — | 两种期限的排序共同产生 20 个多头目标。四段历史已复用，风格切换仅四次实际改变目标，限制在研究层。 |
 | [`research/20261228-0118-chinext-historical-limits.md`](research/20261228-0118-chinext-historical-limits.md) | decision | 2026-12-28 | — | 研究推导价带 v2 按创业板改革日和三只过渡证券区分适用比例，统一风险警示别名。已存双边价带和历史产物原样保留。 |
+| [`research/20261228-0126-stock-calendar-ledger.md`](research/20261228-0126-stock-calendar-ledger.md) | decision | 2026-12-28 | — | 将四段目标接入一个 1,610 日账户，同时保留原窗口和固定交易日两套日历。行情按证券分批解码，持仓、现金与订单不分批。 |
 | [`research/20261228-0940-training-ic-v1-independent-review.md`](research/20261228-0940-training-ic-v1-independent-review.md) | analysis | 2026-12-28 | — | 用户独立复核 training_ic_v1 滚动回测（2025-12-30～2026-12-25，240 交易日）后给出的完整评价与优化建议。 取代 20261226-0747-training-ic-v1-oos-review.md 中的问题清单与优化优先级口径； 该旧文档的业绩复核数据仍然有效，故标 partially_superseded。 |
 | [`research/20261228-1054-training-ic-v2-implementation-and-replay.md`](research/20261228-1054-training-ic-v2-implementation-and-replay.md) | evidence | 2026-12-28 | — | training_ic_v2 选参口径落地（独立复核 B1/B2/B3）与门槛拒绝 30% 回退（B4）的实现、 契约测试与 recent 时段三组同驱动实跑对照。v1 逐字节冻结；产物仍 research_only， 不构成晋级依据。 |
 
@@ -274,4 +275,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 226 份带时间戳文档。
+合计 227 份带时间戳文档。

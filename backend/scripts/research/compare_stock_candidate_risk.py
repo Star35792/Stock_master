@@ -142,9 +142,12 @@ def paired_summary(accounts):
     }
 
 
-def prepare_period(con, store, period):
+def prepare_period(con, store, period, *, attached=False):
     history = period.history - timedelta(days=270)
-    replay.prepare_market(con, store, ref.RELEASE, history, period.end)
+    if attached:
+        replay.set_market_dates(con, history, period.end)
+    else:
+        replay.prepare_market(con, store, ref.RELEASE, history, period.end)
     control = replay.control_digest(con, history, period.end)
     anchor = replay.reference_days(con)
     config, candidates, _ = replay.baseline(con, 94, anchor[-180:-60], anchor[-60:])
