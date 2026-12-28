@@ -177,7 +177,7 @@ def path():
     return db
 
 
-def run(as_of=None):
+def run(as_of=None, *, continuous_gaps=False):
     cutoff = as_of or datetime.now(UTC)
     if cutoff.utcoffset() is None:
         raise ValueError("aware evidence cutoff required")
@@ -204,11 +204,13 @@ def run(as_of=None):
         raise ValueError("changed quote release")
     receipts, daily, targeted, overlap = audit.evidence(path(), audit.by_day(keys), cutoff)
 
-    def coverage(rows):
+    def coverage(rows, *, include_history=False):
         return {
             label: {
                 name: reconcile(
-                    days, inputs, rows, records, gaps=label == "recent" and name == "trend",
+                    days, inputs, rows, records, gaps=name == "trend" and (
+                        label == "recent" or include_history
+                    ),
                 )
                 for name, records in parts.items()
             } for label, parts in groups.items()
@@ -225,7 +227,8 @@ def run(as_of=None):
         survivorship_bias_resolved=False, ex_post=True, version=VERSION, replay_sha256=ANCHOR,
         release=ref.RELEASE, status_sha256=carry.STATUS, market_sha256=replay.digest(files),
         quotes_sha256=digest, as_of=cutoff.astimezone(UTC).isoformat(), daily=daily,
-        targeted=targeted, overlap=overlap, coverage=coverage(combined),
+        targeted=targeted, overlap=overlap,
+        coverage=coverage(combined, include_history=continuous_gaps),
     )
 
 

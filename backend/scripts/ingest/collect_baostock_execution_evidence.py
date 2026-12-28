@@ -8,6 +8,7 @@ import re
 import socket
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from importlib import import_module
 from pathlib import Path
@@ -59,6 +60,23 @@ class Request:
 
 
 @dataclass(frozen=True)
+class SessionRequest(Request):
+    """Require the exact exchange sessions, without changing the provider's wire format."""
+
+    sessions: tuple[date, ...]
+
+    def __post_init__(self):
+        super().__post_init__()
+        if (
+            self.frequency != "d" or not self.sessions
+            or any(type(d) is not date for d in self.sessions)
+            or self.sessions != tuple(sorted(set(self.sessions)))
+            or self.sessions[0] != self.start or self.sessions[-1] != self.end
+        ):
+            raise ValueError("invalid expected evidence sessions")
+
+
+@dataclass(frozen=True)
 class Capture:
     request: Request
     observed_at: datetime
@@ -94,18 +112,41 @@ def fetch(sdk, request: Request) -> Capture:
     return Capture(request, datetime.now(UTC), fields, rows, error_code, error_message)
 
 
+def session_values(row):
+    """Keep real cross-source disagreements, but reject data the daily auditor cannot parse."""
+    if not all(isinstance(v, str) for v in row.values()):
+        return False
+    if row["tradestatus"] not in {"0", "1"} or row["isST"] not in {"0", "1"}:
+        return False
+    if row["tradestatus"] == "0":
+        return True  # A suspension is a status discrepancy, not a price observation.
+    try:
+        prices = {k: Decimal(row[k]) for k in (
+            "open", "high", "low", "close", "preclose", "volume", "amount",
+        )}
+    except InvalidOperation:
+        return False
+    return (
+        all(x.is_finite() and x > 0 for x in prices.values())
+        and prices["low"] <= min(prices["open"], prices["close"])
+        and max(prices["open"], prices["close"]) <= prices["high"]
+    )
+
+
 def _usable(capture: Capture) -> bool:
     request = capture.request
     if capture.error_code != "0" or not capture.rows or capture.fields != request.fields.split(","):
         return False
     identities = set()
     for values in capture.rows:
-        if len(values) != len(capture.fields):
+        if not isinstance(values, (list, tuple)) or len(values) != len(capture.fields):
             return False
         row = dict(zip(capture.fields, values, strict=True))
+        if isinstance(request, SessionRequest) and not session_values(row):
+            return False
         try:
             day = date.fromisoformat(row["date"])
-        except ValueError:
+        except (ValueError, TypeError):
             return False
         key = (day, row.get("time"))
         if (key in identities or row["code"] != request.vendor_code or row["adjustflag"] != "3"
@@ -116,6 +157,8 @@ def _usable(capture: Capture) -> bool:
         if request.frequency == "5" and row["time"][:8] != day.strftime("%Y%m%d"):
             return False
         identities.add(key)
+    if isinstance(request, SessionRequest):
+        return [row[0] for row in capture.rows] == list(map(str, request.sessions))
     return True
 
 
@@ -148,6 +191,8 @@ def store(db: Session, capture: Capture) -> dict:
     good = _usable(capture)
     count = len(capture.rows)
     error = None if good else f"provider response unavailable or invalid: {capture.error_code}"
+    if not good and capture.error_code == "0" and isinstance(capture.request, SessionRequest):
+        error = "invalid provider response or incomplete exchange sessions"
     repository.finish_batch(
         db, batch, status="success" if good else "failed", row_count=count,
         accepted_count=count if good else 0, rejected_count=0 if good else count,

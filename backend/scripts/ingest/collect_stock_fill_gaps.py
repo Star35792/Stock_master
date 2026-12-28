@@ -1,4 +1,4 @@
-"""Collect only missing single-day raw evidence for the frozen inferred-fill audit."""
+"""Collect frozen missing raw evidence, by single day or exact contiguous sessions."""
 
 import argparse
 import json
@@ -37,7 +37,47 @@ def groups(report):
     ]
 
 
+def preflight_sessions(conn, group):
+    """Check each range under the same write lock as the eventual insert."""
+    if not 1 <= len(group) <= 8 or not all(isinstance(r, vendor.SessionRequest) for r in group):
+        raise ValueError("expected at most eight session requests")
+    seen = set()
+    for request in group:
+        keys = {(request.symbol, d) for d in request.sessions}
+        if seen & keys:
+            raise ValueError("overlap in group")
+        seen.update(keys)
+        dates = dict(first=request.start, last=request.end)
+        calendar = conn.execute(text("""
+            SELECT exchange,trade_date FROM market.trading_calendar
+            WHERE exchange IN ('SH','SZ') AND is_open AND trade_date BETWEEN :first AND :last
+            ORDER BY exchange,trade_date
+        """), dates).all()
+        if calendar != [(e, d) for e in ("SH", "SZ") for d in request.sessions]:
+            raise ValueError("request differs from exchange sessions")
+        if conn.scalar(text("""
+            SELECT count(*) FROM raw.import_batch b JOIN raw.vendor_snapshot v ON v.batch_id=b.id
+            WHERE b.source_name=:source AND b.dataset=:daily AND b.status='success'
+              AND v.snapshot_date BETWEEN :first AND :last
+        """), dict(**dates, source=vendor.SOURCE, daily=DAILY_DATASET)):
+            raise ValueError("new whole-day evidence, rerun audit")
+        if conn.scalar(text("""
+            SELECT count(*) FROM raw.import_batch
+            WHERE source_name=:source AND dataset=:dataset AND status='success'
+              AND json_extract_string(request_params, '$.frequency')='d'
+              AND json_extract_string(request_params, '$.symbol')=:symbol
+              AND json_extract_string(request_params, '$.start_date')<=:last
+              AND json_extract_string(request_params, '$.end_date')>=:first
+        """), dict(
+            source=vendor.SOURCE, dataset=vendor.DATASET, symbol=request.symbol,
+            first=str(request.start), last=str(request.end),
+        )):
+            raise ValueError("overlapping prior evidence, rerun audit")
+
+
 def preflight(conn, group):
+    if any(isinstance(r, vendor.SessionRequest) for r in group):
+        return preflight_sessions(conn, group)
     if (
         not 1 <= len(group) <= 8 or len(set(group)) != len(group)
         or any(r.frequency != "d" or r.start != r.end or r.end != group[0].start for r in group)
