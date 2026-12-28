@@ -114,6 +114,33 @@ def test_missing_or_bad_training_evidence_cannot_be_reported_as_a_gate_exit(pane
         risk.make_paths(panel, DAYS[:180], CONFIG, SPECS, evidence)
 
 
+@pytest.mark.parametrize("horizon", [5, 20])
+def test_only_labels_mature_by_each_refit_may_count_or_trigger_fallback(panel, horizon):
+    policy = risk.build_training_selection_policy("training_ic_v2", ic_horizon=horizon)
+    first_unavailable = risk.TRAIN - horizon
+
+    def run(dates, sessions):
+        evidence = {s.factor_name: dict.fromkeys(dates, Decimal("0.1")) for s in SPECS}
+        return risk.make_paths(
+            panel, sessions, CONFIG, SPECS, evidence, policy, gate_fallback="reduced30",
+        )
+
+    with pytest.raises(ValueError, match="no training IC"):
+        run(DAYS[first_unavailable:risk.TRAIN], DAYS[:180])
+
+    # The final mature label ends on the training cutoff. Later refits
+    # precompute more labels but must not change this window's gate or targets.
+    available = DAYS[first_unavailable - 1:first_unavailable]
+    _, short, paths = run(available, DAYS[:180])
+    _, long, extended = run(DAYS[first_unavailable - 1:180], DAYS[:240])
+    assert short[0] == long[0]
+    assert set(short[0]["observations"].values()) == {1}
+    assert short[0]["gate"] == "fallback_reduced30"
+    assert set(long[1]["observations"].values()) == {61}
+    for name, path in paths.items():
+        assert path.signals == [s for s in extended[name].signals if s.signal_date < DAYS[180]]
+
+
 def test_gate_fallback_rides_fixed_comparator_at_reduced_weight(panel):
     # Same evidence shape as the exit test: windows 2/3 fail the gate. With
     # reduced30 they must ride the fixed BALANCED comparator at 30% weight

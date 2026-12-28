@@ -25,6 +25,7 @@ from scripts.research.dynamic_stock_universe import (
     _RankBufferStrategy,
     build_history,
     daily_ics,
+    mature_ic_days,
     rank_day,
     select_window,
 )
@@ -158,8 +159,9 @@ def make_paths(con, days, config, candidates, evidence, policy=None, gate_fallba
     for i in range(TRAIN, len(days), TEST):
         train, test = days[i - TRAIN:i], days[i:i + TEST]
         dates = test[::config["rebalance_interval"]]
+        signal_days = mature_ic_days(train, policy)
         observations = {
-            s.factor_name: sum(d in evidence[s.factor_name] for d in train[:-1])
+            s.factor_name: sum(d in evidence[s.factor_name] for d in signal_days)
             for s in candidates
         }
         if not any(observations.values()):

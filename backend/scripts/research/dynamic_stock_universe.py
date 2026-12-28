@@ -221,15 +221,19 @@ def daily_ics(con: duckdb.DuckDBPyConnection, start: date, end: date, horizon: i
         con.execute("DROP TABLE temp.pairs")
 
 
+def mature_ic_days(days: list[date], policy: TrainingSelectionPolicy) -> list[date]:
+    """Only pair starts whose forward target has closed by this refit."""
+    return days[:-policy.ic_horizon]
+
+
 def select_window(
     candidates: list[FactorScoreSpec],
     evidence: dict,
     days: list[date],
     policy: TrainingSelectionPolicy | None = None,
 ):
-    # The last `horizon` training closes can be targets but never pair starts.
     policy = policy if policy is not None else TrainingSelectionPolicy()
-    signal_days = days[: -policy.ic_horizon]
+    signal_days = mature_ic_days(days, policy)
     ics_by_spec = {}
     ic_dates_by_spec = {}
     for spec in candidates:
