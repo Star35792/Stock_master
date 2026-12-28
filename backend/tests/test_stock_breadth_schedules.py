@@ -1,6 +1,7 @@
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -153,3 +154,106 @@ def test_shared_clock_runner_rejects_duplicate_names(monkeypatch, data):
         clocks.evaluate_groups(
             None, DAYS, {}, 0, [group, group], [], full=False, on_progress=None,
         )
+
+
+@pytest.fixture
+def checked(data):
+    blocks, ranks = data
+    info = {}
+    for offset, block in blocks.items():
+        checks = {}
+        for index, (d, _, _) in enumerate(block["breadth"]):
+            i = offset + index
+            f = schedule.anchor(i % 20, i)
+            gate = ranks[f, i].gate
+            checks[index] = dict(
+                start=d-timedelta(days=120), end=d-timedelta(days=1),
+                last_start=d-timedelta(days=21), minimum=96, maximum=100,
+                passed=not gate if i-f == 20 else gate,
+            )
+        info[offset] = dict(**block, rechecks=checks)
+    return info, ranks
+
+
+def test_rechecks_change_only_weights_and_do_not_latch(checked):
+    blocks, ranks = checked
+    grid = study.observations(DAYS, blocks, ranks, recheck=True)
+    assert len(study.RECHECK_EDGES) == len(set(study.RECHECK_EDGES)) == 25
+    budget = [grid[DAYS[i]]["amounts"] for i in range(0, 120, 20)]
+    unit, low = D("1"), D("0.3")
+    assert [r["reject30"] for r in budget] == [unit, unit, unit, low, low, low]
+    assert [r["refresh20"] for r in budget] == [unit, low, unit, low, unit, low]
+    assert [r["reopen20"] for r in budget] == [unit, unit, unit, low, unit, low]
+    for p in (0, 9, 10, 19):
+        v, _ = study.paths(DAYS, CONFIG, ranks, grid, p, rules=study.EXTENDED)
+        old, _ = study.paths(DAYS, CONFIG, ranks, grid, p)
+        assert {k: v[k] for k in old} == old
+        assert tuple(v) == study.accounts(study.EXTENDED) and len(v) == 14
+        for g in study.GROUPS:
+            for r in study.EXTRA:
+                base = v[f"{g}_reject30"].signals
+                assert v[f"{g}_{r}"].signals == [
+                    replace(s, target_weight=grid[s.signal_date]["amounts"][r]/20)
+                    if s.target_weight else s for s in base
+                ]
+        dates = DAYS[p::20]
+        summary = study.changes(DAYS, grid, dates)
+        assert summary == dict(eligible=111 if p < 9 else 110, above_anchor=18, below_anchor=19)
+        if p == 9:
+            assert grid[dates[-1]]["passed"] and dates[-1] == DAYS[-1]
+
+
+@pytest.mark.parametrize("field", ["end", "last_start", "start", "minimum", "maximum", "passed"])
+def test_refuse_shifted_or_missing_recheck_and_wrong_anchor(checked, field):
+    blocks, ranks = checked
+    anchor = blocks[1980]["rechecks"][0]
+    anchor[field] = dict(
+        end=DAYS[1980], last_start=DAYS[1960], start=DAYS[1859],
+        minimum=0, maximum=101, passed=not anchor["passed"],
+    )[field]
+    with pytest.raises(ValueError, match="inconsistent recheck"):
+        study.observations(DAYS, blocks, ranks, recheck=True)
+    del blocks[1980]["rechecks"][0]
+    with pytest.raises(ValueError, match="missing short recheck"):
+        study.observations(DAYS, blocks, ranks, recheck=True)
+
+
+def test_grid_share_only_mature_evidence_and_keep_anchor_fit(monkeypatch):
+    history = DAYS[:500]
+    dates = history[-60:]
+    specs = [SimpleNamespace(factor_name="value")]
+    calls = []
+
+    def evidence(con, first, last, horizon=1):
+        calls.append((first, last, horizon))
+        return [d for d in history if first <= d <= last]
+
+    def secondary(specs, evidence, b, policy):
+        assert len(b) == 120 and b[-1] <= evidence[-1]
+        return specs, dict(
+            train=[b[0], b[-1]], last_start=b[-21], horizon=20, counts={"value": 100},
+            gate="pass",
+        )
+
+    monkeypatch.setattr(schedule, "daily_ics", evidence)
+    monkeypatch.setattr(schedule.dual, "fit_short", secondary)
+    monkeypatch.setattr(
+        schedule, "fit", lambda *a: ([], dict(observations={"value": 259}, gate="exit")),
+    )
+    offsets = {0, 19}
+    base = schedule.train(None, history, specs, offsets, size=60)
+    fits, reports, policy, checks = schedule.train_grid(
+        None, history, specs, offsets, size=60, recheck=True,
+    )
+    assert (fits, reports, policy.to_snapshot()) == (base[0], base[1], base[2].to_snapshot())
+    assert set(fits) == set(reports) == offsets and len(checks) == len(dates)
+    assert [c[1:] for c in calls] == [
+        (dates[18], 1), (dates[18], 20), (dates[18], 1), (dates[-2], 20),
+    ]
+    for i in range(60):
+        assert checks[i]["end"] == history[i+439]
+        assert checks[i]["last_start"] == history[i+419]
+    with pytest.raises(ValueError, match="anchored"):
+        schedule.train_grid(None, history, specs, {1}, size=60, recheck=True)
+    with pytest.raises(ValueError, match="synchronous grid"):
+        clocks.prepare(None, None, "full", recheck=True)

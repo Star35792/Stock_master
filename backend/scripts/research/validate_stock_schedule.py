@@ -60,27 +60,51 @@ def training_slices(history, offset, *, size=ref.PERIODS["recent"].sessions):
 
 
 def train(con, history, specs, offsets, *, size=ref.PERIODS["recent"].sessions):
+    fits, reports, policy, _ = train_grid(con, history, specs, offsets, size=size)
+    return fits, reports, policy
+
+
+def train_grid(con, history, specs, offsets, *, size, recheck=False):
+    """Optionally fit the short gate on every close. Never use those extra fits to rank."""
+    if recheck and (min(offsets) != 0 or max(offsets) >= size):
+        raise ValueError("recheck requires anchored synchronous training")
     first = training_slices(history, min(offsets), size=size)[0][0]
     last = training_slices(history, max(offsets), size=size)[0][-1]
     long_ics = daily_ics(con, first, last)
     short_start = training_slices(history, min(offsets), size=size)[1][0]
-    short_ics = daily_ics(con, short_start, last, horizon=HOLD)
+    short_end = history[-2] if recheck else last
+    short_ics = daily_ics(con, short_start, short_end, horizon=HOLD)
     policy = ref.build_training_selection_policy("training_ic_v2", ic_horizon=HOLD)
-    fits, reports = {}, {}
-    for epoch in sorted(offsets):
+    fits, reports, checks = {}, {}, {}
+    for epoch in range(size) if recheck else sorted(offsets):
         a, b = training_slices(history, epoch, size=size)
-        long, primary = fit(specs, {"close1": long_ics}, a, risk.CANDIDATE)
         short, secondary = dual.fit_short(specs, short_ics, b, policy)
-        if any(not n or n > LONG_TRAIN-1 for n in primary["observations"].values()) or any(
-            not n or n > ref.TRAIN-HOLD for n in secondary["counts"].values()
-        ):
+        counts = secondary["counts"]
+        if not counts or any(not n or n > ref.TRAIN-HOLD for n in counts.values()):
+            raise ValueError("incomplete mature label evidence")
+        if recheck:
+            if (
+                secondary["train"] != [b[0], b[-1]] or secondary["last_start"] != b[-1-HOLD]
+                or secondary["horizon"] != HOLD or set(counts) != {s.factor_name for s in specs}
+                or secondary["gate"] != ("pass" if short else "exit")
+            ):
+                raise ValueError("bad short evidence or label cutoff")
+            checks[epoch] = dict(
+                start=b[0], end=b[-1], last_start=b[-1-HOLD], passed=bool(short),
+                minimum=min(counts.values()), maximum=max(counts.values()),
+                sha256=replay.digest(secondary),
+            )
+            if epoch not in offsets:
+                continue
+        long, primary = fit(specs, {"close1": long_ics}, a, risk.CANDIDATE)
+        if any(not n or n > LONG_TRAIN-1 for n in primary["observations"].values()):
             raise ValueError("incomplete mature label evidence")
         fits[epoch] = (long, short)
         reports[epoch] = dict(
             train_start=a[0], train_end=a[-1], primary=primary["gate"],
             secondary=secondary["gate"], sha256=replay.digest([primary, secondary]),
         )
-    return fits, reports, policy
+    return fits, reports, policy, checks
 
 
 def ranks(con, day, fitted, top, switch, *, cache=None):

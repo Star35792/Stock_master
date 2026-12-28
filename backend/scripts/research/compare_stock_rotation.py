@@ -60,7 +60,7 @@ def aligned_periods(dates):
     return periods
 
 
-def rank_period(con, days, pairs, candidates, *, partial):
+def rank_period(con, days, pairs, candidates, *, partial, recheck=False):
     history = [d for d, in con.execute("SELECT trade_date FROM sessions ORDER BY 1").fetchall()]
     if history[-len(days):] != days:
         raise ValueError("unexpected rotation test grid")
@@ -74,8 +74,8 @@ def rank_period(con, days, pairs, candidates, *, partial):
             raise ValueError("incomplete rotation history")
     if not pairs or any(not 0 <= f <= i < min(f+ref.TEST, len(days)) for f, i in pairs):
         raise ValueError("lookahead or stale ranking")
-    fits, decisions, policy = schedule.train(
-        con, history, candidates, {f for f, _ in pairs}, size=len(days),
+    fits, decisions, policy, checks = schedule.train_grid(
+        con, history, candidates, {f for f, _ in pairs}, size=len(days), recheck=recheck,
     )
     models = MultiFactorStrategy(top_n=rotation.N, allowed_security_types={"stock"})
     rankings, switches = {}, []
@@ -91,13 +91,15 @@ def rank_period(con, days, pairs, candidates, *, partial):
                 con, day, fits[epoch], models, style["switch"], cache=cache,
             )
     return rankings, dict(
-        first_training=first, training=decisions,
+        first_training=first, training=decisions, **({"rechecks": checks} if recheck else {}),
         style_sha256=replay.digest(switches), switches=[d for d, q in switches if q["switch"]],
         rankings_sha256=replay.digest([(k, asdict(rankings[k])) for k in sorted(rankings)]),
     ), policy
 
 
-def prepare(con, store, sample, *, synchronous_grid=False):
+def prepare(con, store, sample, *, synchronous_grid=False, recheck=False):
+    if recheck and not synchronous_grid:
+        raise ValueError("gate rechecks require synchronous grid")
     full = sample == "full"
     begin = ref.PERIODS["earliest" if full else "recent"]
     end = ref.PERIODS["recent"].end
@@ -125,7 +127,7 @@ def prepare(con, store, sample, *, synchronous_grid=False):
         config = terms
         local = {(f-offset, i-offset) for f, i in pairs if offset <= i < offset+len(test)}
         ranking, detail, policy = rank_period(
-            con, test, local, specs, partial=label == "earliest",
+            con, test, local, specs, partial=label == "earliest", recheck=recheck,
         )
         if label == "earliest":
             detail["warmup"] = earliest.warmup(con, section)

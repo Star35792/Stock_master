@@ -1,4 +1,4 @@
-"""Cross-check two stock lists and five exposure rules on every regular calendar."""
+"""Cross-check two stock lists and exposure rules on every regular calendar."""
 
 import argparse
 import gc
@@ -44,6 +44,23 @@ EDGES = (
     ),
 )
 
+EXTRA = ("refresh20", "reopen20")
+EXTENDED = RULES + EXTRA
+RECHECK_EDGES = EDGES + (
+    *((f"baseline_{rule}", f"style_{rule}") for rule in EXTRA),
+    *(
+        (f"{group}_{a}", f"{group}_{b}")
+        for group in GROUPS
+        for a, b in (
+            ("reject30", "refresh20"), ("reject30", "reopen20"), ("refresh20", "reopen20"),
+        )
+    ),
+)
+
+
+def accounts(rules):
+    return tuple(f"{group}_{rule}" for group in GROUPS for rule in rules)
+
 
 def budgets(passed, positive, observed):
     """The denominator is the valid signal-close cross section, even after a rejection."""
@@ -65,7 +82,24 @@ def budgets(passed, positive, observed):
     )
 
 
-def observations(days, info, rankings):
+def current_gate(block, days, i, f, gate):
+    check = block.get("rechecks", {}).get(i - block["offset"])
+    if not check:
+        raise ValueError("missing short recheck")
+    passed = check["passed"]
+    if (
+        type(passed) is not bool or (i == f and passed != gate)
+        or not check["start"] < check["last_start"] < check["end"] < days[i]
+        or (i and check["end"] != days[i-1])
+        or (i > HOLD and check["last_start"] != days[i-HOLD-1])
+        or (i >= ref.TRAIN and check["start"] != days[i-ref.TRAIN])
+        or not 1 <= check["minimum"] <= check["maximum"] <= ref.TRAIN-HOLD
+    ):
+        raise ValueError("inconsistent recheck, training dates or maturity")
+    return passed
+
+
+def observations(days, info, rankings, *, recheck=False):
     """Verify the local training intervals against one unbroken global clock."""
     if len(days) != sum(exposure.LENGTHS) or days != sorted(set(days)):
         raise ValueError("invalid calendar")
@@ -92,12 +126,19 @@ def observations(days, info, rankings):
                 passed=gate, switch=rankings[f, i].switch,
                 amounts=budgets(gate, positive, observed),
             )
+            if recheck:
+                current = current_gate(block, days, i, f, gate)
+                by_date[day]["current"] = current
+                by_date[day]["amounts"].update(
+                    refresh20=exposure.ONE if current else exposure.LOW,
+                    reopen20=exposure.ONE if current or gate else exposure.LOW,
+                )
     if list(by_date) != days or len(rankings) != len(days):
         raise ValueError("incomplete synchronous grid")
     return by_date
 
 
-def paths(days, config, rankings, observed, start):
+def paths(days, config, rankings, observed, start, *, rules=RULES):
     """One ordered exit/entry stream per list. Only positive target weights vary."""
     if (
         config["signal_lag"] != 1 or config["top_n"] != rotation.N
@@ -131,7 +172,7 @@ def paths(days, config, rankings, observed, start):
     variants = {}
     for group in GROUPS:
         reference = study.continuous_path(baskets[group], windows)
-        for rule in RULES:
+        for rule in rules:
             # The reference contains all historical exits, including zero targets.
             variants[f"{group}_{rule}"] = replace(reference, signals=[
                 replace(s, target_weight=observed[s.signal_date]["amounts"][rule]/rotation.N)
@@ -140,16 +181,30 @@ def paths(days, config, rankings, observed, start):
     return variants, windows
 
 
-def evaluate_start(con, days, config, rankings, observed, markets, start, on_progress):
-    variants, windows = paths(days, config, rankings, observed, start)
+def changes(days, observed, dates):
+    """Count differences vs anchor budgets, excluding a terminal unfillable signal."""
+    actionable = [d for d in dates if d < days[-1]]
+    return dict(
+        eligible=len(actionable),
+        above_anchor=sum(observed[d]["current"] and not observed[d]["passed"] for d in actionable),
+        below_anchor=sum(observed[d]["passed"] and not observed[d]["current"] for d in actionable),
+    )
+
+
+def evaluate_start(
+    con, days, config, rankings, observed, markets, start, on_progress, *, recheck=False,
+):
+    rules = EXTENDED if recheck else RULES
+    variants, windows = paths(days, config, rankings, observed, start, rules=rules)
     groups = [
         (
-            {f"{group}_{r}": variants[f"{group}_{r}"] for r in RULES},
+            {f"{group}_{r}": variants[f"{group}_{r}"] for r in rules},
             windows, dict(source=group),
         ) for group in GROUPS
     ]
     result = clocks.evaluate_groups(
-        con, days, markets, start, groups, EDGES, full=True, on_progress=on_progress,
+        con, days, markets, start, groups, RECHECK_EDGES if recheck else EDGES,
+        full=True, on_progress=on_progress,
     )
     dates = days[start::HOLD]
     result.update(
@@ -164,9 +219,11 @@ def evaluate_start(con, days, config, rankings, observed, markets, start, on_pro
             r: dict(
                 average_target=sum(observed[d]["amounts"][r] for d in dates)/len(dates),
                 budget_sha256=replay.digest([(d, observed[d]["amounts"][r]) for d in dates]),
-            ) for r in RULES
+            ) for r in rules
         },
     )
+    if recheck:
+        result["recheck_changes"] = changes(days, observed, dates)
     for entry in result["entries"].values():
         for report in entry["scenarios"].values():
             if "periods" in report:
@@ -174,23 +231,24 @@ def evaluate_start(con, days, config, rankings, observed, markets, start, on_pro
     return result
 
 
-def run(*, summary=False, on_progress=None):
+def run(*, summary=False, on_progress=None, recheck=False):
+    rules = EXTENDED if recheck else RULES
     store = replay.WarmLayerStore()
     files = replay.verified_files(store, ref.RELEASE)
     with duckdb.connect(config={
         "threads": 4, "memory_limit": "5GB", "max_temp_directory_size": "0B",
     }) as con:
         days, starts, ranks, config, info, policy, history = clocks.prepare(
-            con, store, "full", synchronous_grid=True,
+            con, store, "full", synchronous_grid=True, recheck=recheck,
         )
         con.execute("SET threads=2; SET memory_limit='1900MB'")
-        observed = observations(days, info, ranks)
+        observed = observations(days, info, ranks, recheck=recheck)
         markets = load_markets(con, days)
         control = replay.control_digest(con, history, days[-1])
         blocks = []
         for i in starts:
             blocks.append(evaluate_start(
-                con, days, config, ranks, observed, markets, i, on_progress,
+                con, days, config, ranks, observed, markets, i, on_progress, recheck=recheck,
             ))
             gc.collect()
         if control != replay.control_digest(con, history, days[-1]) or markets != load_markets(
@@ -200,7 +258,7 @@ def run(*, summary=False, on_progress=None):
     if files != replay.verified_files(store, ref.RELEASE):
         raise ValueError("warm release changed")
     if tuple(starts) != tuple(range(HOLD)) or any(
-        tuple(b["entries"]) != ACCOUNTS for b in blocks
+        tuple(b["entries"]) != accounts(rules) for b in blocks
     ):
         raise ValueError("missing phase or account")
     lists = {}
@@ -222,9 +280,10 @@ def run(*, summary=False, on_progress=None):
         )},
         markets={k: v.summary() for k, v in markets.items()},
         calendar=dict(refit=ref.TEST, rebalance=HOLD, accounting_blocks=exposure.LENGTHS),
-        variants=ACCOUNTS, comparisons=EDGES, distribution=clocks.aggregate(blocks),
+        variants=accounts(rules), comparisons=RECHECK_EDGES if recheck else EDGES,
+        distribution=clocks.aggregate(blocks),
         budgets=dict(
-            secondary_rejected=exposure.LOW, exception="full", rules=RULES,
+            secondary_rejected=exposure.LOW, exception="full", rules=rules,
             variable="positive_continuous_momentum_60_fraction_at_signal_close",
             wide30="0.30 if 2*positive >= observed else 1", fixed65=CENTRAL,
             linear="0.30 + 0.70*(observed-positive)/observed", quantum=QUANTUM,
@@ -233,6 +292,15 @@ def run(*, summary=False, on_progress=None):
         historical_reuse=True, research_only=True, pit_verified=False, tradability_verified=False,
         survivorship_bias_resolved=False, unmodeled_equity_conversion=True,
     )
+    if recheck:
+        result["policy"] = "synchronous_stock_breadth_recheck_v1"
+        result["budgets"].update(
+            exception=("full", *EXTRA),
+            recheck_interval=HOLD, recheck_horizon=HOLD, recheck_train=ref.TRAIN,
+            refresh20="1 on current short pass, otherwise 0.30",
+            reopen20="1 on anchor or current short pass, otherwise 0.30",
+        )
+        result["recheck_changes"] = [b["recheck_changes"] for b in blocks]
     if not summary:
         # Daily equity is retained only for the main scenario, to verify the
         # paired return factors and the sensitivity to concentrated gains.
@@ -243,5 +311,6 @@ def run(*, summary=False, on_progress=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--recheck", action="store_true", help="add two budget-only gate checks")
     args = parser.parse_args()
-    print(json.dumps(run(summary=args.summary), sort_keys=True, default=str))
+    print(json.dumps(run(summary=args.summary, recheck=args.recheck), sort_keys=True, default=str))
