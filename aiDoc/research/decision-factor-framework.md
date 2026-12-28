@@ -4,11 +4,11 @@
 
 ## 1. 结论
 
-[门槛对照与市场方向](20261228-0021-stock-gate-effects.md)分开比较拒绝窗仓位、固定选股、趋势、宽度及排名缓冲。跨窗以之前交易日收盘为基点，价格指数和股票均值只供事后解释。
+[门槛对照与市场方向](20261228-0021-stock-gate-effects.md)拒绝窗仓位、择时和留优对照。
 
 [训练拒绝后的固定组合](20261228-0037-grouped-stock-fallbacks.md)只在正式拒绝时替换排序，输入异常仍阻断。另核对成交额下限、排名缓冲与统一仓位上限。
 
-[双排序对照](20261228-0046-dual-stock-rankings.md)分别用单日及 20 日标签训练，两组在信号日去重补位。风格观察组按 20 个交易日前的成交额冻结，后续缺价不回填成员。
+[双排序对照](20261228-0046-dual-stock-rankings.md)信号日去重并冻结风格成员。
 
 [历史价带 v2](20261228-0118-chinext-historical-limits.md)按实际执行日应用创业板交易规则，统一风险警示别名。参考价来源和交易状态仍独立核查。
 
@@ -16,7 +16,7 @@
 
 [归档窗口对照](20261228-0127-stock-reset-comparison.md)仅复制候选正目标，重建窗内退出，按原始账户资金口径统计换手，单列状态与价带限制。
 
-[固定调仓日历实测](20261228-0136-stock-continuous-results.md)前 1,370 日两套日历的每日权益对齐，最后 240 日须并列评估，单列价带来源和日成交额占比。
+[固定调仓日历实测](20261228-0136-stock-continuous-results.md)比较末段 240 日、价带与成交占比。
 
 [早期训练覆盖与拒绝窗](20261228-0138-stock-earliest-stress.md)记录 16 因子实际起始日和标签数，按训练状态分解已实现的组合净值变化。
 
@@ -40,12 +40,12 @@
 
 [公司行动与数量约束](20261228-0323-stock-execution-bounds.md)对照严格账本和四种估算。
 
-[推算核验](../data/20261228-0354-stock-band-masking.md)复现 95 笔自身参考与 299 笔推算成交。[核对](../data/20261228-0428-stock-inferred-fill-audit.md)后[补齐缺口](../data/20261228-0535-stock-receipt-coverage.md)，保留 17 笔量额差。[全收益对照](../data/20261228-0609-small-csi300-comparison.md)仅作事后核算。[小额核对](../data/20261228-0645-small-fill-coverage.md)。[补查](../data/20261228-0658-small-fill-checks.md)。
+[推算核验](../data/20261228-0354-stock-band-masking.md) · [核对](../data/20261228-0428-stock-inferred-fill-audit.md) · [补齐缺口](../data/20261228-0535-stock-receipt-coverage.md) · [全收益对照](../data/20261228-0609-small-csi300-comparison.md) · [小额核对](../data/20261228-0645-small-fill-coverage.md) · [补查](../data/20261228-0658-small-fill-checks.md)价带与量额保留原始差异。
 
-[拒绝窗逐项归零](20261228-0403-rejection-factor-ablation.md)保留三列覆盖，区分换手、成本与全截面预测。[头部选股](20261228-0512-rejection-top-selection.md)固定名单后核对独有股票与缺失。
+[拒绝窗逐项归零](20261228-0403-rejection-factor-ablation.md) · [头部选股](20261228-0512-rejection-top-selection.md)分列成本和覆盖。
 
 [个股连续账户](20261228-0644-small-continuous.md)分开核对现金和未成交。[下行波动](20261228-0726-small-downside-study.md)与[同分排序](20261228-0738-small-tie-comparison.md)未稳定改善。[股债金](20261228-0750-small-etf-comparison.md)、[同日对照](20261228-0816-common-stock-etf.md)与[可变仓位](20261228-0839-flexible-allocation-results.md)为历史研究，未假设基金权限。
-[五万元主板范围](20261228-0859-main-board-scope.md) · [交易与税费](20261228-1205-cash-trading-rules.md) · [提前退出](20261228-1208-main-board-exit-review.md)
+[五万元主板范围](20261228-0859-main-board-scope.md) · [交易与税费](20261228-1205-cash-trading-rules.md) · [提前退出](20261228-1208-main-board-exit-review.md) · [拆并与换股](20261228-1209-cash-share-actions.md)
 
 [末两席与费用](20261228-0422-rejection-boundary.md) · [起点平移](20261228-0446-rejection-calendar-phases.md) · [送转零股](20261228-0450-fractional-grant-sensitivity.md) · [停牌递延估算](20261228-0545-stock-suspended-settlement.md) · [主板现金红利卖出补税估算](20261228-1209-cash-dividend-tax.md)
 
