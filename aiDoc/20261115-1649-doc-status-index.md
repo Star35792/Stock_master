@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（54 份）
+## 一次性快照 `status: snapshot`（55 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -72,6 +72,7 @@ note: >-
 | [`research/20261228-0839-flexible-allocation-results.md`](research/20261228-0839-flexible-allocation-results.md) | evidence | 2026-12-28 | — | 允许全部现金至无杠杆全额目标。60 日正收益筛选在两个全程主比较均无一对同时增收降回撤。较高预算带来更高收益和更大回撤。 |
 | [`research/20261228-0859-main-board-scope.md`](research/20261228-0859-main-board-scope.md) | plan | 2026-12-28 | — | 五万元只假设沪深普通主板权限。先审计老目标，再冻结主板内排序和交易对照，研究专用。 |
 | [`research/20261228-0910-main-board-ranks.md`](research/20261228-0910-main-board-ranks.md) | evidence | 2026-12-28 | — | 先限定当日合格主板再计算两个截面秩。冻结五段前 16 和动量方向，未使用账户收益。 |
+| [`research/20261228-0923-main-board-accounts.md`](research/20261228-0923-main-board-accounts.md) | evidence | 2026-12-28 | — | 仅沪深普通主板。全段 60 日变仓严格完成 47/60，最近段 60/60。按同起点配对，不将缺数据或未成交当主动空仓。 |
 
 ## 部分被取代 `status: partially_superseded`（44 份）
 
@@ -128,7 +129,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 295 份带时间戳文档，不含自动生成的索引页。
+合计 296 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 

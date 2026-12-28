@@ -48,6 +48,7 @@ class Book:
     deferred_buys: dict = field(default_factory=dict)
     counts: Counter = field(default_factory=Counter)
     budgets: list = field(default_factory=list)
+    settings: dict = field(default_factory=lambda: dict(small.SETTINGS))
 
     def quote(self, symbol, d, price, quantity, side):
         return self.costs.apply(
@@ -172,7 +173,7 @@ class Book:
                 prices[s] = bar.close
             elif s in held:
                 prices[s] = self.prices[s]
-        room = self.cash - equity*small.SETTINGS["cash_reserve_rate"]
+        room = self.cash - equity*self.settings["cash_reserve_rate"]
         industry_value = defaultdict(D)
         for s in sorted(held):
             industry_value[industries.get(s, "unknown")] += self.positions[s]*prices[s]
@@ -202,8 +203,8 @@ class Book:
                 extra = (target-held_qty)//small.LOT*small.LOT
                 limit = (price*D("1.10")).quantize(small.CENT, ROUND_FLOOR)
                 industry = industries.get(s, "unknown")
-                single = equity*small.SETTINGS["max_symbol_weight"]-price*held_qty
-                group = equity*small.SETTINGS["max_industry_weight"]-industry_value[industry]
+                single = equity*self.settings["max_symbol_weight"]-price*held_qty
+                group = equity*self.settings["max_industry_weight"]-industry_value[industry]
                 if extra <= 0:
                     self.counts["sub_lot_change"] += 1
                     continue
@@ -259,7 +260,7 @@ class Book:
         if not assets:
             return
         plan = PortfolioBuilder().build(
-            assets=assets, cash=self.cash, constraints=PortfolioConstraints(**small.SETTINGS),
+            assets=assets, cash=self.cash, constraints=PortfolioConstraints(**self.settings),
         )
         self.counts["rounded_zero"] += sum(
             t.requested_weight > 0 and not t.target_quantity for t in plan.targets
