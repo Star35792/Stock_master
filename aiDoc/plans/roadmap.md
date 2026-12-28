@@ -83,19 +83,9 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 
 [创业板历史价带修正](../research/20261228-0118-chinext-historical-limits.md)区分改革前、过渡期和改革后。回测新产物记录价带 v2，旧记录按原版本核对。
 
-[股票连续账户](../research/20261228-0126-stock-calendar-ledger.md)保留 1,610 日现金、持仓和未决订单，比较原历史边界及固定调仓日历。
+[股票连续账户](../research/20261228-0126-stock-calendar-ledger.md) · [原六窗同条件复现](../research/20261228-0127-stock-reset-comparison.md) · [连续账户结果](../research/20261228-0136-stock-continuous-results.md) · [更早 600 日压力测试](../research/20261228-0138-stock-earliest-stress.md)验证分段与连续账户，早期下跌放大回退风险。
 
-[原六窗同条件复现](../research/20261228-0127-stock-reset-comparison.md)保留每窗现金重置和历史开盘数量规则，独立核验三组存档摘要并对照候选。
-
-[连续账户结果](../research/20261228-0136-stock-continuous-results.md)列出固定日历与原边界的收益、成本、仓位和逆向窗口，最近 240 日对训练及调仓日期敏感。
-
-[更早 600 日压力测试](../research/20261228-0138-stock-earliest-stress.md)从 2017-11-20 起独立重放，暴露满额回退在下跌期的损失，不与后续账户拼接。
-
-[调仓日敏感性](../research/20261228-0144-stock-schedule-stress.md)按 20 个起点、两组交叉日期及两批轮换比较最近 240 日，保留全体盈利和亏损路径。
-
-[回退仓位对照](../research/20261228-0151-stock-exposure-protocol.md)从 2017 年开始按固定日历连续重放，冻结名单和退出，独立比较模型拒绝、市场宽度及仓位上限。
-
-[分批调仓协议](../research/20261228-0205-stock-rotation-protocol.md)对比同步、额外再平衡、半数延迟与两种即时换股，分别检查满额和拒绝降仓。
+[调仓日敏感性](../research/20261228-0144-stock-schedule-stress.md) · [回退仓位对照](../research/20261228-0151-stock-exposure-protocol.md) · [分批调仓协议](../research/20261228-0205-stock-rotation-protocol.md)检验起点、仓位与延迟换股。
 
 [五段连续回测结果](../research/20261228-0211-stock-exposure-results.md)保留 v2 拒绝降仓后五段均盈利，披露成交参考缺口与近期落后。
 
@@ -116,7 +106,7 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 [回退因子消融](../research/20261228-0403-rejection-factor-ablation.md)去稳量后五段换手下降，四段净收益上升，全截面预测未改善。[前 20 名对照](../research/20261228-0512-rejection-top-selection.md)在 43 个完整日期的均差为 +0.48 个百分点，区间跨零。
 
 [训练拒绝后的持仓处理](../research/20261228-0410-rejection-action-comparison.md)分步降仓三胜两负，在原六窗加深回撤。[五万元开盘定量](../research/20261228-0537-small-stock-capital.md)核对整手、最低佣金与板块，缩席未稳定降回撤。[收盘锁单](../research/20261228-0547-small-stock-close-budget.md)避免用次日开盘定量，广度叠加趋势未稳定增收。[调仓日历](../research/20261228-0606-small-drawdown-phases.md)中半预算八只 60/80 对净收益和回撤同改善，最近 20 个起点仅 9 个盈利。[五万元连续账户](../research/20261228-0644-small-continuous.md)半预算严格完成 14/20，累计收益中位 +11.44%，最大回撤中位 17.57%。[下行波动](../research/20261228-0726-small-downside-study.md)主比较 0/5 对同时改善。[延留](../research/20261228-0738-small-tie-comparison.md)对排序敏感。[股债金](../research/20261228-0750-small-etf-comparison.md)、[同日对照](../research/20261228-0816-common-stock-etf.md)与[可变仓位](../research/20261228-0839-flexible-allocation-results.md)为历史研究，未假设基金权限。
-[五万元主板范围](../research/20261228-0859-main-board-scope.md)扩至主板个股和普通境内股票 ETF 共用现金，允许空仓。[交易与税费](../research/20261228-1205-cash-trading-rules.md) · [拆并与换股](../research/20261228-1209-cash-share-actions.md) · [税后结果](../research/20261228-1230-main-board-tax-results.md) · [中航机电](../research/20261228-1227-002013-entitlement.md)
+[五万元主板范围](../research/20261228-0859-main-board-scope.md)扩至主板个股和普通境内股票 ETF 共用现金，允许空仓。[交易与税费](../research/20261228-1205-cash-trading-rules.md) · [税后复核](../research/20261228-1230-main-board-tax-results.md) · [混合方案](../research/20261228-1236-mixed-selection-plan.md)
 
 [调仓边界与零费用](../research/20261228-0422-rejection-boundary.md)复核 30 对，去稳量均降低换手，收益优势依赖时期。[平移起点](../research/20261228-0446-rejection-calendar-phases.md)后 82 对全部减换手，56 对提高收益。[零股压力](../research/20261228-0450-fractional-grant-sensitivity.md)保留严格阻断。[停牌递延估算](../research/20261228-0545-stock-suspended-settlement.md)扩至 100 对，回撤仅 53 对改善。
 
