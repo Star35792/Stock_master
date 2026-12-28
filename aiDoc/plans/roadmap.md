@@ -24,7 +24,7 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 - 参考数据同步、真实采集、raw -> market 构建统一入口。
 - 多源对账、人工修复、质量问题和查询 API。
 - ETF/指数基础行情识别与指数参考数据同步。
-- [固定 12 只沪市行业 ETF](../research/20261228-1229-industry-etf-signals.md)完成双源收盘信号与推算价带复核，仅供研究。
+- 12 只行业 ETF 的[信号](../research/20261228-1229-industry-etf-signals.md)及[对照结果](../research/20261228-1238-industry-etf-results.md)仅供研究。
 - 缺失日线检测接口。
 - 复权和公司行为数据底座。
 - 交易日历和证券生命周期查询。
