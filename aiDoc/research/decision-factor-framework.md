@@ -34,22 +34,15 @@
 
 [宽度与预算的跨起点检验](20261228-0229-stock-breadth-schedule-protocol.md)保留 v2 训练门槛，用固定减仓对照半数阈值和连续比例。
 
-[分批长期结果](20261228-0254-stock-rotation-full.md)保留 12 条阻断，剔除贡献最大的三天后当日重选落后于同步换股。
-
-[拒绝预算复核](20261228-0258-stock-gate-recheck-protocol.md)在原日历上区分即时双向调整和仅恢复仓位，保持名单与退出指令不变。
-
-[公司行动与数量约束](20261228-0323-stock-execution-bounds.md)对照严格账本和四种估算。
-
-[推算核验](../data/20261228-0354-stock-band-masking.md)复现 95 笔自身参考与 299 笔推算成交。[核对](../data/20261228-0428-stock-inferred-fill-audit.md)后[补齐缺口](../data/20261228-0535-stock-receipt-coverage.md)，保留 17 笔量额差。[全收益对照](../data/20261228-0609-small-csi300-comparison.md)仅作事后核算。[小额核对](../data/20261228-0645-small-fill-coverage.md)。[补查](../data/20261228-0658-small-fill-checks.md)。
-
-[拒绝窗逐项归零](20261228-0403-rejection-factor-ablation.md)保留三列覆盖，区分换手、成本与全截面预测。[头部选股](20261228-0512-rejection-top-selection.md)固定名单后核对独有股票与缺失。
-
-[个股连续账户](20261228-0644-small-continuous.md)分开核对现金和未成交。[下行波动](20261228-0726-small-downside-study.md)与[同分排序](20261228-0738-small-tie-comparison.md)未稳定改善。[股债金](20261228-0750-small-etf-comparison.md)、[同日对照](20261228-0816-common-stock-etf.md)与[可变仓位](20261228-0839-flexible-allocation-results.md)为历史研究，未假设基金权限。
-[五万元主板范围](20261228-0859-main-board-scope.md) · [排名](20261228-0910-main-board-ranks.md) · [账户](20261228-0923-main-board-accounts.md) · [六十起点](20261228-0934-main-board-matched.md) · [退出检验计划](20261228-1126-main-board-exit-plan.md) · [年度与风险](20261228-1138-main-board-risk.md) · [换股与拆并](20261228-1209-cash-share-actions.md)
-
-[排序边界与费用](20261228-0422-rejection-boundary.md)对两组同步替换末两席，避免择优截点。[起点平移](20261228-0446-rejection-calendar-phases.md)检验同日历下的换手与收益。[送转零股](20261228-0450-fractional-grant-sensitivity.md)单列取整影响。[停牌递延](20261228-0545-stock-suspended-settlement.md)仅作估算。
-
-[训练标签对照](20261228-0442-stock-label-continuity.md)区分首尾有价、区间连续和次日开盘收益。[名单与预算](20261228-0453-stock-label-attribution.md)分列交互项。
+- [分批长期结果](20261228-0254-stock-rotation-full.md)
+- [拒绝预算复核](20261228-0258-stock-gate-recheck-protocol.md)
+- [公司行动与数量约束](20261228-0323-stock-execution-bounds.md)
+- [推算核验](../data/20261228-0354-stock-band-masking.md) · [推算成交复核](../data/20261228-0428-stock-inferred-fill-audit.md) · [补齐缺口](../data/20261228-0535-stock-receipt-coverage.md) · [全收益对照](../data/20261228-0609-small-csi300-comparison.md) · [小额核对](../data/20261228-0645-small-fill-coverage.md) · [小额补查](../data/20261228-0658-small-fill-checks.md)
+- [拒绝窗逐项归零](20261228-0403-rejection-factor-ablation.md) · [头部选股](20261228-0512-rejection-top-selection.md)
+- [个股连续账户](20261228-0644-small-continuous.md) · [下行波动](20261228-0726-small-downside-study.md) · [同分排序](20261228-0738-small-tie-comparison.md) · [股债金历史对照（未假设基金权限）](20261228-0750-small-etf-comparison.md) · [同日对照](20261228-0816-common-stock-etf.md) · [可变仓位](20261228-0839-flexible-allocation-results.md)
+- [五万元主板](20261228-0859-main-board-scope.md) · [排名](20261228-0910-main-board-ranks.md) · [账户](20261228-0923-main-board-accounts.md) · [六十起点](20261228-0934-main-board-matched.md) · [退出检验](20261228-1126-main-board-exit-plan.md) · [年度风险](20261228-1138-main-board-risk.md) · [换股拆并](20261228-1209-cash-share-actions.md) · [中航机电](20261228-1227-002013-entitlement.md)
+- [排序边界与费用](20261228-0422-rejection-boundary.md) · [起点平移](20261228-0446-rejection-calendar-phases.md) · [送转零股](20261228-0450-fractional-grant-sensitivity.md) · [停牌递延估算](20261228-0545-stock-suspended-settlement.md)
+- [训练标签对照](20261228-0442-stock-label-continuity.md) · [名单与预算](20261228-0453-stock-label-attribution.md)
 
 当前系统已经具备因子定义、运行、存储、横截面处理、IC/Rank IC、换手率和多因子评分底座，价量、风险、财务、估值、行业、情绪、宏观、政策、盈利预期、资金结构和拥挤度因子也已经有了首版落地能力。但多数上层因子仍是代理变量，关键短板从“没有代码”转为“数据源覆盖、时点正确性、样本外稳定性和组合调权验证不足”。
 
