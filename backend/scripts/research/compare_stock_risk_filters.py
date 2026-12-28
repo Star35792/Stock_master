@@ -28,7 +28,12 @@ from scripts.research.dynamic_stock_universe import (
     rank_day,
     select_window,
 )
-from scripts.research.stock_status_audit import STATUS_POLICY, _read_status
+from scripts.research.stock_status_audit import (
+    BAND_RULE_VERSION,
+    STATUS_POLICY,
+    TIERED_STATUS_POLICY,
+    _read_status,
+)
 
 RELEASE = "20261226-1755-delisted-daily-backfill"
 POLICY = "liquidity_volatility_trend_v1"
@@ -235,10 +240,12 @@ def evaluate(con, windows, path, baseline_picks):
     if stored is None:
         raise ValueError("status audit required")
     inferred = stored.with_adjacent_closes(inputs.quotes, inputs.events, days)
+    tiered = inferred.with_tiered_status(inputs.quotes, inputs.events, days)
     reports = {}
     base = None
     for name, policy in (
-        ("base", None), ("stored", stored), ("adjacent", inferred), ("stress", inferred)
+        ("base", None), ("stored", stored), ("adjacent", inferred),
+        ("tiered", tiered), ("stress", inferred),
     ):
         terms = config
         tax = Decimal()
@@ -386,7 +393,8 @@ def run(periods, *, selection_policy="training_ic_v1", ic_horizon=None,
         research_only=True, pit_verified=False, tradability_verified=False,
         survivorship_bias_resolved=False, unmodeled_equity_conversion=True,
         release=RELEASE, market_sha256=replay.digest(files), policy=POLICY,
-        status_policy=STATUS_POLICY, factor_version=VERSION, seed_contract_run=94,
+        status_policy=STATUS_POLICY, tiered_status_policy=TIERED_STATUS_POLICY,
+        band_rule_version=BAND_RULE_VERSION, factor_version=VERSION, seed_contract_run=94,
         selection_policy=selection_policy, gate_fallback=gate_fallback,
         periods=results,
     )

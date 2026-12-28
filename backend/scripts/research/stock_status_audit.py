@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from bisect import bisect_right
 from collections import Counter
 from copy import copy
 from datetime import date
@@ -16,6 +17,16 @@ from app.repositories.research_read import WarmResearchReadRepository
 Key = tuple[str, date]
 _ST = {"st", "star_st"}
 STATUS_POLICY = "exact_day_no_st_buys_unknown_blocked_v1"
+#: Version of the board-limit derivation rules (app.market.price_limit). Every
+#: scenario evidence carries it so inferred bands can be traced to a rule set.
+BAND_RULE_VERSION = "a_share_price_band_v1"
+#: Scenario tags. The strict policy above stays frozen; research scenarios that
+#: relax it are separately versioned and never relabel the strict bands.
+ADJACENT_SCENARIO_VERSION = "adjacent_close_reference_v1"
+TIERED_STATUS_POLICY = "tiered_provisional_status_v1"
+_PROVISIONAL_NORMAL = "provisional_normal"
+_PROVISIONAL_ST = "provisional_st"
+_PROVISIONAL_TO_STATE = {_PROVISIONAL_NORMAL: "normal", _PROVISIONAL_ST: "st"}
 _CHUNK_SIZE = 1024
 
 
@@ -30,8 +41,14 @@ def _digest(items) -> str:
     return digest.hexdigest()
 
 
-def _read_status(cursor, calendar_keys, *, incomplete=None, identities=None):
-    """Hash all ordered observations, keeping only one status per execution key."""
+def _read_status(cursor, calendar_keys, *, incomplete=None, identities=None, history=None):
+    """Hash all ordered observations, keeping only one status per execution key.
+
+    ``history`` (optional) collects per-symbol ``(trade_date, resolved_state)``
+    observations in date order, including keys outside the execution calendar.
+    It is additive evidence for the tiered scenario and never changes the
+    resolved status map or the observation digest.
+    """
     status = dict.fromkeys(calendar_keys, "unknown")
     sources = Counter()
     batches = set()
@@ -54,6 +71,12 @@ def _read_status(cursor, calendar_keys, *, incomplete=None, identities=None):
                 if not source or batch is None:
                     missing = True
                 yield row
+            resolved = "conflict" if len(states) > 1 else next(iter(states))
+            if history is not None:
+                # Same usability rule as the status map: incomplete lineage is
+                # not evidence, so the tiered lookback must not trust it.
+                usable = "unknown" if missing else resolved
+                history.setdefault(key[0], []).append((key[1], usable))
             if key in status:
                 if len(states) > 1:
                     status[key] = "conflict"
@@ -76,6 +99,7 @@ def _limits(bar, event, status):
     """Use only paired stored limits or the scenario's historical reference formula."""
     if bar is None:
         return "no_quote", None, None
+    status = _PROVISIONAL_TO_STATE.get(status, status)
     if status not in {"normal", *_ST}:
         return "no_eligible_status", None, None
     upper, lower = bar.limit_up, bar.limit_down
@@ -119,9 +143,13 @@ class StatusAudit(AShareTradabilityPolicy):
         """, [sorted(calendar), start, end])
         self.incomplete = set()
         identities = {}
+        self.status_history: dict[str, list[tuple[date, str]]] = {}
         self.status, source_evidence = _read_status(
-            cursor, keys, incomplete=self.incomplete, identities=identities
+            cursor, keys, incomplete=self.incomplete, identities=identities,
+            history=self.status_history,
         )
+        self.adjacent_keys: frozenset[Key] = frozenset()
+        self.provisional_keys: frozenset[Key] = frozenset()
         # Take the supplied snapshot before the baseline synthesizes missing limits.
         # Standalone audits can still read an unenriched snapshot directly.
         if stored_quotes is None:
@@ -132,6 +160,13 @@ class StatusAudit(AShareTradabilityPolicy):
             stored_quotes = {(bar.symbol, bar.trade_date): bar for bar in quotes}
             if len(stored_quotes) != len(quotes):
                 raise ValueError("duplicate trusted quote in stock status audit")
+        # Only these keys carry a band that was really stored; every other
+        # limit seen later was synthesized by enrichment and must be re-derived.
+        self.stored_limit_keys: frozenset[Key] = frozenset(
+            key for key in keys
+            if (bar := stored_quotes.get(key)) is not None
+            and (bar.limit_up is not None or bar.limit_down is not None)
+        )
         self.bands = {}
         self.treatment_conflicts = {}
         for key in keys:
@@ -155,6 +190,7 @@ class StatusAudit(AShareTradabilityPolicy):
             "security_days": len(keys),
             "states": dict(Counter(self.status.values())),
             "bands": dict(Counter(row[0] for row in self.bands.values())),
+            "band_rule_version": BAND_RULE_VERSION,
             **source_evidence,
             "inputs_sha256": _digest((k, self.status[k], self.bands[k]) for k in keys),
         }
@@ -162,8 +198,11 @@ class StatusAudit(AShareTradabilityPolicy):
     def check(self, bar) -> TradabilityCheck:
         key = bar.symbol, bar.trade_date
         state = self.status.get(key, "unknown")
+        # Provisional states only exist in the tiered research scenario; the
+        # strict policy never assigns them, so its decisions stay unchanged.
+        state = _PROVISIONAL_TO_STATE.get(state, state)
         if state not in {"normal", *_ST}:
-            return TradabilityCheck(False, False, f"status:{state}")
+            return TradabilityCheck(False, False, f"status:{self.status.get(key, 'unknown')}")
         if bar.is_suspended:
             return TradabilityCheck(False, False, "status:suspended_or_frozen_mark")
         source, upper, lower = self.bands[key]
@@ -212,8 +251,10 @@ class StatusAudit(AShareTradabilityPolicy):
             band = _limits(inferred, events.get(day, {}).get(symbol), self.status[key])
             scenario.bands[key] = band
             used.append((key, prior.trade_date, prior.close))
+        scenario.adjacent_keys = frozenset(key for key, _, _ in used)
         scenario.evidence = {
             **self.evidence,
+            "scenario_policy": ADJACENT_SCENARIO_VERSION,
             "bands": dict(Counter(row[0] for row in scenario.bands.values())),
             "adjacent_references": len(used),
             "adjacent_sha256": _digest(used),
@@ -222,6 +263,139 @@ class StatusAudit(AShareTradabilityPolicy):
             ),
         }
         return scenario
+
+    def with_tiered_status(self, quotes, events, sessions, *, max_lookback_sessions=10):
+        """Tiered research scenario on top of the adjacent-close band policy.
+
+        Review A2: "unknown status -> never trade" is replaced by a graded rule
+        for keys with no exact-day observation:
+
+        * a genuinely suspended mark (``is_suspended``) always stays blocked;
+        * the most recent prior status observation within
+          ``max_lookback_sessions`` exchange sessions may provisionally carry
+          forward: normal -> ``provisional_normal`` (tradable with the inferred
+          band), ST -> ``provisional_st`` (sells only, no buys);
+        * a prior suspended / conflict / unknown observation, a same-day
+          observation with incomplete lineage, a same-day bar treatment mark
+          that contradicts the carried state, or a missing / untrusted bar all
+          stay blocked (fail-closed);
+        * every provisional band is labelled ``provisional_<kind>`` and the
+          reclassification is hashed, so fills remain attributable.
+
+        This is still an execution-only research sensitivity: the status
+        observations were collected after the fact, so it does not prove
+        point-in-time tradability (``tradability_verified`` stays false).
+        """
+        if "adjacent_sha256" not in self.evidence:
+            raise ValueError("expected the adjacent-close scenario before tiered status")
+        if not sessions or sessions != sorted(set(sessions)):
+            raise ValueError("expected ordered unique exchange sessions")
+        if max_lookback_sessions < 1:
+            raise ValueError("max_lookback_sessions must be >= 1")
+        previous = dict(zip(sessions[1:], sessions, strict=False))
+        session_index = {day: index for index, day in enumerate(sessions)}
+        trial = copy(self)
+        trial.status = self.status.copy()
+        trial.bands = self.bands.copy()
+        changed = []
+        for key in sorted(self.status):
+            if self.status[key] != "unknown":
+                continue
+            symbol, day = key
+            bar = quotes.get(key)
+            if (
+                bar is None or bar.is_suspended or bar.is_suspect
+                or bar.quality_status != "trusted"
+            ):
+                continue
+            index = session_index.get(day)
+            if index is None:
+                continue
+            prior = None
+            for obs_date, obs_state in reversed(self.status_history.get(symbol, [])):
+                if obs_date > day:
+                    continue
+                if obs_date == day:
+                    # A same-day observation exists but resolved to no usable
+                    # state (incomplete lineage / conflict). Older evidence
+                    # must not stand in for it.
+                    prior = None
+                    break
+                position = bisect_right(sessions, obs_date) - 1
+                if position < 0 or index - position > max_lookback_sessions:
+                    break
+                prior = (obs_date, obs_state)
+                break
+            if prior is None:
+                continue
+            obs_date, obs_state = prior
+            if obs_state == "normal":
+                provisional = _PROVISIONAL_NORMAL
+            elif obs_state in _ST:
+                provisional = _PROVISIONAL_ST
+            else:
+                # suspended / conflict / unknown / delisted carry no privilege.
+                continue
+            treatment = (bar.special_treatment_status or "").strip().lower()
+            if treatment and treatment not in (
+                {"normal", "none"} if provisional == _PROVISIONAL_NORMAL
+                else {"st", "*st", "star_st"}
+            ):
+                continue
+            reference_bar = bar
+            reference = "own_pre_close"
+            if key not in self.stored_limit_keys and (
+                bar.limit_up is not None or bar.limit_down is not None
+            ):
+                # Baseline enrichment synthesized a band from the bar's own
+                # (possibly empty) treatment mark. The carried state, not the
+                # mark, decides the rule, so re-derive from the reference price.
+                reference_bar = copy(bar)
+                reference_bar.limit_up = reference_bar.limit_down = None
+            if bar.pre_close is None or bar.pre_close <= 0:
+                prior_key = symbol, previous.get(day)
+                prior_bar = quotes.get(prior_key)
+                if (
+                    prior_bar is None
+                    or trial.status.get(prior_key) not in {
+                        "normal", *_ST, _PROVISIONAL_NORMAL, _PROVISIONAL_ST,
+                    }
+                    or prior_bar.is_suspended or prior_bar.is_suspect
+                    or prior_bar.quality_status != "trusted"
+                    or not all(
+                        x and x > 0 for x in (
+                            prior_bar.open, prior_bar.close, prior_bar.volume, prior_bar.amount,
+                        )
+                    )
+                ):
+                    continue
+                reference_bar = copy(bar)
+                reference_bar.pre_close = prior_bar.close
+                reference = "prior_close"
+            kind, upper, lower = _limits(
+                reference_bar, events.get(day, {}).get(symbol), provisional
+            )
+            if upper is None or lower is None or not upper > lower > 0:
+                continue
+            trial.status[key] = provisional
+            trial.bands[key] = ("provisional_" + kind, upper, lower)
+            changed.append((key, obs_date, obs_state, kind, reference))
+        if not changed:
+            return self
+        trial.provisional_keys = frozenset(key for key, *_ in changed)
+        trial.evidence = {
+            **self.evidence,
+            "scenario_policy": TIERED_STATUS_POLICY,
+            "states": dict(Counter(trial.status.values())),
+            "bands": dict(Counter(row[0] for row in trial.bands.values())),
+            "provisional": len(changed),
+            "provisional_lookback_sessions": max_lookback_sessions,
+            "provisional_sha256": _digest(changed),
+            "inputs_sha256": _digest(
+                (k, trial.status[k], band) for k, band in trial.bands.items()
+            ),
+        }
+        return trial
 
     def with_checked_conflicts(self, checked, quotes, events, sessions):
         """Post-hoc sensitivity on an already frozen adjacent-close policy only."""
@@ -384,6 +558,14 @@ class StatusAudit(AShareTradabilityPolicy):
 
         if invalid := violations(scenario.trades):
             raise ValueError(f"status audit execution violated constraints: {invalid}")
+
+        def origin(key):
+            if key in self.provisional_keys:
+                return "provisional_status"
+            if key in self.adjacent_keys:
+                return "adjacent_close"
+            return "stored_or_own_reference"
+
         return {
             **self.evidence,
             "baseline_restricted_fills": (
@@ -395,5 +577,8 @@ class StatusAudit(AShareTradabilityPolicy):
             )),
             "fill_bands": dict(Counter(
                 self.bands[t.symbol, t.trade_date][0] for t in scenario.trades
+            )),
+            "fill_band_origins": dict(Counter(
+                origin((t.symbol, t.trade_date)) for t in scenario.trades
             )),
         }
