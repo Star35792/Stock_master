@@ -2,6 +2,7 @@
 
 import json
 from collections import Counter, defaultdict
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal as D
 from functools import lru_cache
@@ -10,10 +11,11 @@ from weakref import ref
 
 from app.backtest.cash_dividend_tax import CashDividendTaxLedger
 from app.backtest.cash_fees import money
-from app.backtest.stock_scenario import StockExecutionStress, UnsettledStockAction
+from app.backtest.stock_scenario import ExDateEvent, StockExecutionStress, UnsettledStockAction
 from app.market.cash_trading import _ETF
 from scripts.research import (
     main_board_eligibility as scope,
+    main_board_tax_account as legacy,
     replay_dynamic_stock_pool as replay,
     stock_suspension_ledger as suspension,
 )
@@ -21,6 +23,61 @@ from scripts.research import (
 VERSION = "mixed_stock_actions_v1"
 EMPTY = frozenset()
 ZERO = D()
+SYMBOL = "603883.SH"
+EX_DATE = date(2024, 6, 27)
+SOURCE = "hithink_finance_dump"
+# The provider put the second row's 0.30 in the bonus field. Do not infer transfer terms.
+OVERLAP = (
+    (46142, SYMBOL, EX_DATE, "cash_dividend", D(".160000"), D("0E-8"), None, D("0E-8"),
+     D("0.000000"), None, SOURCE, None, None, None),
+    (46143, SYMBOL, EX_DATE, "mixed", D(".500000"), D(".30000000"), None, D("0E-8"),
+     D("0.000000"), None, SOURCE, None, None, None),
+)
+
+
+def _controls(con, inputs, days, names):
+    """Run the unchanged legacy check on one disjoint rectangle of symbol/session keys."""
+    subset = replace(
+        inputs, calendar={s: inputs.calendar[s] for s in names},
+        events={d: {s: e for s, e in inputs.events.get(d, {}).items() if s in names}
+                for d in days},
+    )
+    return legacy.verify_missing_dates(con, days, subset)
+
+
+def prepare(con, inputs, days, proof=None):
+    """Check execution days only. A reviewed overlap remains unsupported absent issuer proof."""
+    if proof is not None:
+        raise ValueError("issuer evidence not yet supported")
+    days = list(days)
+    if not days or days != sorted(set(days)) or any(type(d) is not date for d in days):
+        raise ValueError("invalid execution calendar")
+    if EX_DATE not in days or SYMBOL not in inputs.calendar:
+        control = legacy.verify_missing_dates(con, days, inputs)
+        return inputs, dict(**control, overlap=None)
+    rows = tuple(con.execute("""
+        SELECT id,symbol,ex_date,action_type,cash_dividend,bonus_share_ratio,
+               transfer_share_ratio,rights_issue_ratio,rights_issue_price,split_ratio,
+               source_name,record_date,payment_date,source_event_id
+        FROM actions WHERE symbol=? AND ex_date=? ORDER BY id
+    """, [SYMBOL, EX_DATE]).fetchall())
+    event = inputs.events.get(EX_DATE, {}).get(SYMBOL)
+    if rows != OVERLAP or event != ExDateEvent(ZERO, ZERO, "unsupported"):
+        raise ValueError("unrecognized stock overlap or changed replay placeholder")
+    checks = []
+    others = inputs.calendar.keys()-{SYMBOL}
+    if others:
+        checks.append(_controls(con, inputs, days, others))
+    idx = days.index(EX_DATE)
+    for part in (days[:idx], days[idx+1:]):
+        if part:
+            checks.append(_controls(con, inputs, part, {SYMBOL}))
+    overlap = dict(symbol=SYMBOL, ex_date=str(EX_DATE), ids=[r[0] for r in rows],
+                   source_sha256=replay.digest(rows), resolved=False)
+    return inputs, dict(
+        observations=len(rows)+sum(r["observations"] for r in checks),
+        sha256=replay.digest((days, checks, overlap)), overlap=overlap,
+    )
 
 
 @lru_cache(maxsize=2)
