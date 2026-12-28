@@ -161,7 +161,7 @@ def test_runner_preserves_archive_and_does_not_open_provider_without_work(monkey
         if mode == "interrupted":
             raise RuntimeError("service")
 
-    monkeypatch.setattr(study.writer, "_append_groups", write)
+    monkeypatch.setattr(study, "append_sessions", write)
     if mode == "interrupted":
         with pytest.raises(RuntimeError, match="service"):
             study.run(collect=True)
@@ -200,3 +200,45 @@ def test_real_price_or_status_difference_is_valid_evidence():
     bar.rows[0][bar.fields.index("tradestatus")] = "0"
     bar.rows[0][bar.fields.index("open")] = ""
     assert VENDOR._usable(bar)
+
+
+def test_eof_stops_immediately_and_closes_connection(monkeypatch):
+    chunks = iter([b"partial", b""])
+    monkeypatch.setattr(study.socket.socket, "recv", lambda *_: next(chunks))
+    with study.EvidenceSocket() as stream:
+        assert stream.recv(8192) == b"partial"
+        with pytest.raises(ConnectionError, match="closed"):
+            stream.recv(8192)
+        assert stream.fileno() == -1
+
+
+@pytest.mark.parametrize("fail", [True, False])
+def test_bounded_provider_sessions_restore_and_never_skip_groups(monkeypatch, fail):
+    obj = study.SimpleNamespace
+    net = obj(socket=study.socket, context=obj())
+    sdk = obj(util=obj(socketutil=net))
+    tasks, handles = [], []
+
+    def append(batch, provider):
+        assert net.socket.socket == study.EvidenceSocket and provider is sdk
+        assert getattr(net.context, "default_socket", None) is None
+        tasks.append(batch)
+        s = net.socket.socket(net.socket.AF_INET, net.socket.SOCK_STREAM)
+        net.context.default_socket = s
+        handles.append(s)
+        if fail and len(tasks) == 2:
+            raise RuntimeError("stop")
+
+    monkeypatch.setattr(study.writer, "_append_groups", append)
+    if fail:
+        with pytest.raises(RuntimeError, match="stop"):
+            study.append_sessions(range(130), sdk)
+    else:
+        study.append_sessions(range(130), sdk)
+    assert [len(g) for g in tasks] == ([64, 64] if fail else [64, 64, 2])
+    assert [i for g in tasks for i in g] == list(range(128 if fail else 130))
+    assert net.socket is study.socket and net.context.default_socket is None
+    assert all(s.fileno() == -1 for s in handles)
+    net.context.default_socket = object()
+    with pytest.raises(RuntimeError, match="dedicated"):
+        study.append_sessions([1], sdk)

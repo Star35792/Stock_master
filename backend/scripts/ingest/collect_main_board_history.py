@@ -3,10 +3,12 @@
 import argparse
 import hashlib
 import json
+import socket
 from datetime import date, datetime
 from importlib import import_module
 from itertools import batched, groupby
 from pathlib import Path
+from types import SimpleNamespace
 
 from scripts.ingest import (
     collect_main_board_evidence as recent,
@@ -89,6 +91,38 @@ def plan(anchor, snapshot, frozen, pending, days):
     return list(batched(todo, 8, strict=False))
 
 
+class EvidenceSocket(socket.socket):
+    """An empty read is EOF, even if the peer omitted the end-of-message marker."""
+
+    def recv(self, *args, **kwargs):
+        data = super().recv(*args, **kwargs)
+        if not data:
+            self.close()
+            raise ConnectionError("provider closed the evidence stream")
+        return data
+
+
+def append_sessions(groups, sdk):
+    """Single-purpose CLI. Scope the EOF adapter to the provider's socket module."""
+    net = sdk.util.socketutil
+    if net.socket is not socket or getattr(net.context, "default_socket", None) is not None:
+        raise RuntimeError("requires a fresh, dedicated provider session")
+    net.socket = SimpleNamespace(
+        socket=EvidenceSocket, AF_INET=socket.AF_INET, SOCK_STREAM=socket.SOCK_STREAM,
+    )
+    try:
+        for batch in batched(groups, 64, strict=False):
+            try:
+                writer._append_groups(batch, sdk)
+            finally:
+                current = getattr(net.context, "default_socket", None)
+                if current is not None:
+                    current.close()
+                    net.context.default_socket = None
+    finally:
+        net.socket = socket
+
+
 def run(*, collect=False):
     anchor = recent.risk.read_archive((Path("data/backtests") / ARCHIVE).read_bytes(), SHA256)
     audit.path()
@@ -101,7 +135,7 @@ def run(*, collect=False):
     )), flush=True)
     if groups and collect:
         try:
-            writer._append_groups(groups, import_module("baostock"))
+            append_sessions(groups, import_module("baostock"))
             current, pending = observe()
             if plan(anchor, current, frozen, pending, days):
                 raise RuntimeError("incomplete history collection")
