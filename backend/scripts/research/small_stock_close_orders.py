@@ -285,6 +285,18 @@ class Book:
         if requests:
             self.freeze(d, inputs, requests, second=True)
 
+    def projected_exposure(self, d, inputs):
+        """Only frozen orders valued at today's close. No forecast of tomorrow's fills."""
+        point = self.daily[-1]
+        if point.trade_date != d or any(o.decision != d for o in self.pending.values()):
+            raise ValueError("inconsistent projection date")
+        value = point.market_value + sum(
+            (o.quantity*inputs.quotes[o.symbol, d].close for o in self.pending.values()), D(),
+        )
+        if not 0 <= value <= point.total_equity:
+            raise ValueError("invalid closing order projection")
+        return value/point.total_equity
+
     def finish(self, con, inputs, sessions):
         equity = [p.total_equity for p in self.daily]
         if [p.trade_date for p in self.daily] != sessions or not self.budgets:
@@ -341,7 +353,10 @@ class Book:
         return row, result
 
 
-def run(con, sessions, market, weights, scenario, *, guard=False, floor=D()):
+def run(
+    con, sessions, market, weights, scenario, *,
+    guard=False, floor=D(), on_plan=None, book_type=Book,
+):
     inputs, inferred = market
     costs = small.Costs(scenario)
     policy = copy(inputs.audit if scenario == "stored" else inferred)
@@ -356,13 +371,15 @@ def run(con, sessions, market, weights, scenario, *, guard=False, floor=D()):
         inputs.events, inputs.industries, costs.dividend_tax, use_plan_quantities=True,
         stress=StockExecutionStress(star_minimum=True),
     )
-    book = Book(costs, policy, floor)
+    book = book_type(costs, policy, floor)
     try:
         for d in sessions:
             book.opening(d, inputs, settlement)
             book.mark(d, inputs)
             if d in weights:
                 book.allocate(d, inputs, weights[d], guard)
+                if on_plan is not None:
+                    on_plan(d, book.projected_exposure(d, inputs))
             elif book.deferred_buys or book.retry_sells:
                 book.next_close(d, inputs)
         return book.finish(con, inputs, sessions)
