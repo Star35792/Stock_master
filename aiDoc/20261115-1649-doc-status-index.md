@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（41 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（157 份）
 
-## 一次性快照 `status: snapshot`（100 份）
+## 一次性快照 `status: snapshot`（101 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -116,6 +116,7 @@ note: >-
 | [`research/20261228-1315-mixed-002013-rights.md`](research/20261228-1315-mixed-002013-rights.md) | evidence | 2026-12-28 | — | 混合账户中四条中航机电换股中断的独立权益核实。没有个人尾股分配记录，原组合维持中断。 |
 | [`research/20261228-1315-mixed-second-plan.md`](research/20261228-1315-mixed-second-plan.md) | plan | 2026-12-28 | — | 已看首轮历史结果后的二次研究。先登记主假设、对照和失败标准，不能作为样本外检验。 |
 | [`research/20261228-1322-mixed-second-execution.md`](research/20261228-1322-mixed-second-execution.md) | decision | 2026-12-28 | — | 二轮试验的执行与复现约束，仅限收盘名单和中间离榜复查。券商盘中价格条件单另行核对。 |
+| [`research/20261228-1325-main-board-price-panel.md`](research/20261228-1325-main-board-price-panel.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1327-cash-conditional.md`](research/20261228-1327-cash-conditional.md) | decision | 2026-12-28 | — | 主板股票与普通境内股票 ETF 定价卖出条件。只生成研究用委托意图，日线仅供触价诊断，未接交易。 |
 | [`research/20261228-1329-mixed-declined-rights.md`](research/20261228-1329-mixed-declined-rights.md) | decision | 2026-12-28 | — | 仅在事前统一放弃缴款的派生情形中核验三笔配股。原严格与补充结果各自保留。 |
 
@@ -175,7 +176,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 344 份带时间戳文档，不含自动生成的索引页。
+合计 345 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
