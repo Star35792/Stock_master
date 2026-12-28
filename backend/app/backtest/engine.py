@@ -244,6 +244,7 @@ class DailyEventBacktestEngine:
         stock_scenario: StockReplayScenario | None = None,
     ) -> BacktestResult:
         use_plan_quantities = stock_scenario is not None and stock_scenario.use_plan_quantities
+        stress = stock_scenario.stress if stock_scenario is not None else None
         if stock_scenario is not None:
             if use_plan_quantities and self.portfolio_constraints is None:
                 raise ValueError("plan quantities require portfolio constraints")
@@ -473,6 +474,12 @@ class DailyEventBacktestEngine:
                         fee_result, block_reason = self._quote_frozen_opening_order(
                             frozen_order, bar, available_cash, research_opening_orders,
                         )
+                if stress and stress.decline_rights and stock_scenario:
+                    event = stock_scenario.events.get(trade_date, {}).get(symbol)
+                    if event and event.priced_rights:
+                        # A stored price band is not evidence of subscription or
+                        # of a reliable execution price. Keep the usual sell retry.
+                        block_reason = "research:declined_rights_ex_date"
                 if block_reason is None:
                     tradability = self.tradability_policy.check(bar)
                     if (is_buy and not tradability.can_buy) or (
@@ -533,12 +540,28 @@ class DailyEventBacktestEngine:
                             side=side,
                             target_weight=executable[symbol][1],
                             status="blocked_final",
-                            reason="insufficient cash for one lot including fees",
+                            reason=(
+                                "research:star_minimum_quantity"
+                                if stress and stress.reject_quantity(
+                                    symbol, side, quantity_delta, quantities[symbol],
+                                ) else "insufficient cash for one lot including fees"
+                            ),
                         ))
                         continue
                 else:
                     quantity = min(abs(quantity_delta), quantities[symbol])
 
+                if stress and stress.reject_quantity(symbol, side, quantity, quantities[symbol]):
+                    # Below-minimum partial orders are terminal, not limit-down
+                    # retries. A later signal may still request a valid full exit.
+                    pending_targets.pop(symbol, None)
+                    retry_sell_only.discard(symbol)
+                    execution_events.append(BacktestExecutionEvent(
+                        signal_date=signal_date, trade_date=trade_date, symbol=symbol,
+                        side=side, target_weight=executable[symbol][1], status="blocked_final",
+                        reason="research:star_minimum_quantity",
+                    ))
+                    continue
                 if fee_result is None:
                     fee_result = self.fee_model.apply(
                         reference_price=reference_price,

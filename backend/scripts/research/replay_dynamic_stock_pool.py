@@ -338,6 +338,34 @@ def market_inputs(
     )[0]
 
 
+def stock_event(action) -> ExDateEvent:
+    """Preserve exact terms only for an unambiguous single distribution or rights issue."""
+    cash = action.cash_dividend or Decimal()
+    bonus = action.bonus_share_ratio or Decimal()
+    transfer = action.transfer_share_ratio or Decimal()
+    rights = action.rights_issue_ratio or Decimal()
+    price = action.rights_issue_price or Decimal()
+    kind = "unsupported" if rights or action.split_ratio else action.action_type
+    terms = None
+    components = (cash, bonus, transfer, rights, price)
+    valid = (
+        bool((action.source_name or '').strip()) and not action.split_ratio
+        and all(isinstance(x, Decimal) and x.is_finite() and x >= 0 for x in components)
+    )
+    if (
+        valid and action.action_type == "rights_issue" and rights and price
+        and not (cash or bonus or transfer)
+    ):
+        # Keep the legacy unsupported marker in every default audit.
+        terms = (rights, price)
+    return ExDateEvent(
+        cash, bonus + transfer, kind, rights_terms=terms,
+        share_components_checked=bool(
+            valid and not (rights or price) and kind in {"mixed", "bonus_share"}
+        ),
+    )
+
+
 def _market_groups(
     con, groups, test, *, audit_slippage_bps: Decimal | None,
     exclude_suspended: bool = False, defer_action_checks: bool = False,
@@ -375,13 +403,7 @@ def _market_groups(
                 events[a.ex_date][a.symbol] = ExDateEvent(Decimal(), Decimal(), "unsupported")
                 continue
             raise ValueError(f"ambiguous ex date for {a.symbol} on {a.ex_date}")
-        kind = "unsupported" if a.rights_issue_ratio or a.split_ratio else a.action_type
-        event = ExDateEvent(
-            a.cash_dividend or Decimal(),
-            (a.bonus_share_ratio or Decimal()) + (a.transfer_share_ratio or Decimal()),
-            kind,
-        )
-        events[a.ex_date][a.symbol] = event
+        events[a.ex_date][a.symbol] = stock_event(a)
     calendars = [
         {s: days for s, days in calendar.items() if s in group} for group in members
     ]
@@ -516,14 +538,22 @@ def verify_execution(con, result, marks, events, suspended_days=frozenset()):
 
 def replay(
     con, config, signals, inputs, tax=Decimal(0), *, use_plan_quantities=False,
-    tradability_policy=None,
+    tradability_policy=None, stress=None,
 ):
+    if stress is not None and (
+        use_plan_quantities is not True or not isinstance(tradability_policy, StatusAudit)
+        or not isinstance(inputs.audit, StatusAudit) or tradability_policy.provisional_keys
+        or tradability_policy.slippage != Decimal(config["slippage_bps"]) / 10000
+        or stress.adjustments
+    ):
+        raise ValueError("execution stress requires a fresh, audited plan-quantity replay")
     result = engine(config, tradability_policy=tradability_policy).run(
         bars=[*inputs.quotes.values(), *inputs.marks.values()],
         signals=signals,
         execution_calendar=inputs.calendar,
         stock_scenario=StockReplayScenario(
-            inputs.events, inputs.industries, tax, use_plan_quantities=use_plan_quantities
+            inputs.events, inputs.industries, tax, use_plan_quantities=use_plan_quantities,
+            stress=stress,
         ),
     )
     if any(

@@ -10,6 +10,7 @@ import pytest
 from app.backtest import AShareCostFeeModel, DailyEventBacktestEngine, TargetWeightSignal
 from app.backtest.stock_scenario import (
     ExDateEvent,
+    StockExecutionStress,
     StockReplayScenario,
     UnsettledStockAction,
 )
@@ -692,3 +693,53 @@ def test_audit_sees_stored_bands_before_fallback_and_ex_date_overrides(replay_ma
     assert inputs.quotes["600001.SH", DAYS[2]].limit_up == Decimal("10.89")
     with pytest.raises(ValueError, match="requires signals"):
         replay.market_inputs(con, [], DAYS)
+
+
+def test_only_unique_priced_rights_with_real_quote_allow_predeclared_abstention(replay_market):
+    con, periods, _ = replay_market
+    signal = periods[0].reset_signals[0]
+    con.execute("""
+        ALTER TABLE market.corporate_action ALTER rights_issue_ratio TYPE DECIMAL(20,8);
+        ALTER TABLE market.corporate_action ALTER rights_issue_price TYPE DECIMAL(20,6);
+        UPDATE market.corporate_action SET action_type='rights_issue',
+            cash_dividend=0, rights_issue_ratio=0.15, rights_issue_price=14.43;
+        UPDATE market.daily_bar SET limit_up=11, limit_down=9
+    """)
+
+    def inputs():
+        return replay.market_inputs(
+            con, [signal], DAYS, audit_slippage_bps=Decimal("2"),
+            exclude_suspended=True, defer_action_checks=True,
+        )
+
+    def attempt(frozen):
+        policy = StockExecutionStress("floor", True, True)
+        result = replay.replay(
+            con, periods[0].config, [signal], frozen, use_plan_quantities=True,
+            tradability_policy=frozen.audit, stress=policy,
+        )
+        return result, policy
+
+    base = inputs()
+    assert base.events[DAYS[2]][signal.symbol].kind == "unsupported"
+    assert base.events[DAYS[2]][signal.symbol].rights_terms == (Decimal("0.15"), Decimal("14.43"))
+    with pytest.raises(UnsettledStockAction, match="unsupported held"):
+        replay.replay(con, periods[0].config, [signal], base)
+    result, policy = attempt(base)
+    assert len(result.trades) == 1 and policy.adjustments[0]["added"] == 0
+    for config, audit, stress in (
+        (periods[0].config, base.audit, policy),
+        (periods[0].config, object(), StockExecutionStress()),
+        (dict(periods[0].config, slippage_bps="10"), base.audit, StockExecutionStress()),
+    ):
+        with pytest.raises(ValueError, match="fresh, audited"):
+            replay.replay(
+                con, config, [signal], base, use_plan_quantities=True,
+                tradability_policy=audit, stress=stress,
+            )
+    assert result.trades[0].quantity == result.positions[-1].quantity
+    con.execute("INSERT INTO market.corporate_action FROM market.corporate_action")
+    ambiguous = inputs()
+    assert ambiguous.events[DAYS[2]][signal.symbol].rights_terms is None
+    with pytest.raises(UnsettledStockAction, match="unsupported held"):
+        attempt(ambiguous)
