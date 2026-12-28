@@ -97,7 +97,7 @@ def rank_period(con, days, pairs, candidates, *, partial):
     ), policy
 
 
-def prepare(con, store, sample):
+def prepare(con, store, sample, *, synchronous_grid=False):
     full = sample == "full"
     begin = ref.PERIODS["earliest" if full else "recent"]
     end = ref.PERIODS["recent"].end
@@ -107,8 +107,13 @@ def prepare(con, store, sample):
         "SELECT trade_date FROM sessions WHERE trade_date>=? ORDER BY 1", [begin.start],
     ).fetchall()]
     periods = aligned_periods(days) if full else {"recent": begin}
-    starts = (0,) if full else tuple(range(HOLD))
-    pairs = rotation.required_rankings(starts, len(days))
+    starts = (0,) if full and not synchronous_grid else tuple(range(HOLD))
+    if synchronous_grid:
+        # All synchronous refits and signals stay inside the aligned 60-day
+        # blocks. Half-portfolio clocks can reach into a preceding block.
+        pairs = {(schedule.anchor(i % HOLD, i), i) for i in range(len(days))}
+    else:
+        pairs = rotation.required_rankings(starts, len(days))
     offset, config, rankings, info, slices = 0, None, {}, {}, []
     for number, (label, period) in enumerate(periods.items()):
         first, identity, section, terms, specs, _ = risk.prepare_period(
@@ -124,6 +129,11 @@ def prepare(con, store, sample):
         )
         if label == "earliest":
             detail["warmup"] = earliest.warmup(con, section)
+        if synchronous_grid:
+            breadth = risk.signal_breadth(con, test)
+            detail["breadth"] = [
+                (d, breadth[d]["positive"], breadth[d]["observed"]) for d in test
+            ]
         detail.update(
             start=test[0], end=test[-1], control_sha256=identity, offset=offset,
             calendar_sha256=replay.digest(section),
@@ -145,8 +155,25 @@ def prepare(con, store, sample):
     return days, starts, rankings, config, info, policy, history
 
 def evaluate_start(con, days, config, rankings, markets, start, *, full, on_progress):
+    def groups():
+        for name in rotation.TRIALS:
+            path, windows, info = rotation.path(days, config, rankings, name, start)
+            yield {
+                name: path,
+                name+rotation.SUFFIX: rotation.with_common_budget(path, days, rankings, start),
+            }, windows, info
+
+    return evaluate_groups(
+        con, days, markets, start, groups(), rotation.EDGES, full=full, on_progress=on_progress,
+    )
+
+
+def evaluate_groups(con, days, markets, start, groups, edges, *, full, on_progress):
+    """Keep one set of market inputs per list. Never share a portfolio or a ledger."""
     entries, snapshots = {}, {}
     def record_account(name, path, info, reports):
+        if name in entries:
+            raise ValueError("duplicate account name")
         entries[name] = dict(
             **info, targets_sha256=gates.target_digest(path.signals),
             signals_sha256=replay.digest(path.signals), scenarios={},
@@ -179,12 +206,7 @@ def evaluate_start(con, days, config, rankings, markets, start, *, full, on_prog
         if on_progress:
             on_progress(start, name, reports["adjacent"].get("total"))
 
-    for name in rotation.TRIALS:
-        path, windows, info = rotation.path(days, config, rankings, name, start)
-        variants = {
-            name: path,
-            name+rotation.SUFFIX: rotation.with_common_budget(path, days, rankings, start),
-        }
+    for variants, windows, info in groups:
         reports = portfolios.evaluate_budgets(
             con, variants, windows, scenarios=gates.SCENARIOS, markets=markets,
             batch_size=study.BATCH, include_equity=full, signal_offset=start,
@@ -196,7 +218,7 @@ def evaluate_start(con, days, config, rankings, markets, start, *, full, on_prog
         if full:
             gc.collect()
     paired = {}
-    for base, trial in rotation.EDGES:
+    for base, trial in edges:
         key = f"{trial}_vs_{base}"
         paired[key] = {}
         for sc in gates.SCENARIOS:

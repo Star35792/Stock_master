@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 144 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 145 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -153,5 +153,6 @@ note: >-
 | [`research/20261228-0211-stock-exposure-results.md`](research/20261228-0211-stock-exposure-results.md) | evidence | 2026-12-28 | — | 连续 2,210 日同预算 v2 对照 +57.35%，风格版保留拒绝降仓 +73.59%。五段均盈利，但最近一段落后，且仅 17 个估值窗胜出。 |
 | [`research/20261228-0212-stock-reset-budgets.md`](research/20261228-0212-stock-reset-budgets.md) | evidence | 2026-12-28 | — | 以原六窗合同核验拒绝降仓版，累计 +14.93%、最大回撤 −9.69%，相对原动态池多 15.74 个百分点。仅第 94 窗与满额风格版不同。 |
 | [`research/20261228-0224-stock-rotation-recent.md`](research/20261228-0224-stock-rotation-recent.md) | evidence | 2026-12-28 | — | 最近 240 日共 800 次重放。纯延迟劣于重发原名单。双时钟拒绝降仓的起点中位数 +1.02%，压力下 −0.39%，正贡献集中。 |
+| [`research/20261228-0229-stock-breadth-schedule-protocol.md`](research/20261228-0229-stock-breadth-schedule-protocol.md) | decision | 2026-12-28 | — | 长区间连续账户的全部二十个同步起点。以原 v2 和风格双排序交叉检验固定减仓、过半上涨后减仓、连续调节及满额。 |
 | [`research/20261228-0940-training-ic-v1-independent-review.md`](research/20261228-0940-training-ic-v1-independent-review.md) | analysis | 2026-12-28 | — | 用户独立复核 training_ic_v1 滚动回测（2025-12-30～2026-12-25，240 交易日）后给出的完整评价与优化建议。 取代 20261226-0747-training-ic-v1-oos-review.md 中的问题清单与优化优先级口径； 该旧文档的业绩复核数据仍然有效，故标 partially_superseded。 |
 | [`research/20261228-1054-training-ic-v2-implementation-and-replay.md`](research/20261228-1054-training-ic-v2-implementation-and-replay.md) | evidence | 2026-12-28 | — | training_ic_v2 选参口径落地（独立复核 B1/B2/B3）与门槛拒绝 30% 回退（B4）的实现、 契约测试与 recent 时段三组同驱动实跑对照。v1 逐字节冻结；产物仍 research_only， 不构成晋级依据。 |
