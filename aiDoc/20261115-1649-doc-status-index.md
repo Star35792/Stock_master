@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（47 份）
+## 一次性快照 `status: snapshot`（48 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -65,6 +65,7 @@ note: >-
 | [`research/20261228-0801-small-etf-cadence.md`](research/20261228-0801-small-etf-cadence.md) | evidence | 2026-12-28 | — | 5 万元、双向万 1.5 最低 5 元。更新权重减轻了全程回撤，低频省费，二者没有在全部检验中同时提高收益与降低回撤。 |
 | [`research/20261228-0803-small-etf-bond-hit.md`](research/20261228-0803-small-etf-bond-hit.md) | evidence | 2026-12-28 | — | 独立的国债 ETF 跌价情景，不代表实际发生、利率预测或损失上限。每个分支只延长到下一次虚拟开盘。 |
 | [`research/20261228-0813-fund-risk-and-cost.md`](research/20261228-0813-fund-risk-and-cost.md) | plan | 2026-12-28 | — | 预先锁定国债价格风险标签和已有仓位的小额增持试验。仓位与现金仅作解释，不作合格条件。 |
+| [`research/20261228-0816-common-stock-etf.md`](research/20261228-0816-common-stock-etf.md) | evidence | 2026-12-28 | — | 同日和同显式冲击的五万元研究。11 个共同起点，倒波动股债金对低波个股 11 对兼得。资产、预算和可交易证据不同。 |
 
 ## 部分被取代 `status: partially_superseded`（44 份）
 
@@ -121,7 +122,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 288 份带时间戳文档，不含自动生成的索引页。
+合计 289 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
