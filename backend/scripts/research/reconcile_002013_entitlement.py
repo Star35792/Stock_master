@@ -151,7 +151,11 @@ def _accounts(con, days, states, past, anchor):
         ))
     # Check the complete holding span even if an acquisition preceded this market segment.
     # An event of any kind requires an independent assessment of quantity and tax lots.
-    first = min(item["entry"] for item in result)
+    _require_clear(con, min(item["entry"] for item in result))
+    return result
+
+
+def _require_clear(con, first):
     if con.execute("""
         SELECT 1 FROM market.corporate_action WHERE
             (symbol=? AND (ex_date BETWEEN ? AND ? OR record_date BETWEEN ? AND ?)) OR
@@ -159,14 +163,13 @@ def _accounts(con, days, states, past, anchor):
         LIMIT 1
     """, [OLD, first, END, first, END, NEW, END, LISTED, END, LISTED]).fetchone():
         raise ValueError("unresolved distribution, tax or other stock action")
-    return result
 
 
-def _trace(action, marks, *, bound="strict"):
+def _trace(action, marks, *, bound="strict", quantity=UNITS):
     """Report closes only. No publication timestamp or execution authority is inferred."""
     days = [m.day for m in marks]
     book = ledger.ActionLedger([action], days, bound=bound)
-    units, path = {OLD: UNITS}, []
+    units, path = {OLD: quantity}, []
     awarded = None
     for mark in marks:
         day = mark.day
@@ -174,11 +177,11 @@ def _trace(action, marks, *, bound="strict"):
             step = book.open(day, units, ended=(OLD,) if day == END else (), pending_tax=())
         except ledger.UnresolvedAction as exc:
             if (
-                day != END or bound != "strict" or units != {OLD: UNITS}
+                day != END or bound != "strict" or units != {OLD: quantity}
                 or str(exc) != f"unconfirmed fractional allocation for {action.event_id}"
             ):
                 raise
-            return dict(blocked=day, reason=str(exc), unconverted=UNITS)
+            return dict(blocked=day, reason=str(exc), unconverted=quantity)
         if book.close(day, units):
             raise ValueError("unexpected cash consideration")
         if day == RECORD:
@@ -186,7 +189,7 @@ def _trace(action, marks, *, bound="strict"):
         if day == END:
             item, = step.converted
             if (
-                item.estimated != bound or bound == "strict" or item.eligible != UNITS
+                item.estimated != bound or bound == "strict" or item.eligible != quantity
                 or item.symbol != NEW or not {OLD, NEW} <= step.invalidate
             ):
                 raise ValueError("unverified exchange or stale instructions")

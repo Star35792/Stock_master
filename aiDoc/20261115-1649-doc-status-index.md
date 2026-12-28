@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（41 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（157 份）
 
-## 一次性快照 `status: snapshot`（91 份）
+## 一次性快照 `status: snapshot`（92 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -109,6 +109,7 @@ note: >-
 | [`research/20261228-1246-mixed-603883-preflight.md`](research/20261228-1246-mixed-603883-preflight.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1300-mixed-positions-and-opening.md`](research/20261228-1300-mixed-positions-and-opening.md) | decision | 2026-12-28 | — | 按已登记的混合账户方案实现研究专用下单、估值与核账。成交与权限仍属研究假设。 |
 | [`research/20261228-1309-mixed-etf-attribution.md`](research/20261228-1309-mixed-etf-attribution.md) | analysis | 2026-12-28 | — | 五万元混合账户成交后逐只核对行业基金贡献。仅解释历史净值，不改变信号或交易。 |
+| [`research/20261228-1315-mixed-002013-rights.md`](research/20261228-1315-mixed-002013-rights.md) | evidence | 2026-12-28 | — | 混合账户中四条中航机电换股中断的独立权益核实。没有个人尾股分配记录，原组合维持中断。 |
 
 ## 部分被取代 `status: partially_superseded`（45 份）
 
@@ -166,7 +167,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 335 份带时间戳文档，不含自动生成的索引页。
+合计 336 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
