@@ -353,14 +353,18 @@ def segment(con, store, label, decisions, archive, prior, states, names, extra):
     return days
 
 
-def run(signal_bytes, schedule_bytes, *, names=PRIMARY, extra=None):
+def run(
+    signal_bytes, schedule_bytes, *, names=PRIMARY, extra=None, ticket_audit=None, variants=None,
+):
     frozen = risk.read_archive(signal_bytes, DECISIONS)
     study_data = risk.read_archive(schedule_bytes, SCHEDULE)
     extra = {} if extra is None else extra
+    variants = {} if variants is None else variants
     store = replay.WarmLayerStore()
     files = replay.verified_files(store, ref.RELEASE)
     if (
         len(names) > len(PRIMARY)
+        or not set(variants) <= set(extra)
         or set(extra) & set(PRIMARY) or not set(names) <= (set(PRIMARY) | set(extra))
         or len(set(names)) != len(names) or BASE not in names or not set(extra) <= set(names)
         or set(extra) & {"retain8"}
@@ -382,7 +386,8 @@ def run(signal_bytes, schedule_bytes, *, names=PRIMARY, extra=None):
     verified_days = verify_status()
     days = []
     states = {
-        (i, mode, n): Account(mode) for i in range(HOLD) for mode in MODES for n in names
+        (i, mode, n): variants.get(n, Account)(mode)
+        for i in range(HOLD) for mode in MODES for n in names
     }
     for label in study.PERIODS:
         with duckdb.connect(config={
@@ -400,6 +405,16 @@ def run(signal_bytes, schedule_bytes, *, names=PRIMARY, extra=None):
     if files != replay.verified_files(store, ref.RELEASE):
         raise ValueError("changed market during replay")
     ends = month_ends(days)
+    reports = [snapshot(states, names, days, i, ends) for i in range(HOLD)]
+    if ticket_audit is not None:
+        for row in reports:
+            i = row["offset"]
+            row["tickets"] = {
+                name: ticket_audit(tuple(
+                    t.fill_price*t.quantity for t in states[i, "base", name].book.trades
+                ))
+                for name in names if "total" in row["accounts"]["base"][name]
+            }
     return dict(
         research_only=True, pit_verified=False, tradability_verified=False,
         survivorship_bias_resolved=False, segmented_selection=True, initial_cash=small.CASH,
@@ -408,7 +423,7 @@ def run(signal_bytes, schedule_bytes, *, names=PRIMARY, extra=None):
         factor_version=ref.VERSION, schedule_sha256=SCHEDULE, decisions_sha256=DECISIONS,
         sessions=len(days), calendar_sha256=replay.digest(days), months=[days[i] for i in ends],
         status_sha256=STATUS,
-        phases=[snapshot(states, names, days, i, ends) for i in range(HOLD)],
+        phases=reports,
     )
 
 
