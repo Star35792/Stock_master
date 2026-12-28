@@ -2,7 +2,7 @@
 
 import json
 from collections import Counter, defaultdict
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal as D
 from functools import lru_cache
@@ -13,6 +13,7 @@ from app.backtest.cash_dividend_tax import CashDividendTaxLedger
 from app.backtest.cash_fees import money
 from app.backtest.stock_scenario import ExDateEvent, StockExecutionStress, UnsettledStockAction
 from app.market.cash_trading import _ETF
+from scripts.ingest import collect_603883_distribution as issuer
 from scripts.research import (
     main_board_eligibility as scope,
     main_board_tax_account as legacy,
@@ -23,16 +24,39 @@ from scripts.research import (
 VERSION = "mixed_stock_actions_v1"
 EMPTY = frozenset()
 ZERO = D()
-SYMBOL = "603883.SH"
-EX_DATE = date(2024, 6, 27)
-SOURCE = "hithink_finance_dump"
-# The provider put the second row's 0.30 in the bonus field. Do not infer transfer terms.
-OVERLAP = (
-    (46142, SYMBOL, EX_DATE, "cash_dividend", D(".160000"), D("0E-8"), None, D("0E-8"),
-     D("0.000000"), None, SOURCE, None, None, None),
-    (46143, SYMBOL, EX_DATE, "mixed", D(".500000"), D(".30000000"), None, D("0E-8"),
-     D("0.000000"), None, SOURCE, None, None, None),
-)
+SYMBOL, EX_DATE, OVERLAP = issuer.SYMBOL, issuer.EX_DATE, issuer.OVERLAP
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Confirmed(replay.ReplayInputs):
+    distribution: issuer.Distribution
+
+
+def _terms(proof):
+    return ExDateEvent(
+        proof.cash_per_share, proof.transfer_ratio, "mixed", share_components_checked=True,
+    )
+
+
+def _overlay(inputs, proof):
+    """A copy for actual settlement only. Never change the panel or prior execution data."""
+    issuer.validate(proof)
+    dates = inputs.calendar[SYMBOL]
+    if (
+        proof.disclosed >= proof.record_date or proof.ex_date != EX_DATE
+        or proof.payment_date != EX_DATE or proof.listed_date != EX_DATE
+        or EX_DATE not in dates or not dates.index(EX_DATE)
+        or dates[dates.index(EX_DATE)-1] != proof.record_date
+        or not all(_quoted(inputs, (SYMBOL, d)) for d in (proof.record_date, EX_DATE))
+    ):
+        raise ValueError("uncertain 603883 record, quote or settlement chronology")
+    events = inputs.events.copy()
+    events[EX_DATE] = dict(events[EX_DATE])
+    events[EX_DATE][SYMBOL] = _terms(proof)
+    return _Confirmed(
+        inputs.quotes, inputs.calendar, inputs.marks, events, inputs.industries, inputs.audit,
+        inputs.suspended_days, distribution=proof,
+    )
 
 
 def _controls(con, inputs, days, names):
@@ -47,8 +71,6 @@ def _controls(con, inputs, days, names):
 
 def prepare(con, inputs, days, proof=None):
     """Check execution days only. A reviewed overlap remains unsupported absent issuer proof."""
-    if proof is not None:
-        raise ValueError("issuer evidence not yet supported")
     days = list(days)
     if not days or days != sorted(set(days)) or any(type(d) is not date for d in days):
         raise ValueError("invalid execution calendar")
@@ -74,6 +96,14 @@ def prepare(con, inputs, days, proof=None):
             checks.append(_controls(con, inputs, part, {SYMBOL}))
     overlap = dict(symbol=SYMBOL, ex_date=str(EX_DATE), ids=[r[0] for r in rows],
                    source_sha256=replay.digest(rows), resolved=False)
+    if proof is not None:
+        inputs = _overlay(inputs, proof)
+        overlap.update(
+            resolved=True, market_sha256=proof.sha256, evidence_sha256=proof.receipt.sha256,
+            disclosed=str(proof.disclosed), record_date=str(proof.record_date),
+            payment_date=str(proof.payment_date), listed_date=str(proof.listed_date),
+            cash_per_share=str(proof.cash_per_share), transfer_ratio=str(proof.transfer_ratio),
+        )
     return inputs, dict(
         observations=len(rows)+sum(r["observations"] for r in checks),
         sha256=replay.digest((days, checks, overlap)), overlap=overlap,
@@ -174,6 +204,16 @@ class Ledger:
         dividends, records, ordinary, audit = {}, {}, {}, []
         for s, event in sorted(events.items()):
             key = s, day
+            if key == (SYMBOL, EX_DATE):
+                if not isinstance(inputs, _Confirmed):
+                    raise UnsettledStockAction(f"unverified 603883 distribution {key}")
+                proof = inputs.distribution
+                if (
+                    event != _terms(proof) or not self._days
+                    or self._days[-1] != proof.record_date
+                ):
+                    raise UnsettledStockAction(f"unverified 603883 record balance {key}")
+                records[s] = proof.record_date
             if self.supplemental and key in inputs.suspended_days:
                 ledger.start(s, day, positions[s])
                 item = pending[s]
