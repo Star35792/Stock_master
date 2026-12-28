@@ -165,13 +165,18 @@ def preserve_panel(con, index, period):
     return table
 
 
-def prepare_study(con, store):
+def prepare_study(con, store, *, periods=PERIODS, inspect_regular=None):
     """Form the same independent fits, then expose the union of all test-day keys."""
+    if periods not in (PERIODS, ("earliest", *PERIODS)):
+        raise ValueError("unexpected continuity segments")
     slices, details = [], {}
     anchored, regular = [], []
+    regular_models = (*REGULAR, "long") if periods[0] == "earliest" else REGULAR
     baskets = {name: {} for name in ACCOUNTS}
+    for model in regular_models:
+        baskets.setdefault(f"regular_{model}", {})
     first_history = first_config = None
-    for i, label in enumerate(PERIODS):
+    for i, label in enumerate(periods):
         period = ref.PERIODS[label]
         history, control, days, config, candidates, daily = risk.prepare_period(
             con, store, period, attached=bool(i),
@@ -196,6 +201,7 @@ def prepare_study(con, store):
         for key, target in local.items():
             baskets[key].update(target)
         anchored.extend(windows)
+        regular_days, regular_fits = days, fits
         # Only the 410-day sample ends mid-cycle before another period.
         if regular and len(regular[-1].days) < ref.TEST:
             shift = ref.TEST - len(regular[-1].days)
@@ -205,6 +211,7 @@ def prepare_study(con, store):
             shifted, shifted_fits, _ = dual.make_paths(
                 con, offset_days, config, candidates, offset_daily,
             )
+            regular_days, regular_fits = offset_days, shifted_fits
             local = segment_targets(con, shifted, shifted_fits, sensitivity=False)
             regular = join_windows(
                 regular, shifted["split"][1], days[LONG_TRAIN:LONG_TRAIN+shift],
@@ -217,8 +224,12 @@ def prepare_study(con, store):
             )
         else:
             regular.extend(windows)
-        for name in REGULAR:
+        for name in regular_models:
             baskets[f"regular_{name}"].update(local[name])
+        if inspect_regular is not None:
+            details[label]["regular_check"] = inspect_regular(
+                con, label, regular_days, regular_fits,
+            )
         slices.append(preserve_panel(con, i, period))
         if control != replay.control_digest(con, history, period.end):
             raise ValueError("period control changed")

@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 139 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 140 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -148,5 +148,6 @@ note: >-
 | [`research/20261228-0136-stock-continuous-results.md`](research/20261228-0136-stock-continuous-results.md) | evidence | 2026-12-28 | — | 固定日历连续 1,610 日，v2 对照 +36.75%，双排序 +64.94%，风格版 +97.11%。固定日历最近 240 日风格版落后对照 10.51 个百分点。 |
 | [`research/20261228-0138-stock-earliest-stress.md`](research/20261228-0138-stock-earliest-stress.md) | evidence | 2026-12-28 | — | 更早 600 日压力测试暴露双排序高仓位风险。v2 对照 +15.68%，风格版 −20.75%。首轮长训练预热不足，原始参考场景五组均无成交。 |
 | [`research/20261228-0144-stock-schedule-stress.md`](research/20261228-0144-stock-schedule-stress.md) | evidence | 2026-12-28 | — | 近期 20 个调仓起点风格版有 18 个跑赢对照，实际盈利 8 个，收益中位数 −3.39%。分两批滚动的十种起点中位数 +2.42%。 |
+| [`research/20261228-0151-stock-exposure-protocol.md`](research/20261228-0151-stock-exposure-protocol.md) | decision | 2026-12-28 | — | 2,210 日固定日历重新撮合，分离模型拒绝、市场宽度、仓位上限和选股名单。规则在查看前期压力结果后制定。 |
 | [`research/20261228-0940-training-ic-v1-independent-review.md`](research/20261228-0940-training-ic-v1-independent-review.md) | analysis | 2026-12-28 | — | 用户独立复核 training_ic_v1 滚动回测（2025-12-30～2026-12-25，240 交易日）后给出的完整评价与优化建议。 取代 20261226-0747-training-ic-v1-oos-review.md 中的问题清单与优化优先级口径； 该旧文档的业绩复核数据仍然有效，故标 partially_superseded。 |
 | [`research/20261228-1054-training-ic-v2-implementation-and-replay.md`](research/20261228-1054-training-ic-v2-implementation-and-replay.md) | evidence | 2026-12-28 | — | training_ic_v2 选参口径落地（独立复核 B1/B2/B3）与门槛拒绝 30% 回退（B4）的实现、 契约测试与 recent 时段三组同驱动实跑对照。v1 逐字节冻结；产物仍 research_only， 不构成晋级依据。 |

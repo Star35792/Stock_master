@@ -437,6 +437,53 @@ def test_symbol_batches_preserve_fills_actions_retries_and_continuous_nav(
         portfolios.evaluate(con, path, periods, batch_size=1, checked_conflicts={})
 
 
+@pytest.mark.parametrize("missing_reference", [False, True])
+def test_budget_groups_share_only_price_inputs(replay_market, monkeypatch, missing_reference):
+    con, periods, _ = replay_market
+    con.execute("CREATE VIEW label_bars AS SELECT symbol,trade_date,amount FROM market.daily_bar")
+    if missing_reference:
+        con.execute("UPDATE market.daily_bar SET pre_close=NULL")
+    path = SelectionPath(signals=continuous_signals(con, periods, rank_buffer=False))
+    smaller = SelectionPath(signals=[
+        replace(s, target_weight=s.target_weight * Decimal(".30")) for s in path.signals
+    ])
+    options = dict(
+        batch_size=1, scenarios=(*portfolios.COSTS, "stored"), markets=None, include_equity=True,
+        measure_execution=lambda r: dict(fills=len(r.trades)),
+    )
+    paths = {"original": path, "smaller": smaller}
+    expected = {
+        k: portfolios.evaluate(con, p, periods, **options) for k, p in paths.items()
+    }
+    load = Mock(wraps=portfolios.batched_inputs)
+    monkeypatch.setattr(portfolios, "batched_inputs", load)
+    for signals in (
+        path.signals[:-1],
+        [replace(path.signals[0], target_weight=Decimal()), *path.signals[1:]],
+        [replace(path.signals[0], symbol="999999.SZ"), *path.signals[1:]],
+        [replace(path.signals[0], target_weight=Decimal("-0.1"))],
+        [*path.signals, path.signals[-1]],
+    ):
+        with pytest.raises(ValueError, match="budget"):
+            portfolios.evaluate_budgets(
+                con, {**paths, "bad": SelectionPath(signals=signals)}, periods, **options,
+            )
+    load.assert_not_called()
+    actual = portfolios.evaluate_budgets(con, paths, periods, **options)
+    load.assert_called_once()
+    assert actual == expected
+    assert actual["original"]["adjacent"]["trades_sha256"] != (
+        actual["smaller"]["adjacent"]["trades_sha256"]
+    )
+    if missing_reference:
+        assert actual["smaller"]["stored"]["blocked"] == "no fills"
+    reverse = portfolios.evaluate_budgets(con, dict(reversed(paths.items())), periods, **options)
+    assert reverse == expected and load.call_count == 2
+    actual["smaller"]["adjacent"]["status_audit"]["batches"].clear()
+    assert actual["original"] == expected["original"]
+    assert actual["smaller"]["stress"] == expected["smaller"]["stress"]
+
+
 @pytest.mark.parametrize("suspended", [True, False])
 def test_deferred_action_checks_fail_on_actual_exposure(replay_market, suspended):
     con, periods, _ = replay_market

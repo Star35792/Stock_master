@@ -3,7 +3,7 @@
 import argparse
 import json
 from collections import Counter, defaultdict
-from copy import copy
+from copy import copy, deepcopy
 from datetime import timedelta
 from decimal import Decimal
 
@@ -111,6 +111,63 @@ def capacity(con, trades):
     )
 
 
+def _scenario_terms(config, scenarios):
+    if not scenarios or len(set(scenarios)) != len(scenarios):
+        raise ValueError("expected distinct execution scenarios")
+    costs = {k: cost_terms(config, k) for k in scenarios}
+    reports = {
+        k: dict(fees={rate: terms[rate] for rate in FEE_RATES}, dividend_tax=tax)
+        for k, (terms, tax) in costs.items()
+    }
+    return costs, reports
+
+
+def _target_keys(path):
+    if not path.signals or any(s.target_weight < 0 for s in path.signals):
+        raise ValueError("expected nonnegative budget signals")
+    keys = [(s.signal_date, s.symbol, s.target_weight > 0) for s in path.signals]
+    if len({(d, s) for d, s, _ in keys}) != len(keys):
+        raise ValueError("duplicate budget signal")
+    return keys
+
+
+def evaluate_budgets(
+    con, paths, windows, *, markets, scenarios, batch_size, include_equity=False,
+    measure_execution=None,
+):
+    """Reuse frozen input quotes only for identical ordered targets and exits.
+
+    The lifetime of the shared object is one group on this connection. Each
+    account and scenario gets its own cost terms, policy copy, engine and ledger.
+    """
+    if not paths or not windows:
+        raise ValueError("empty budget group")
+    base = next(iter(paths.values()))
+    keys = _target_keys(base)
+    days = [d for w in windows for d in w.days]
+    validate_windows(windows, days)
+    dates = [d for w in windows for d in w.dates]
+    if (
+        list(dict.fromkeys(d for d, _, _ in keys)) != dates
+        or any(_target_keys(p) != keys for p in paths.values())
+    ):
+        raise ValueError("budget signals or exits changed")
+    config = windows[0].config
+    if any(w.config != config for w in windows):
+        raise ValueError("budget group requires a single execution contract")
+    costs = {name: _scenario_terms(config, scenarios) for name in paths}
+    inputs, inferred = batched_inputs(
+        con, base.signals, days, Decimal(config["slippage_bps"]), batch_size,
+    )
+    return {
+        name: _replay_scenarios(
+            con, path.signals, windows, inputs, inferred, *costs[name],
+            markets=markets, include_equity=include_equity, measure_execution=measure_execution,
+        )
+        for name, path in paths.items()
+    }
+
+
 def evaluate(
     con, path, windows, *, attribution_windows=None, checked_conflicts=None,
     include_legs=False, include_symbols=False, markets=None, scenarios=COSTS, batch_size=None,
@@ -120,15 +177,9 @@ def evaluate(
         raise ValueError("exposure analysis needs a reconciled stock ledger")
     signals = path.signals
     config = windows[0].config
-    if not scenarios or len(set(scenarios)) != len(scenarios):
-        raise ValueError("expected distinct execution scenarios")
+    costs, reports = _scenario_terms(config, scenarios)
     if "stored" in scenarios and checked_conflicts is not None:
         raise ValueError("stored bands cannot be replaced by checked conflicts")
-    costs = {k: cost_terms(config, k) for k in scenarios}
-    reports = {
-        k: dict(fees={rate: terms[rate] for rate in FEE_RATES}, dividend_tax=tax)
-        for k, (terms, tax) in costs.items()
-    }
     if not signals:
         for row in reports.values():
             row["blocked"] = "no accepted training windows"
@@ -151,10 +202,27 @@ def evaluate(
         inferred = inferred.with_checked_conflicts(
             checked_conflicts, inputs.quotes, inputs.events, days
         )
+    return _replay_scenarios(
+        con, signals, windows, inputs, inferred, costs, reports,
+        attribution_windows=attribution_windows, checked_conflicts=checked_conflicts,
+        include_legs=include_legs, include_symbols=include_symbols, markets=markets,
+        include_equity=include_equity, measure_execution=measure_execution,
+    )
+
+
+def _replay_scenarios(
+    con, signals, windows, inputs, inferred, costs, reports, *, markets, include_equity,
+    measure_execution, attribution_windows=None, checked_conflicts=None,
+    include_legs=False, include_symbols=False,
+):
+    days = [d for w in windows for d in w.days]
     suspended_hash = replay.digest(sorted(inputs.suspended_days))
     for scenario, (terms, tax) in costs.items():
         record = reports[scenario]
         policy = copy(inputs.audit if scenario == "stored" else inferred)
+        # Only the small evidence trees leave this function. Keep them independent
+        # even on blocked paths. The large validated market maps stay read-only.
+        policy.evidence = deepcopy(policy.evidence)
         policy.slippage = Decimal(terms["slippage_bps"]) / 10000
         record.update(suspended_days_sha256=suspended_hash, status_audit=policy.evidence)
         try:
