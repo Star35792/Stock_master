@@ -179,7 +179,8 @@ def compact(report):
     return row
 
 
-def run(periods=PERIODS, *, summary=False):
+def replay_periods(periods, compare_period, policy, summary, omit):
+    """Bind every comparison to the same verified release and research-only flags."""
     store = replay.WarmLayerStore()
     files = replay.verified_files(store, ref.RELEASE)
     results = {}
@@ -187,13 +188,13 @@ def run(periods=PERIODS, *, summary=False):
         with duckdb.connect(config={
             "threads": 4, "memory_limit": "5GB", "max_temp_directory_size": "0B",
         }) as con:
-            result = compare(con, store, ref.PERIODS[name])
+            result = compare_period(con, store, ref.PERIODS[name])
         if summary:
             result["accounts"] = {
                 k: {s: compact(row) for s, row in reports.items()}
                 for k, reports in result["accounts"].items()
             }
-            for key in ("v2_windows", "long_windows", "comparisons"):
+            for key in omit:
                 del result[key]
         results[name] = result
     if files != replay.verified_files(store, ref.RELEASE):
@@ -201,10 +202,16 @@ def run(periods=PERIODS, *, summary=False):
     return dict(
         research_only=True, pit_verified=False, tradability_verified=False,
         survivorship_bias_resolved=False, unmodeled_equity_conversion=True,
-        policy="gate_effects_v1", seed_contract_run=94, factor_version=VERSION,
+        policy=policy, seed_contract_run=94, factor_version=VERSION,
         release=ref.RELEASE, market_sha256=replay.digest(files),
         status_policy=ref.STATUS_POLICY, adjacent_policy=ADJACENT_SCENARIO_VERSION,
         band_rule_version=ref.BAND_RULE_VERSION, periods=results,
+    )
+
+
+def run(periods=PERIODS, *, summary=False):
+    return replay_periods(
+        periods, compare, "gate_effects_v1", summary, ("v2_windows", "long_windows", "comparisons"),
     )
 
 
