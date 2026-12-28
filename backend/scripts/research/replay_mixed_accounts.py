@@ -59,7 +59,26 @@ def verify_plan():
         raise ValueError("unreviewed account plan")
 
 
-def replay(h, *, names, queues, proof, progress=None, book_class=None):
+def _eligible(market, extra):
+    """Recheck close-time permission and industry for every extra positive stock."""
+    checked = set()
+    for queue in extra.values():
+        for pick in queue:
+            s = pick.symbol
+            if s in checked:
+                if market.industry(s) != pick.industry:
+                    raise ValueError("conflicting extra stock labels")
+                continue
+            if (
+                s in ledger.funds.INDUSTRIES or not market.record(s)[1]
+                or market.industry(s) != pick.industry
+            ):
+                raise ValueError("changed extra stock status or industry")
+            checked.add(s)
+    return extra
+
+
+def replay(h, *, names, queues, proof, progress=None, book_class=None, extra_stocks=None):
     """Read every batch once. All windows have independent shares, orders, tax and cash."""
     verify_plan()
     issuer = distribution.load_distribution()
@@ -75,7 +94,11 @@ def replay(h, *, names, queues, proof, progress=None, book_class=None):
     def required():
         return set().union(*(b.required() for group in (continuous, rolling) for b in group))
 
-    for batch in venue.batches(h, required, start=days[0], distribution=issuer):
+    if extra_stocks is not None and list(extra_stocks) != days:
+        raise ValueError("unexpected additional stock calendar")
+    for batch in venue.batches(
+        h, required, start=days[0], distribution=issuer, extra_stocks=extra_stocks,
+    ):
         markets.append(batch.proof)
         for day in batch.days:
             if day != days[i]:
@@ -83,7 +106,11 @@ def replay(h, *, names, queues, proof, progress=None, book_class=None):
             if i % BLOCK == 0:
                 rolling = accounts(h, names, trace=i+BLOCK == len(days), **options)
             market = batch.day(day)
-            candidates = queues(*h.tape[day], h.panel[day])
+            if extra_stocks is None:
+                candidates = queues(*h.tape[day], h.panel[day])
+            else:
+                extra = _eligible(market, extra_stocks[day])
+                candidates = queues(*h.tape[day], h.panel[day], extra)
             if tuple(candidates) != names:
                 raise ValueError("unexpected policy names")
             for group in (continuous, rolling):

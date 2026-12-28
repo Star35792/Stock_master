@@ -286,7 +286,7 @@ def _batch(con, h, pool, ds, previous, extras, distribution):
     return Batch(pool, inputs, policy, facts, h.funds, h.limits, ds, proof, halts)
 
 
-def batches(h, carried, *, start, distribution=None):
+def batches(h, carried, *, start, distribution=None, extra_stocks=None):
     """Stream bounded blocks including the preceding reference close and all open orders."""
     ref, scope = paired.ref, paired.ranks.scope
     if start not in h.days[-SAMPLE:]:
@@ -315,7 +315,13 @@ def batches(h, carried, *, start, distribution=None):
             lo, end = h.days.index(max(start, period.start)), h.days.index(period.end)+1
             for i in range(lo, end, STEP):
                 ds = h.days[i:min(i+STEP, end)]
-                yield _batch(con, h, pool, ds, h.days[i-1], carried(), distribution)
+                symbols = carried()
+                if extra_stocks is not None:
+                    # Expand only this batch's input set. Never add future candidates to a decision.
+                    symbols = symbols.union(
+                        p.symbol for d in ds for queue in extra_stocks[d].values() for p in queue
+                    )
+                yield _batch(con, h, pool, ds, h.days[i-1], symbols, distribution)
             if (
                 replay.control_digest(con, period.history, period.end) != control
                 or scope.catalog(con).sha256 != pool.sha256
