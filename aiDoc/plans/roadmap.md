@@ -116,7 +116,7 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 
 [训练拒绝后的持仓处理](../research/20261228-0410-rejection-action-comparison.md)分步降仓三胜两负，在原六窗加深回撤。[五万元开盘定量](../research/20261228-0537-small-stock-capital.md)核对整手、最低佣金与板块，缩席未稳定降回撤。
 
-[调仓边界与零费用](../research/20261228-0422-rejection-boundary.md)复核 30 对，去稳量均降低换手，收益优势依赖时期。[平移起点](../research/20261228-0446-rejection-calendar-phases.md)后 82 对全部减换手，56 对提高收益。[零股压力](../research/20261228-0450-fractional-grant-sensitivity.md)保留严格阻断。
+[调仓边界与零费用](../research/20261228-0422-rejection-boundary.md)复核 30 对，去稳量均降低换手，收益优势依赖时期。[平移起点](../research/20261228-0446-rejection-calendar-phases.md)后 82 对全部减换手，56 对提高收益。[零股压力](../research/20261228-0450-fractional-grant-sensitivity.md)保留严格阻断。[停牌递延估算](../research/20261228-0545-stock-suspended-settlement.md)扩至 100 对，回撤仅 53 对改善。
 
 [训练标签断档与成交时点](../research/20261228-0442-stock-label-continuity.md)检出 69,772 个中途断档，采用开盘标签后另有三窗转为拒绝。[名单与预算分解](../research/20261228-0453-stock-label-attribution.md)显示两者方向并不固定。
 

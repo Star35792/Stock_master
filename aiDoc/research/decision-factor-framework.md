@@ -46,7 +46,7 @@
 
 [拒绝后的指令对照](20261228-0410-rejection-action-comparison.md)分开检验保留旧目标、暂停指令和分步降仓。[五万元诊断](20261228-0537-small-stock-capital.md)区分整手、最低佣金与板块。
 
-[排序边界与费用](20261228-0422-rejection-boundary.md)对两组同步替换末两席，避免择优截点。[起点平移](20261228-0446-rejection-calendar-phases.md)检验同日历下的换手与收益。[送转零股](20261228-0450-fractional-grant-sensitivity.md)单列取整影响。
+[排序边界与费用](20261228-0422-rejection-boundary.md)对两组同步替换末两席，避免择优截点。[起点平移](20261228-0446-rejection-calendar-phases.md)检验同日历下的换手与收益。[送转零股](20261228-0450-fractional-grant-sensitivity.md)单列取整影响。[停牌递延](20261228-0545-stock-suspended-settlement.md)仅作估算。
 
 [训练标签对照](20261228-0442-stock-label-continuity.md)区分首尾有价、区间连续和次日开盘收益。[名单与预算](20261228-0453-stock-label-attribution.md)分列交互项。
 
