@@ -325,10 +325,11 @@ def paired_results(accounts):
     return rows
 
 
-def compare(
+def prepare_panel(
     con, store, period, *, selection_policy="training_ic_v1",
-    ic_horizon=None, min_ic_observations=None, gate_fallback="exit",
+    ic_horizon=None, min_ic_observations=None,
 ):
+    """Bind the common training evidence before building any counterfactual accounts."""
     replay.prepare_market(con, store, RELEASE, period.history, period.end)
     control = replay.control_digest(con, period.history, period.end)
     reference = replay.reference_days(con)
@@ -348,6 +349,17 @@ def compare(
     # The final training close is the last possible label, even for a short final test.
     last_refit = TRAIN + (period.sessions - 1) // TEST * TEST
     evidence = daily_ics(con, days[0], days[last_refit - 1], horizon=policy.ic_horizon)
+    return control, config, candidates, days, policy, evidence, ambiguous
+
+
+def compare(
+    con, store, period, *, selection_policy="training_ic_v1",
+    ic_horizon=None, min_ic_observations=None, gate_fallback="exit",
+):
+    control, config, candidates, days, policy, evidence, ambiguous = prepare_panel(
+        con, store, period, selection_policy=selection_policy, ic_horizon=ic_horizon,
+        min_ic_observations=min_ic_observations,
+    )
     windows, decisions, paths = make_paths(
         con, days, config, candidates, evidence, policy, gate_fallback
     )
