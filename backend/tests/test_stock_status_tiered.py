@@ -160,6 +160,80 @@ def test_untrusted_or_suspect_bar_stays_blocked(con):
     assert scenario.status[SYMBOL, DAYS[2]] == "unknown"
 
 
+def test_session_between_observation_and_execution_must_be_clear(con):
+    # Own pre_close is available, so every unknown day would otherwise chain
+    # straight from the day-0 observation.
+    stored, bars = build(con, [(0, "normal")], drop_reference=False)
+    assert tiered(stored, bars).evidence["provisional"] == 4
+    # A contradicting ST mark on day 2 blocks day 2 itself and day 3 after it.
+    bars[SYMBOL, DAYS[2]].special_treatment_status = "ST"
+    scenario = tiered(stored, bars)
+    assert scenario.status[SYMBOL, DAYS[1]] == "provisional_normal"
+    assert scenario.status[SYMBOL, DAYS[2]] == "unknown"
+    assert scenario.status[SYMBOL, DAYS[3]] == "unknown"
+    assert scenario.status[SYMBOL, DAYS[4]] == "unknown"
+    # An untrusted bar in between blocks the same way.
+    stored, bars = build(con, [(0, "normal")], drop_reference=False)
+    bars[SYMBOL, DAYS[2]].quality_status = "suspect"
+    scenario = tiered(stored, bars)
+    assert [scenario.status[SYMBOL, d] for d in DAYS[1:]] == [
+        "provisional_normal", "unknown", "unknown", "unknown",
+    ]
+    # A missing bar (e.g. a suspended session dropped from the quotes) also
+    # means the status may have changed in between.
+    stored, bars = build(con, [(0, "normal")], drop_reference=False)
+    del bars[SYMBOL, DAYS[2]]
+    scenario = tiered(stored, bars)
+    assert scenario.status[SYMBOL, DAYS[3]] == "unknown"
+    assert scenario.status[SYMBOL, DAYS[4]] == "unknown"
+
+
+def test_gap_scan_interacts_with_lookback_limit_and_carried_st(con):
+    stored, bars = build(con, [(0, "normal")], drop_reference=False)
+    bars[SYMBOL, DAYS[1]].special_treatment_status = "ST"
+    # Day 2 is within two sessions of the observation, but day 1 in between
+    # contradicts the carried normal state, so it cannot be provisioned.
+    bounded = stored.with_adjacent_closes(bars, {}, DAYS).with_tiered_status(
+        bars, {}, DAYS, max_lookback_sessions=2,
+    )
+    assert bounded.status[SYMBOL, DAYS[2]] == "unknown"
+    # Carried ST: an intermediate bar explicitly marked normal contradicts it.
+    stored, bars = build(con, [(0, "st")], drop_reference=False)
+    bars[SYMBOL, DAYS[1]].special_treatment_status = "normal"
+    scenario = tiered(stored, bars)
+    assert [scenario.status[SYMBOL, d] for d in DAYS[1:]] == ["unknown"] * 4
+
+
+def test_observation_on_a_non_session_still_provisions_and_scans_next_session(con):
+    saturday = DAYS[0] - timedelta(days=2)
+    sessions = [saturday - timedelta(days=1), *DAYS]  # Friday, then Mon-Fri
+    con.execute(
+        "INSERT INTO control.market.security_status_event VALUES (?,?,?,'baostock',1)",
+        [SYMBOL, saturday, "normal"],
+    )
+    bars = {
+        (b.symbol, b.trade_date): b
+        for b in WarmResearchReadRepository(con).list_daily_bars(
+            start_date=DAYS[0], end_date=DAYS[-1], adjust_type="none", symbols=[SYMBOL],
+            enrich_price_limits=False,
+        )
+    }
+    # The observation precedes the bar range, so the audit calendar must reach it.
+    stored = StatusAudit(con, {SYMBOL: sessions}, {}, Decimal(2), stored_quotes=bars)
+    scenario = stored.with_adjacent_closes(bars, {}, sessions).with_tiered_status(
+        bars, {}, sessions,
+    )
+    assert scenario.evidence["provisional"] == 5
+    assert scenario.status[SYMBOL, DAYS[0]] == "provisional_normal"
+    assert scenario.status[SYMBOL, sessions[0]] == "unknown"  # before the observation
+    bars[SYMBOL, DAYS[0]].special_treatment_status = "ST"
+    scenario = stored.with_adjacent_closes(bars, {}, sessions).with_tiered_status(
+        bars, {}, sessions,
+    )
+    # DAYS[0] is the first session after the observation: it is scanned.
+    assert scenario.status[SYMBOL, DAYS[1]] == "unknown"
+
+
 def test_enriched_limits_never_override_the_carried_state_rule(con):
     # The compare replay enriches every bar with limit_up/limit_down derived
     # from the bar's own (empty) treatment mark before tiering. A carried ST

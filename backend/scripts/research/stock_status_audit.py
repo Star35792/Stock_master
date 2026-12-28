@@ -277,8 +277,10 @@ class StatusAudit(AShareTradabilityPolicy):
           band), ST -> ``provisional_st`` (sells only, no buys);
         * a prior suspended / conflict / unknown observation, a same-day
           observation with incomplete lineage, a same-day bar treatment mark
-          that contradicts the carried state, or a missing / untrusted bar all
-          stay blocked (fail-closed);
+          that contradicts the carried state, an untrusted / suspended /
+          contradicting bar on any session between the observation and the
+          execution day, or a missing / untrusted bar all stay blocked
+          (fail-closed);
         * every provisional band is labelled ``provisional_<kind>`` and the
           reclassification is hashed, so fills remain attributable.
 
@@ -337,10 +339,27 @@ class StatusAudit(AShareTradabilityPolicy):
                 # suspended / conflict / unknown / delisted carry no privilege.
                 continue
             treatment = (bar.special_treatment_status or "").strip().lower()
-            if treatment and treatment not in (
+            allowed = (
                 {"normal", "none"} if provisional == _PROVISIONAL_NORMAL
                 else {"st", "*st", "star_st"}
-            ):
+            )
+            if treatment and treatment not in allowed:
+                continue
+            # Every session between the observation and the execution day must
+            # itself be a trusted, traded bar whose treatment mark agrees with
+            # the carried state; a suspension (bar absent or flagged) or a
+            # contradicting mark in between means the status may have changed.
+            gap_clear = True
+            for session in sessions[bisect_right(sessions, obs_date):index]:
+                mid = quotes.get((symbol, session))
+                if (
+                    mid is None or mid.is_suspended or mid.is_suspect
+                    or mid.quality_status != "trusted"
+                    or ((mid.special_treatment_status or "").strip().lower() not in {"", *allowed})
+                ):
+                    gap_clear = False
+                    break
+            if not gap_clear:
                 continue
             reference_bar = bar
             reference = "own_pre_close"

@@ -27,7 +27,7 @@ note: >-
 | `ST` 携带 | → `provisional_st`：只卖不买；带 = ST 推断带（主板 ±5%） |
 | 参考价 | 优先 bar 自身 `pre_close`；缺失时取前一 session 可信 bar 的 `close`（`own_pre_close` / `prior_close` 记入证据） |
 | 存储带 | 仅当构造审计时的快照本身带 `limit_up/limit_down` 才用 `stored_unverified`；enrich 合成的 limit 一律清空后按携带状态重新推导 |
-| fail-closed 阻断 | 当日 bar 停牌 / `is_suspect` / 非 `trusted`；当日 `special_treatment_status` 与携带状态矛盾；更早观察为 suspended / conflict / unknown / delisting / unlisted；**当日存在血缘不完整的观察**；参考价缺失且前一日 bar 不可信；回看超窗；会话序列无序 |
+| fail-closed 阻断 | 当日 bar 停牌 / `is_suspect` / 非 `trusted`；当日 `special_treatment_status` 与携带状态矛盾；**观察日所在会话之后、执行日之前的每个会话都必须有可信、未停牌、标记不矛盾的 bar**（中间 bar 缺失 ≈ 中间曾停牌，一律不提级）；更早观察为 suspended / conflict / unknown / delisting / unlisted；**当日存在血缘不完整的观察**；参考价缺失且前一日 bar 不可信；回看超窗；会话序列无序 |
 | 证据 | `scenario_policy=tiered_provisional_status_v1`、`provisional` 计数、`provisional_sha256`（对 `(key, obs_date, obs_state, kind, reference)` 全量哈希）、`inputs_sha256`、`fill_band_origins["provisional_status"]` |
 | 无变更时 | 返回相邻场景对象本身（`scenario_policy` 仍为 adjacent） |
 | 资格标记 | `research_only=true`、`pit_verified=false`、`tradability_verified=false`（状态观察为事后采集，前推不证明时点可交易性） |
@@ -39,12 +39,14 @@ note: >-
 | 文件 | 变更 |
 | --- | --- |
 | `backend/scripts/research/stock_status_audit.py` | `_read_status` 新增 `history` 副产物（每证券按日序的 `(trade_date, usable_state)`，不完整观察记为 `unknown`；不进入 status map 与 observation digest）；`StatusAudit.__init__` 记录 `stored_limit_keys`；新增 `with_tiered_status()`；`check()`/`_limits()`/`report()` 识别 provisional 状态与来源。 |
-| `backend/scripts/research/compare_stock_risk_filters.py` | `evaluate()` 新增 `("tiered", tiered)` 对照组；`run()` 顶层写入 `tiered_status_policy`、`band_rule_version`。 |
-| `backend/tests/test_stock_status_tiered.py` | 11 个契约测试：提级与带、ST 只卖、suspended/conflict/缺观察/不完整血缘保持阻断、回看窗口边界、停牌与矛盾标记、不可信 bar、前置条件与无序会话、无 unknown 时原样返回、引擎成交归因、enrich 后仍按携带状态推导。 |
+| `backend/scripts/research/compare_stock_risk_filters.py` | `evaluate()` 新增 `("tiered", tiered)` 对照组；`run()` 顶层写入 `tiered_status_policy`、`band_rule_version`；`compare()` 结果新增逐账户 `tiered_provisional` 计数（不进入任何哈希，`--summary` 下可见）。 |
+| `backend/tests/test_stock_status_tiered.py` | 14 个契约测试：提级与带、ST 只卖、suspended/conflict/缺观察/不完整血缘保持阻断、回看窗口边界、停牌与矛盾标记、不可信 bar、**区间中间 bar 的矛盾/不可信/缺失阻断、与回看上限的交互、携带 ST 遇 normal 标记、非交易日观察**、前置条件与无序会话、无 unknown 时原样返回、引擎成交归因、enrich 后仍按携带状态推导。 |
 
 本轮修复的三个缺陷：①测试脚手架空列表 `executemany`；②当日存在不完整血缘观察时仍用更早观察提级；③**compare 路径下 enrich 合成的 `limit_up/limit_down` 被当作存储带**，使 `provisional_st` 拿到 ±10% 而非 ±5% 且标签误报 `stored_unverified`（独立复核 P1）。另修正测试中 provisional_normal 带期望（±5% → ±10%，依据 `app/market/price_limit.py` 主板规则）。
 
-验证：ruff 通过；直接受影响 8 个测试文件 115 用例通过；全量后端门禁 2897 passed / 3 skipped（constructor 最终改动后以受影响子集复验）。
+第二次独立复核（区间扫描规则）：有条件通过、无 P0、P2 级；P1 为本文档同步（已完成）。复核确认切片 `sessions[bisect_right(sessions, obs_date):index]` 恰好覆盖观察日会话之后、执行日之前的全部会话，`obs_date` 为非交易日时回看距离与扫描范围同向保守，扫描长度受回看上限约束，阻断无法经链式提级绕过（回看只读真实观察、不读 provisional 状态）。
+
+验证：ruff 通过；直接受影响 8 个测试文件 118 用例通过；全量后端门禁 2897 passed / 3 skipped（首版，constructor 最终改动后以受影响子集复验）。
 
 ## 4. 实跑对照（recent 时段，v1-exit）
 
@@ -77,7 +79,8 @@ stored 带分布：`missing_reference` 20,851 / 27,829 键（75.0%）、`stored_
 
 1. **该时段的 unknown 不是零星缺观察日，而是整段从未被观察的证券。** 58,370 个无当日观察的 bar 日没有一个存在更早观察，分层回看按设计零提级。场景在本样本上对成交与收益**没有影响**；tiered 的价值在于为"状态观察有缺口但非全程缺失"的时段提供可归因的敏感性工具，而非改善本段结果。
 2. **stored→adjacent 的 0→233 笔差距来自价格带参考价，不来自状态。** stored 的 120 次阻断中 118 次是 `limits:missing_reference`，仅 2 次是 `status:unknown`；27,829 个键中 75% 缺 `pre_close`。A2（恢复原始价带/前收）仍是缩小执行口径差距的主线，状态分级不是。
-3. **当日 ST 矛盾门的实际覆盖有限。** 约 47% 的 bar `special_treatment_status` 为 NULL，矛盾门只对剩余 53% 生效；携带区间内（观察日与执行日之间）的中间 bar 也未扫描。在状态观察覆盖率高的时段这两点影响很小，但解读 provisional 成交时必须计入。
+3. **ST 矛盾门的实际覆盖有限。** 约 47% 的 bar `special_treatment_status` 为 NULL，矛盾门（执行日与区间中间 bar）只对剩余 53% 生效。在状态观察覆盖率高的时段影响很小，但解读 provisional 成交时必须计入。
+   **设计取向**：观察日与执行日之间只要有一个会话缺 bar（≈ 中间曾停牌）、不可信或标记矛盾，一律不提级。A 股"停牌后复牌即实施风险警示"是状态变更的高发路径，而复牌 bar 的标记又有近半为空，"复牌 bar 标记 normal"不是可靠证据；少提级的偏差方向是低估而非高估 A2 效应，且本场景为 research_only 敏感性对照。这是有意为之的 fail-closed 取向，不应作为缺陷"修复"。
 4. **非 PIT。** `security_status_event` 由 BaoStock 日频回采，是事后状态；前推不构成时点可交易性证明，`tradability_verified` 保持 false。
 5. **资格标记未变**：`research_only=true`，`pit_verified` / `tradability_verified` / `survivorship_bias_resolved` 均 false；门槛状态不受本轮影响。
 
@@ -85,12 +88,13 @@ stored 带分布：`missing_reference` 20,851 / 27,829 键（75.0%）、`stored_
 
 - **分级/触发**：回测执行假设变更，命中评审协议 §1 第 33/34 条。
 - **独立复核**：金融行业专家（子代理）→ **有条件通过**；无 P0；P1「enrich 合成带冒充存储带」已关闭并补契约测试；`_read_status` 的 `history` 副作用、compare 接入交互、fail-closed 清单逐项核对通过。P2 三项见 §8。
+- **第二次独立复核（区间扫描规则，同一角色对新 diff）**：**有条件通过**，无 P0，风险 P2；P1 为本文档同步（已关闭）。切片边界、非交易日观察、回看上限交互、链式绕过、副作用范围与产物一致性逐项核对通过；"中间停牌一律不提级"被判定为可接受的 fail-closed 取向。
 - **金融硬检查**：血缘（release + 四项哈希与基线一致）✓；时点（非 PIT，显式声明）✓ 附声明 4；复权/公司行为（沿用既有引擎）✓；精度（全 Decimal）✓；回测假设（场景独立标签、默认参数不变）✓；复现审计（`provisional_sha256` / `inputs_sha256`）✓；模拟推演边界（research_only）✓。
 
 ## 8. 遗留（后续候选，不阻塞）
 
-- P2-1：携带区间内中间 bar 的 ST/停牌矛盾扫描；核实并记录各时段 `special_treatment_status` 非空率。
-- P2-2（已部分完成）：参考价来源已记入 `changed`；可再把 `tiered_applied` / 各时段 `provisional` 计数提到 `run()` 顶层，避免无变更时 `tiered` 组标签名不副实。
+- 已关闭（2026-12-28 第二次复核后）：P2-1 区间中间 bar 矛盾/不可信/缺失扫描已落地并补测试；P2-2 的 `tiered_provisional` 逐账户计数已加入 `compare()` 结果。区间扫描后的实跑产物 `20261228-1700-tiered-gap-v1-exit-recent.json` 与 `20261228-1540-tiered-v1-exit-recent.json` 除新增字段外逐字节相同，九账户 `tiered_provisional` 全为 0。
+- 空标记下的间接矛盾（第二次复核 P2-2，既有行为）：执行日 bar 若带真实存储带，直接沿用 `stored_unverified` 而不校验带宽与携带状态是否一致（主板携带 normal 却配 ±5% 存储、或携带 ST 却配 ±10%）；可视为矛盾阻断或至少记入证据。
 - P2-3：`fill_band_origins` 为新增报告字段（严格场景亦含），历史 `audit_sha256` 不可与之直接比对；仓内无硬编码摘要，但跨运行比较需按字段集对齐。
 - 复核建议的统计量：主板 `provisional_normal` 成交中 open 涨幅 ≥ +5% 的笔数（真实为 ST 时不可成交的上界）。本时段无 provisional 成交，待有提级的时段再补。
 

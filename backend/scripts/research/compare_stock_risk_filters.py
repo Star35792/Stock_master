@@ -369,6 +369,11 @@ def compare(
         evidence_sha256=replay.digest({k: list(v.items()) for k, v in evidence.items()}),
         comparison_complete=all(r["adjacent"].get("no_fills") is False for r in reports.values()),
         comparison=paired_results(reports),
+        # Provisional keys per account; 0 means tiered equals adjacent there.
+        tiered_provisional={
+            name: ((r["tiered"].get("status_audit") or {}).get("provisional") or 0)
+            for name, r in reports.items()
+        },
         ambiguous_actions=ambiguous, windows=decisions, accounts=reports,
     )
 
