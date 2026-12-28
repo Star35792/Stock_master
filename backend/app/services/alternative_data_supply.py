@@ -81,6 +81,15 @@ DEFAULT_MIN_EXPECTED_ROWS = 1
 DATASET_SUPPLY_REGISTRY: dict[str, DatasetSupplySpec] = {
     spec.dataset: spec
     for spec in (
+        DatasetSupplySpec(
+            dataset="csi300_total_return_history_v1",
+            factor_family=None,
+            endpoint="csindex /csindex-home/perf/index-perf",
+            min_expected_rows=2210,
+            pit_semantics=PitSemantics.HISTORY_SERIES,
+            status=SupplyStatus.CONNECTED,
+            notes="H00300 固定区间全收益收盘，仅作事后基准。逐日验证，不接因子或日更。",
+        ),
         # ---- 同花顺情绪族（实测端点可用）----
         DatasetSupplySpec(
             dataset="limit_up_pool",

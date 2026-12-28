@@ -145,6 +145,8 @@ API / Factor / Strategy / Backtest
 
 ## 6. 关键约束
 
+[全收益收盘专用路径](../data/20261228-0310-csi300-total-return-contract.md)从 raw 原件和可信日历、价格对照生成独立历史序列。只作事后比较，不填充日线或参与因子。
+
 ### 6.1 数据源不允许直接写 market
 
 任何外部来源必须先进入 `raw`，再经过清洗和校验后进入 `market`。

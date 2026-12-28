@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 数据、规划及其他主题
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 37 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 38 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -29,6 +29,7 @@ note: >-
 | [`data/20261228-0012-csi300-price-coverage.md`](data/20261228-0012-csi300-price-coverage.md) | evidence | 2026-12-28 | — | 沪深 300 价格指数历史补缺及原记录一致性。仅用于回测后对照，不提供全收益或时点认证。 |
 | [`data/20261228-0114-csi300-earliest.md`](data/20261228-0114-csi300-earliest.md) | evidence | 2026-12-28 | — | 事后对照用沪深 300 价格指数向前补 600 日，原 1,610 日全列摘要不变。单源历史不构成当时可见性认证。 |
 | [`data/20261228-0116-stock-close-crosscheck.md`](data/20261228-0116-stock-close-crosscheck.md) | evidence | 2026-12-28 | — | 近期 12 个调仓次日的全市场独立回包抽查。52,030 个同价量额、无自身参考的键全部匹配上一交易日收盘，未写入行情。 |
+| [`data/20261228-0310-csi300-total-return-contract.md`](data/20261228-0310-csi300-total-return-contract.md) | decision | 2026-12-28 | — | 独立发布 H00300 历史收盘，仅供事后研究。固定原件、交易日历、价格对照、逐日来源和金额精度。执行结果另记。 |
 | [`plans/20261119-1014-operations-recovery-and-index-consistency.md`](plans/20261119-1014-operations-recovery-and-index-consistency.md) | decision | 2026-11-19 | — | — |
 | [`plans/20261119-1448-agent-recovery-and-evidence.md`](plans/20261119-1448-agent-recovery-and-evidence.md) | decision | 2026-11-19 | — | 智能体第四阶段：有限只读重试、精确确认身份查询、原产物绑定及受控恢复。 已整合第二/第三阶段稳定源；默认写关闭，生产全流程仍留到第五阶段。 |
 | [`plans/20261120-0748-agent-result-evidence-and-full-flow.md`](plans/20261120-0748-agent-result-evidence-and-full-flow.md) | decision | 2026-11-20 | — | 智能体第五阶段：写后复查实际产物、事实/缺失/推断三分离、执行观察注入解释上下文， 以及前端结果证据面板与原页面详情入口。默认写关闭；真实模型与浏览器全流程验收留待最后执行。 |
