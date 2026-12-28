@@ -112,7 +112,7 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 
 [价带遮盖检验](../data/20261228-0354-stock-band-masking.md)在 8,436 对中发现 805 对差异，保留推算与原始场景并列。[成交逐笔复核](../data/20261228-0428-stock-inferred-fill-audit.md)记录 51 个待补证券日。
 
-[回退因子消融](../research/20261228-0403-rejection-factor-ablation.md)去稳量后五段换手下降，四段净收益上升，全截面预测未改善。
+[回退因子消融](../research/20261228-0403-rejection-factor-ablation.md)去稳量后五段换手下降，四段净收益上升，全截面预测未改善。[前 20 名对照](../research/20261228-0512-rejection-top-selection.md)在 43 个完整日期的均差为 +0.48 个百分点，区间跨零。
 
 [训练拒绝后的持仓处理](../research/20261228-0410-rejection-action-comparison.md)分步降仓三胜两负，在原六窗加深回撤。
 

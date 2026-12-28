@@ -42,7 +42,7 @@
 
 [前收推算核验](../data/20261228-0354-stock-band-masking.md)复现 v2 降仓账户，区分有已存价带的 95 笔和依赖推算的 299 笔。[收据核对](../data/20261228-0428-stock-inferred-fill-audit.md)单列量额差与缺口。
 
-[拒绝窗逐项归零](20261228-0403-rejection-factor-ablation.md)保留三列覆盖，区分换手、成本与全截面预测。
+[拒绝窗逐项归零](20261228-0403-rejection-factor-ablation.md)保留三列覆盖，区分换手、成本与全截面预测。[头部选股](20261228-0512-rejection-top-selection.md)固定名单后核对独有股票与缺失。
 
 [拒绝后的指令对照](20261228-0410-rejection-action-comparison.md)分开检验保留旧目标、暂停指令和分步降仓。
 
