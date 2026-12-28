@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from decimal import Decimal as D
 from types import SimpleNamespace as Row
 
+import duckdb
 import pytest
 
 from app.backtest.stock_scenario import ExDateEvent, UnsettledStockAction
@@ -22,8 +23,8 @@ CASH = ExDateEvent(D(1), D(), "cash_dividend")
 NONE = mixed.suspension.Sources({}, {}, "empty")
 
 
-def market(events=None, *, halted=(), days=DAYS):
-    calendar = {s: [d for d in days if (s, d) not in halted] for s in (S, T)}
+def market(events=None, *, halted=(), days=DAYS, symbols=(S, T)):
+    calendar = {s: [d for d in days if (s, d) not in halted] for s in symbols}
     bars = {
         (s, d): Row(
             symbol=s, trade_date=d, security_type="stock", adjust_type="none",
@@ -324,3 +325,81 @@ def test_previous_real_mark_before_suspension_is_kept_for_later_ex_day():
     assert book.summary()["net_cash"] == D("60.02")
     assert book.summary()["tax"]["days"] == 5
     assert book.summary()["examples"][1]["prior_close"] == D(10)
+
+
+
+X, EX = mixed.SYMBOL, mixed.EX_DATE
+WINDOW = [EX+timedelta(days=i) for i in (-1, 0, 1)]
+
+
+@pytest.fixture
+def overlap():
+    with duckdb.connect(config={"threads": 1}) as con:
+        con.execute("""
+            CREATE TABLE actions(
+              id BIGINT,symbol VARCHAR,ex_date DATE,action_type VARCHAR,cash_dividend DECIMAL(18,6),
+              bonus_share_ratio DECIMAL(18,8),transfer_share_ratio DECIMAL(18,8),
+              rights_issue_ratio DECIMAL(18,8),rights_issue_price DECIMAL(18,6),
+              split_ratio DECIMAL(18,8),source_name VARCHAR,record_date DATE,
+              payment_date DATE,source_event_id VARCHAR
+            )
+        """)
+        con.executemany("INSERT INTO actions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", mixed.OVERLAP)
+        yield con, market({EX: {X: UNKNOWN}}, days=WINDOW, symbols=(X, S))
+
+
+def test_prepare_requires_exact_evidence_and_leaves_both_accounts_blocked_when_owned(overlap):
+    con, source = overlap
+    inputs, proof = mixed.prepare(con, source, WINDOW)
+    assert inputs is source and inputs.events[EX][X] == UNKNOWN
+    assert proof["overlap"]["ids"] == [46142, 46143] and not proof["overlap"]["resolved"]
+    assert proof["observations"] == 2
+    for supplemental in (False, True):
+        book, shares = mixed.Ledger(supplemental=supplemental), {}
+        settle(book, shares, WINDOW[0], inputs, buys={X: 100})
+        with pytest.raises(UnsettledStockAction):
+            book.open(EX, shares, inputs, NONE)
+        assert shares[X] == 100 and not book.tax.summary()["gross"]
+    assert settle(mixed.Ledger(), {}, EX, inputs) == (frozenset({X}), D())
+    assert mixed.prepare(con, source, WINDOW[-1:])[1]["overlap"] is None
+    assert mixed.prepare(con, source, [EX])[1]["observations"] == 2
+    with pytest.raises(ValueError):
+        mixed.prepare(con, source, WINDOW, object())
+
+
+@pytest.mark.parametrize("change", [
+    "UPDATE actions SET cash_dividend=.2 WHERE id=46142",
+    "UPDATE actions SET id=1 WHERE id=46143",
+    "UPDATE actions SET bonus_share_ratio=NULL,transfer_share_ratio=.3 WHERE id=46143",
+    "UPDATE actions SET record_date='2024-06-26'",
+    "UPDATE actions SET source_name='another'",
+    "UPDATE actions SET rights_issue_price=NULL",
+    "DELETE FROM actions WHERE id=46142",
+    "INSERT INTO actions FROM actions WHERE id=46142",
+])
+def test_prepare_never_skips_mutations_of_ambiguous_key(overlap, change):
+    con, inputs = overlap
+    con.execute(change)
+    with pytest.raises(ValueError, match="overlap"):
+        mixed.prepare(con, inputs, WINDOW)
+
+
+@pytest.mark.parametrize("symbol,day", [(X, WINDOW[0]), (X, WINDOW[2]), (S, EX)])
+def test_unaffected_keys_still_require_full_original_control(overlap, symbol, day):
+    con, inputs = overlap
+    con.execute("""
+        INSERT INTO actions(id,symbol,ex_date,action_type,cash_dividend,source_name)
+        VALUES(3,?,?,'cash_dividend',1,'source')
+    """, [symbol, day])
+    inputs.events.setdefault(day, {})[symbol] = CASH
+    assert mixed.prepare(con, inputs, WINDOW)[1]["observations"] == 3
+    con.execute("UPDATE actions SET payment_date=ex_date WHERE id=3")
+    with pytest.raises(ValueError, match="explicit settlement chronology"):
+        mixed.prepare(con, inputs, WINDOW)
+
+
+def test_preflight_never_substitutes_a_stale_symbol_event(overlap):
+    con, inputs = overlap
+    inputs.events[EX][X] = CASH
+    with pytest.raises(ValueError, match="placeholder"):
+        mixed.prepare(con, inputs, WINDOW)
