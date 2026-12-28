@@ -28,7 +28,7 @@ note: >-
 - 两者冲突时以 living docs 与代码为准，并按 `aiDoc/README.md` 的同步规则回写时间戳文档的 `note` 或补一份新 ADR。
 - 本文件不复制各文档的结论，只做状态聚合；要读结论请打开原文。
 
-## 现行有效 `status: current`（167 份）
+## 现行有效 `status: current`（168 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -196,6 +196,7 @@ note: >-
 | [`research/20261227-1125-stock-scope-exposure.md`](research/20261227-1125-stock-scope-exposure.md) | evidence | 2026-12-27 | — | 事后解释全市场与沪深目标账户的净收益差，并单独重放信号日预算对照。 四段独立计算，未更新默认策略、冻结训练结果或账户数据。 |
 | [`research/20261228-0021-stock-gate-effects.md`](research/20261228-0021-stock-gate-effects.md) | evidence | 2026-12-28 | — | 四段连续账户的事后市场方向、训练门槛与持仓对照。每段重置一次，全部旧样本，不能视为独立验证。 |
 | [`research/20261228-0037-grouped-stock-fallbacks.md`](research/20261228-0037-grouped-stock-fallbacks.md) | evidence | 2026-12-28 | — | 260 日沪深目标的训练拒绝处置与容量敏感性。三个拒绝窗只构成两段连续事件，全部为研究对照。 |
+| [`research/20261228-0046-dual-stock-rankings.md`](research/20261228-0046-dual-stock-rankings.md) | evidence | 2026-12-28 | — | 两种期限的排序共同产生 20 个多头目标。四段历史已复用，风格切换仅四次实际改变目标，限制在研究层。 |
 | [`research/20261228-0940-training-ic-v1-independent-review.md`](research/20261228-0940-training-ic-v1-independent-review.md) | analysis | 2026-12-28 | — | 用户独立复核 training_ic_v1 滚动回测（2025-12-30～2026-12-25，240 交易日）后给出的完整评价与优化建议。 取代 20261226-0747-training-ic-v1-oos-review.md 中的问题清单与优化优先级口径； 该旧文档的业绩复核数据仍然有效，故标 partially_superseded。 |
 | [`research/20261228-1054-training-ic-v2-implementation-and-replay.md`](research/20261228-1054-training-ic-v2-implementation-and-replay.md) | evidence | 2026-12-28 | — | training_ic_v2 选参口径落地（独立复核 B1/B2/B3）与门槛拒绝 30% 回退（B4）的实现、 契约测试与 recent 时段三组同驱动实跑对照。v1 逐字节冻结；产物仍 research_only， 不构成晋级依据。 |
 | [`research/20261228-1600-tiered-provisional-status-scenario.md`](research/20261228-1600-tiered-provisional-status-scenario.md) | evidence | 2026-12-28 | — | 分层 provisional 状态执行场景（tiered_provisional_status_v1）的定义、契约测试、金融专家 独立复核与 recent 时段实跑。实跑结论：该时段的 unknown 全部来自整段无观察的证券， 场景按设计零提级，tiered 与 adjacent 逐项相同；stored→adjacent 差距来自参考价而非状态。 产物 research_only，不构成晋级依据。 |
@@ -270,4 +271,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 222 份带时间戳文档。
+合计 223 份带时间戳文档。
