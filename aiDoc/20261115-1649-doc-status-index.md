@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（65 份）
+## 一次性快照 `status: snapshot`（66 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -83,6 +83,7 @@ note: >-
 | [`research/20261228-1013-main-board-execution.md`](research/20261228-1013-main-board-execution.md) | evidence | 2026-12-28 | — | 主板整手替代及分红后重试让最近正目标空仓由 360 降至 1 个账户日，但仅 4/60 对兼得。 |
 | [`research/20261228-1025-main-board-income-plan.md`](research/20261228-1025-main-board-income-plan.md) | plan | 2026-12-28 | — | 将历史现金分红的候选排序和正目标权重分离，并在连续账户及九个不重叠的现金起步窗口检验。 |
 | [`research/20261228-1043-main-board-fresh-plan.md`](research/20261228-1043-main-board-fresh-plan.md) | plan | 2026-12-28 | — | 固定主板降频的跨窗口配对比较，分别核算交易成本和净值变化，保留不利年份。 |
+| [`research/20261228-1101-main-board-income.md`](research/20261228-1101-main-board-income.md) | evidence | 2026-12-28 | — | 主板历史分红准入组严格完成 60 条长路径，与原版的 47 对中 18 对兼得，九个重开窗口仅三个双中位改善。 |
 
 ## 部分被取代 `status: partially_superseded`（44 份）
 
@@ -139,7 +140,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 306 份带时间戳文档，不含自动生成的索引页。
+合计 307 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
