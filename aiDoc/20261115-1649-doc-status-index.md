@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（28 份）
+## 一次性快照 `status: snapshot`（29 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -46,6 +46,7 @@ note: >-
 | [`research/20261228-0547-small-stock-close-budget.md`](research/20261228-0547-small-stock-close-budget.md) | evidence | 2026-12-28 | — | 五万元账户收盘锁单。五段八种预算和四种成交假设，区分主动现金、整手约束和无成交。广度叠加趋势未稳定增收。 |
 | [`research/20261228-0606-small-drawdown-phases.md`](research/20261228-0606-small-drawdown-phases.md) | evidence | 2026-12-28 | — | 五万元独立现金起点，20 种偏移另加整周期延后。主板留存八只半预算有 60/80 对同时改善，近期 20 个起点仅 9 个盈利。 |
 | [`research/20261228-0610-small-interleaved.md`](research/20261228-0610-small-interleaved.md) | evidence | 2026-12-28 | — | 一个五万元账户合并两批错开十日的目标，44 对共同完成，39 对减小回撤，22 对同时增收。低仓对照存在再次取整偏差。 |
+| [`research/20261228-0620-small-matched-plans.md`](research/20261228-0620-small-matched-plans.md) | evidence | 2026-12-28 | — | 收盘计划匹配后，合并双批在 48 对中 38 对回撤更浅、25 对双改善。跳过小额补仓在上涨段十组全落后。 |
 
 ## 部分被取代 `status: partially_superseded`（44 份）
 
@@ -102,7 +103,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 269 份带时间戳文档，不含自动生成的索引页。
+合计 270 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
