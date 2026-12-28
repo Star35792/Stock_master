@@ -102,9 +102,9 @@ def tape(data, weights, *, start, offset, rule, mode, end=None):
     )
 
 
-def execute(t):
+def execute(t, *, engine_type=FundEngine):
     bps, delay = MODES[t.mode]
-    return FundEngine(initial_cash=m.CASH, lot_size=m.LOT, fee_model=Costs(bps)).run(
+    return engine_type(initial_cash=m.CASH, lot_size=m.LOT, fee_model=Costs(bps)).run(
         bars=[b for series in t.bars.values() for b in series], signals=t.signals,
         execution_calendar=dict.fromkeys(m.SYMBOLS, t.calendar),
         research_cash_dividends=t.events, research_observed_through=t.days[-1],
@@ -178,6 +178,7 @@ class Leg:
         self.stats["sub_lot_target"] += int(weight > 0 and requested == 0)
         self.stats["cash_clipped"] += int(wanted > qty)
         self.stats["orders"] += int(qty != 0)
+        return order.reserved_cash
 
 
 def group(items, key):
@@ -253,11 +254,11 @@ def verify_timeline(t, result, orders, signals, delay):
         raise ValueError("ETF fills or rejections differ from the first eligible opening")
 
 
-def reconcile(t, result, *, shadow=False):
+def reconcile(t, result, *, shadow=False, leg_type=Leg):
     """Rebuild each leg, including record-date rights and the close on which cash is usable."""
     bps, delay = MODES[t.mode]
     indices = {d: i for i, d in enumerate(t.calendar)}
-    legs = {s: Leg() for s in m.SYMBOLS}
+    legs = {s: leg_type() for s in m.SYMBOLS}
     rights = {x.event: x for x in result.research_dividends}
     positions = group(result.positions, "trade_date")
     trades = group(result.trades, "trade_date")
@@ -343,11 +344,12 @@ def reconcile(t, result, *, shadow=False):
                 if order.execution_date != t.calendar[i+1]:
                     raise ValueError("incorrect next session")
                 locked.add((d, s))
-                legs[s].lock(
+                available -= legs[s].lock(
                     order, signal.target_weight, point.total_equity, t.bars[s][i].close,
                     available, bps,
                 )
-                available -= order.reserved_cash
+                if available < 0:
+                    raise ValueError("overcommitted ETF opening cash")
     if (
         orders.keys() != locked
         or result.final_equity != result.equity_curve[-1].total_equity

@@ -79,6 +79,10 @@ def replay(t, *, prior=None, keep=False, fresh=False, isolate=False):
     legs, shadow = book.reconcile(t, raw, shadow=isolate)
     if prior is not None:
         validate_prior(t, raw, legs, prior)
+    return describe(t, raw, legs, shadow, keep=keep, fresh=fresh, isolate=isolate)
+
+
+def describe(t, raw, legs, shadow, *, keep, fresh, isolate):
     if raw.equity_curve[0] != book.EquitySnapshot(t.days[0], m.CASH, D(), m.CASH):
         raise ValueError("account must start without positions or receivables")
     result = compact(raw.equity_curve, legs)
