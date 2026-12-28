@@ -22,6 +22,7 @@ from scripts.research.dynamic_stock_universe import (
     rank_day,
 )
 from scripts.research.stock_drawdown_attribution import attribution
+from scripts.research.stock_market_alignment import alignment
 from scripts.research.stock_status_audit import STATUS_POLICY
 from scripts.research.stock_training_labels import LONG_TRAIN, SUITES, fit, training_evidence
 
@@ -75,7 +76,7 @@ def cost_terms(config, scenario):
         return {**config, **{k: str(Decimal(config[k]) * 2) for k in FEE_RATES}}, Decimal(0)
     if scenario == "stress":
         return {**config, "slippage_bps": "10"}, Decimal("0.20")
-    if scenario == "adjacent":
+    if scenario in ("adjacent", "stored"):
         return config, Decimal(0)
     raise ValueError("unknown execution costs")
 
@@ -111,13 +112,17 @@ def capacity(con, trades):
 
 def evaluate(
     con, path, windows, *, attribution_windows=None, checked_conflicts=None,
-    include_legs=False, include_symbols=False,
+    include_legs=False, include_symbols=False, markets=None, scenarios=COSTS,
 ):
     if (include_legs or include_symbols) and attribution_windows is None:
         raise ValueError("exposure analysis needs a reconciled stock ledger")
     signals = path.signals
     config = windows[0].config
-    costs = {k: cost_terms(config, k) for k in COSTS}
+    if not scenarios or len(set(scenarios)) != len(scenarios):
+        raise ValueError("expected distinct execution scenarios")
+    if "stored" in scenarios and checked_conflicts is not None:
+        raise ValueError("stored bands cannot be replaced by checked conflicts")
+    costs = {k: cost_terms(config, k) for k in scenarios}
     reports = {
         k: dict(fees={rate: terms[rate] for rate in FEE_RATES}, dividend_tax=tax)
         for k, (terms, tax) in costs.items()
@@ -145,7 +150,7 @@ def evaluate(
     suspended_hash = replay.digest(sorted(inputs.suspended_days))
     for scenario, (terms, tax) in costs.items():
         record = reports[scenario]
-        policy = copy(inferred)
+        policy = copy(inputs.audit if scenario == "stored" else inferred)
         policy.slippage = Decimal(terms["slippage_bps"]) / 10000
         record.update(suspended_days_sha256=suspended_hash, status_audit=policy.evidence)
         try:
@@ -193,6 +198,11 @@ def evaluate(
             missing_limits=0,
         )
         del report["changed"]
+        if markets:
+            report["alignment"] = {
+                name: alignment(result.equity_curve, windows, series)
+                for name, series in markets.items()
+            }
         if attribution_windows is not None:
             analysis = attribution(
                 result, inputs, tax, attribution_windows.get(scenario),

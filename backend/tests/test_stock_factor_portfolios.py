@@ -262,6 +262,18 @@ def test_rejected_and_unsettled_accounts_cannot_win_or_contaminate_other_costs(m
     assert results["stress"]["dividend_tax"] == D(".2")
     assert results["stress"]["status_audit"] == {"sha": "x"}
     assert "blocked" in replay.paired({"reports": results}, {"reports": blocked}, "double")
+    audit.evidence = {"sha": "stored"}
+    audit.report = lambda *a: dict(blocked_attempts={"limits:missing_reference": 2})
+    path = SimpleNamespace(signals=["a"])
+    paired = replay.evaluate(None, path, [win], scenarios=("stored", "adjacent"))
+    assert paired["stored"]["fees"] == paired["adjacent"]["fees"]
+    assert paired["stored"]["blocked"] == "no fills"
+    assert paired["stored"]["status_audit"]["blocked_attempts"] == {"limits:missing_reference": 2}
+    assert paired["adjacent"]["status_audit"]["blocked_attempts"] == {"x": 1}
+    with pytest.raises(ValueError, match="stored bands"):
+        replay.evaluate(None, path, [win], scenarios=("stored",), checked_conflicts={})
+    with pytest.raises(ValueError, match="distinct"):
+        replay.evaluate(None, path, [win], scenarios=("stored", "stored"))
     policy.report = lambda *a: dict(blocked_attempts={"status:unknown": 1})
     policy.unknown_targets = lambda _: dict(attempts=1, targets=1, details=[dict(attempts=[{}])])
     reports = replay.evaluate(None, SimpleNamespace(signals=["a"]), [win], attribution_windows={})

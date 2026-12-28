@@ -5,7 +5,10 @@ import duckdb
 import pytest
 
 from app.strategies import FactorScoreSpec, MultiFactorStrategy
-from scripts.research import compare_stock_risk_filters as risk
+from scripts.research import (
+    compare_stock_gate_effects as effects,
+    compare_stock_risk_filters as risk,
+)
 from scripts.research.continuous_stock_replay import FEE_RATES
 from scripts.research.dynamic_stock_universe import VERSION, SelectionPath, decisions
 
@@ -174,6 +177,22 @@ def test_period_requires_complete_sessions_and_factor_warmup(panel):
     panel.execute("DELETE FROM sessions WHERE trade_date=?", [DAYS[240]])
     with pytest.raises(ValueError, match="incomplete session grid"):
         risk.period_days(panel, period)
+
+
+def test_all_rejected_gates_preserve_fixed_targets_without_normal_screen(panel):
+    panel.execute("UPDATE control.market.security_status_event SET status='st' WHERE symbol='H'")
+    policy = risk.build_training_selection_policy("training_ic_v2", ic_horizon=20)
+    evidence = {s.factor_name: {DAYS[i]: Decimal(1) for i in (0, 60)} for s in SPECS}
+    paths, decisions = effects.v2_paths(panel, DAYS[:240], CONFIG, SPECS, policy, evidence)
+    assert [row["gate"] for row in decisions] == ["fallback_reduced30"] * 2
+    assert not paths["exit"][0].signals
+    for original, fixed in (("fixed", "balanced"), ("reduced30", "balanced30")):
+        a, b = paths[original][0].signals, paths[fixed][0].signals
+        assert len(a) == 6 and a == b
+        assert risk.replay.digest(a) == risk.replay.digest(b)
+        assert effects.target_digest(a) == effects.target_digest(b)
+    assert paths["balanced"][0].signals[0].symbol == "H"
+    assert paths["normal"][0].signals[0].symbol != "H"
 
 
 def test_comparison_excludes_incomplete_accounts_and_counts_only_matching_windows():
