@@ -119,7 +119,9 @@ def report(states, days, plans):
 
 
 @contextmanager
-def market_segment(con, store, label, block, tape, elapsed, states, all_days):
+def market_segment(
+    con, store, label, block, tape, elapsed, states, all_days, *, keep_momentum=False,
+):
     period = ref.PERIODS[label]
     replay.prepare_market(con, store, ref.RELEASE, period.history, period.end)
     catalog = scope.catalog(con)
@@ -145,10 +147,11 @@ def market_segment(con, store, label, block, tape, elapsed, states, all_days):
     if not symbols:
         # No exposure for an entire segment. Supply a calendar key, never a positive weight.
         symbols = [TargetWeightSignal(days[0], "600000.SH", D())]
-    # Only these two columns are used in the post-execution panel check.
-    con.execute("""
+    # Mid-cycle exit research also inspects the original same-day factor for held names.
+    extra_column = ", momentum_60" if keep_momentum else ""
+    con.execute(f"""
         CREATE OR REPLACE TEMP TABLE panel AS
-        SELECT symbol, trade_date FROM panel
+        SELECT symbol, trade_date{extra_column} FROM panel
         WHERE symbol IN (SELECT unnest(?)) AND trade_date BETWEEN ? AND ?
     """, [[s.symbol for s in symbols], days[0], days[-1]])
     market = small.inputs_for(con, symbols, prior[-1:]+days)

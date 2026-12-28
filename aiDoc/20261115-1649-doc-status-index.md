@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（71 份）
+## 一次性快照 `status: snapshot`（72 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -89,6 +89,7 @@ note: >-
 | [`research/20261228-1126-main-board-exit-plan.md`](research/20261228-1126-main-board-exit-plan.md) | plan | 2026-12-28 | — | 锁定低频选股、中间两次仅检查持股动量的退出对照。事后研究，禁止按结果调整条件。 |
 | [`research/20261228-1138-main-board-risk.md`](research/20261228-1138-main-board-risk.md) | evidence | 2026-12-28 | — | 日频下行、回撤持续期、长线按年拆分和指数敏感性。补估账户最长低于前高的时长中位数 1,388.5 个交易日。 |
 | [`research/20261228-1205-cash-trading-rules.md`](research/20261228-1205-cash-trading-rules.md) | decision | 2026-12-28 | — | 用户五万元个人账户的主板个股和普通境内股票 ETF 研究规则。费用按日计，权限、持仓权益、现金分配与税务单独核对。 |
+| [`research/20261228-1208-main-board-exit-review.md`](research/20261228-1208-main-board-exit-review.md) | evidence | 2026-12-28 | — | 原税费对照。中途退出在九窗里满足预设六次，全段对六十日基准的配对收益差为负，不采用。 |
 
 ## 部分被取代 `status: partially_superseded`（45 份）
 
@@ -146,7 +147,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 313 份带时间戳文档，不含自动生成的索引页。
+合计 314 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
