@@ -60,7 +60,7 @@ def daily_rows(path, days, as_of):
     return rows, evidence
 
 
-def reconcile(bar, prior, row):
+def reconcile(bar, prior, row, *, expected_st="0"):
     if (
         row["date"] != str(bar.trade_date) or normalize_symbol(row["code"]) != bar.symbol
         or row["adjustflag"] != "3" or prior.symbol != bar.symbol
@@ -72,7 +72,9 @@ def reconcile(bar, prior, row):
                for b in (bar, prior))
     ):
         raise ValueError("unbound or ineligible quote")
-    if (row["tradestatus"], row["isST"]) != ("1", "0"):
+    if expected_st not in ("0", "1"):
+        raise ValueError("unclassified risk warning")
+    if (row["tradestatus"], row["isST"]) != ("1", expected_st):
         return "status"
     values = {k: Decimal(row[k]) for k in (*PRICE, "preclose", "volume", "amount")}
     if any(not x.is_finite() or x <= 0 for x in values.values()):
@@ -116,7 +118,7 @@ def fill_days(report, trades, inputs, adjacent):
     return days
 
 
-def compare(days, sessions, inputs, rows):
+def compare(days, sessions, inputs, rows, *, st_sales=frozenset()):
     previous = dict(zip(sessions[1:], sessions, strict=False))
     records = []
     missing = []
@@ -131,7 +133,7 @@ def compare(days, sessions, inputs, rows):
             bar = inputs.quotes[key]
             if (prior.trade_date, bar.trade_date) != (previous[day], day):
                 raise ValueError("bars must bind adjacent sessions")
-            result = reconcile(bar, prior, rows[key])
+            result = reconcile(bar, prior, rows[key], expected_st="1" if key in st_sales else "0")
             if result in ("volume", "amount"):
                 differences.append(dict(
                     symbol=symbol, day=day, reason=result,
