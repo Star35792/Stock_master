@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（45 份）
+## 一次性快照 `status: snapshot`（46 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -63,6 +63,7 @@ note: >-
 | [`research/20261228-0750-small-etf-comparison.md`](research/20261228-0750-small-etf-comparison.md) | evidence | 2026-12-28 | — | 等额股债金对股票 75% 的回撤优势稳定，增收依起点而变。倒波动提高国债敞口，低回撤需要反向压力和固定权重对照。 |
 | [`research/20261228-0754-small-etf-controls.md`](research/20261228-0754-small-etf-controls.md) | plan | 2026-12-28 | — | 先锁定同起点的首次权重对照、新建账户及独立国债冲击。用来检验动态倒波动与减少调仓是否有效。 |
 | [`research/20261228-0801-small-etf-cadence.md`](research/20261228-0801-small-etf-cadence.md) | evidence | 2026-12-28 | — | 5 万元、双向万 1.5 最低 5 元。更新权重减轻了全程回撤，低频省费，二者没有在全部检验中同时提高收益与降低回撤。 |
+| [`research/20261228-0803-small-etf-bond-hit.md`](research/20261228-0803-small-etf-bond-hit.md) | evidence | 2026-12-28 | — | 独立的国债 ETF 跌价情景，不代表实际发生、利率预测或损失上限。每个分支只延长到下一次虚拟开盘。 |
 
 ## 部分被取代 `status: partially_superseded`（44 份）
 
@@ -119,7 +120,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 286 份带时间戳文档，不含自动生成的索引页。
+合计 287 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
