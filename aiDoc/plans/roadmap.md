@@ -110,7 +110,7 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 
 [执行敏感性](../research/20261228-0323-stock-execution-bounds.md)保留原阻断，另测送转取整、配股弃权和科创板最小申报。
 
-[价带遮盖检验](../data/20261228-0354-stock-band-masking.md)在 8,436 对中发现 805 对差异，保留推算与原始场景并列。[成交逐笔复核](../data/20261228-0428-stock-inferred-fill-audit.md)的 51 个缺口已[补齐](../data/20261228-0535-stock-receipt-coverage.md)，299 笔中 282 笔全匹配。[全收益基准](../data/20261228-0609-small-csi300-comparison.md)已隔离验收 2,210 日，半预算 49/94 跑赢。[五万元成交凭证](../data/20261228-0645-small-fill-coverage.md)按新委托重算，原起点半预算 57 项均匹配，全部起点证据稀疏。
+[价带遮盖检验](../data/20261228-0354-stock-band-masking.md)在 8,436 对中发现 805 对差异，保留推算与原始场景并列。[成交逐笔复核](../data/20261228-0428-stock-inferred-fill-audit.md)的 51 个缺口已[补齐](../data/20261228-0535-stock-receipt-coverage.md)，299 笔中 282 笔全匹配。[全收益基准](../data/20261228-0609-small-csi300-comparison.md)已隔离验收 2,210 日，半预算 49/94 跑赢。[五万元成交凭证](../data/20261228-0645-small-fill-coverage.md)按新委托重算，原起点半预算 57 项均匹配，全部起点证据稀疏。[补查](../data/20261228-0658-small-fill-checks.md)后原起点 390 笔中 387 笔全匹配，另 3 笔有量额差。
 
 [回退因子消融](../research/20261228-0403-rejection-factor-ablation.md)去稳量后五段换手下降，四段净收益上升，全截面预测未改善。[前 20 名对照](../research/20261228-0512-rejection-top-selection.md)在 43 个完整日期的均差为 +0.48 个百分点，区间跨零。
 
