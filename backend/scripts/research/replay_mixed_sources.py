@@ -8,6 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from scripts.research import (
+    audit_mixed_quote_scale as scale_audit,
     mixed_candidate_queue as ranks,
     mixed_cash_account as ledger,
     mixed_cash_orders as orders,
@@ -95,7 +96,7 @@ def reference():
     raw = gzip.decompress(blob)
     if sha256(raw).hexdigest() != BODY:
         raise ValueError("changed first-run content")
-    return json.loads(raw)
+    return scale_audit.reconcile(json.loads(raw), scale_audit.witness())
 
 
 def _arm(window, name, interval=None):
@@ -147,7 +148,10 @@ def run(h=None, *, progress=None):
             ),
         )
         verify(result, source)
-    result.update(version=VERSION, plan=PLAN, original_plan=study.PLAN, automatic_promotion=False)
+    result.update(
+        version=VERSION, plan=PLAN, original_plan=study.PLAN, automatic_promotion=False,
+        scale_witness=scale_audit.HASH,
+    )
     return result
 
 

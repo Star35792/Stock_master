@@ -1,7 +1,7 @@
 """One previous-close cash reservation for stock and domestic equity ETF orders."""
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal as D
 from functools import lru_cache
@@ -19,8 +19,18 @@ TARIFFS = tuple(research_costs(stress=s) for s in (False, True))
 
 
 @lru_cache(maxsize=65536)
-def quote(stress, s, day, side, price, n):
+def _cached_quote(stress, s, day, side, price, n):
     return TARIFFS[stress].quote(asset(s), day, side, price, n)
+
+
+def quote(stress, s, day, side, price, n):
+    """Cache fee arithmetic only. Decimal equality ignores the input's number of places."""
+    if not isinstance(price, D) or not price.is_finite() or type(n) is not int:
+        raise ValueError("invalid price or quantity")
+    result = _cached_quote(stress, s, day, side, price, n)
+    if result.fill_price is price or result.fill_price.same_quantum(price):
+        return result
+    return replace(result, fill_price=price)
 
 
 @dataclass(frozen=True, slots=True)
