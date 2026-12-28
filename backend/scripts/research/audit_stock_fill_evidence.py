@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, text
 
 from app.config.settings import settings
 from app.data_sources.baostock_status import normalize_symbol
-from scripts.ingest.baostock_daily_status import _daily, _receipts
+from scripts.ingest.baostock_daily_status import _daily_from_receipts, _receipts
 from scripts.ingest.collect_baostock_execution_evidence import DATASET, SOURCE, Request
 from scripts.research import replay_dynamic_stock_pool as replay
 from scripts.research.audit_stock_reference_dependence import recent
@@ -33,12 +33,12 @@ def daily_rows(path, days, as_of):
     try:
         with engine.connect() as db:
             for day in sorted(days):
-                receipts = list(_receipts(db, day))
+                receipts = list(_receipts(db, day, finished_before=as_of))
                 if day in MISSING and not receipts:
                     continue
                 if len(receipts) != 1:
                     raise ValueError(f"expected a unique successful daily source on {day}")
-                _, meta = _daily(db, day)
+                _, meta = _daily_from_receipts(day, receipts)
                 finished = db.scalar(text("""
                     SELECT finished_at FROM raw.import_batch
                     WHERE id=:batch AND source_type='api' AND status='success'

@@ -139,15 +139,74 @@ def test_failed_whole_day_is_absent_even_with_a_valid_looking_row(monkeypatch, t
     db = NS(scalar=lambda *args: OBSERVED)
     engine = NS(connect=lambda: nullcontext(db), dispose=lambda: None)
     monkeypatch.setattr(audit, "create_engine", lambda *args, **kwargs: engine)
-    monkeypatch.setattr(audit, "_receipts", lambda db, day: [])
-    monkeypatch.setattr(audit, "_daily", lambda db, day: pytest.fail("read rejected receipt"))
+    monkeypatch.setattr(audit, "_receipts", lambda db, day, finished_before: [])
+    monkeypatch.setattr(audit, "_daily_from_receipts", lambda *a: pytest.fail("rejected receipt"))
     assert audit.daily_rows(tmp_path, {DAY: {KEY}}, AS_OF) == ({}, {})
     with pytest.raises(ValueError, match="unique successful"):
         audit.daily_rows(tmp_path, {DAY - timedelta(days=1): set()}, AS_OF)
     payload = dict(fields=list(ROW), rows=[list(ROW.values())])
     meta = dict(observed_at_utc=OBSERVED.isoformat(), batch_id=1)
-    monkeypatch.setattr(audit, "_receipts", lambda db, day: [(None, payload)])
-    monkeypatch.setattr(audit, "_daily", lambda db, day: (None, meta))
+    monkeypatch.setattr(audit, "_receipts", lambda db, day, finished_before: [(None, payload)])
+    monkeypatch.setattr(audit, "_daily_from_receipts", lambda d, receipts: (None, meta))
     with pytest.raises(ValueError, match="outside audit cutoff"):
         audit.daily_rows(tmp_path, {DAY: {KEY}}, OBSERVED)
     assert audit.daily_rows(tmp_path, {DAY: {KEY}}, AS_OF) == ({KEY: ROW}, {str(DAY): meta})
+
+
+def test_daily_cutoff_precedes_uniqueness_and_payload_decoding(monkeypatch, tmp_path):
+    from sqlalchemy import create_engine, text
+
+    from app.data_sources.baostock_status import DAILY_DATASET, DAILY_ENDPOINT, DAILY_FIELDS
+    from scripts.ingest import baostock_daily_status as daily
+
+    engine = create_engine("duckdb:///:memory:")
+    monkeypatch.setattr(
+        audit, "create_engine", lambda *a, **kw: NS(connect=engine.connect, dispose=lambda: None),
+    )
+    request = dict(endpoint=DAILY_ENDPOINT, date=str(DAY))
+    payload = dict(
+        fields=DAILY_FIELDS, rows=[[ROW.get(k, "") for k in DAILY_FIELDS]], request=request,
+        observed_at_utc=OBSERVED.isoformat(), error_code="0",
+    )
+    digest = daily.pub.digest(payload)
+    metadata = dict(**request, response_sha256=digest, observed_at_utc=OBSERVED.isoformat())
+    try:
+        with engine.begin() as db:
+            db.execute(text("""
+                CREATE SCHEMA raw;
+                CREATE TABLE raw.import_batch(
+                    id BIGINT, source_name VARCHAR, dataset VARCHAR, request_params JSON,
+                    row_count INT, accepted_count INT, rejected_count INT, source_type VARCHAR,
+                    status VARCHAR, finished_at TIMESTAMPTZ
+                );
+                CREATE TABLE raw.vendor_snapshot(
+                    id BIGINT, batch_id BIGINT, source_name VARCHAR, dataset VARCHAR,
+                    snapshot_date DATE, raw_payload JSON, row_hash VARCHAR
+                )
+            """))
+            for i, finished in enumerate((OBSERVED, AS_OF, AS_OF+timedelta(days=1)), 1):
+                params = dict(
+                    id=i, source=audit.SOURCE, dataset=DAILY_DATASET, at=finished,
+                    day=DAY, payload=json.dumps(payload if i < 3 else {}), digest=digest,
+                    metadata=json.dumps(metadata),
+                )
+                db.execute(text("""
+                    INSERT INTO raw.import_batch VALUES
+                    (:id,:source,:dataset,:metadata,1,1,0,'api','success',:at)
+                """), params)
+                db.execute(text("""
+                    INSERT INTO raw.vendor_snapshot VALUES
+                    (:id,:id,:source,:dataset,:day,:payload,:digest)
+                """), params)
+            with pytest.raises(ValueError, match="timezone-aware"):
+                list(daily._receipts(db, DAY, finished_before=AS_OF.replace(tzinfo=None)))
+            # Existing ingestion still sees every row and detects the later malformed payload.
+            with pytest.raises(ValueError, match="integrity"):
+                daily._daily(db, DAY)
+        assert audit.daily_rows(tmp_path, {DAY: {KEY}}, OBSERVED) == ({}, {})
+        rows, metadata = audit.daily_rows(tmp_path, {DAY: {KEY}}, AS_OF)
+        assert rows[KEY]["code"] == ROW["code"] and metadata[str(DAY)]["batch_id"] == 1
+        with pytest.raises(ValueError, match="unique successful"):
+            audit.daily_rows(tmp_path, {DAY: {KEY}}, AS_OF+timedelta(seconds=1))
+    finally:
+        engine.dispose()

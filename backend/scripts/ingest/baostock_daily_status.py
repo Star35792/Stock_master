@@ -85,7 +85,9 @@ def _verify_metadata(db, row, payload, request):
         raise ValueError(f"status receipt integrity failure {row.id}")
 
 
-def _receipts(db, day, *, include_failures=False):
+def _receipts(db, day, *, include_failures=False, finished_before=None):
+    if finished_before is not None and finished_before.utcoffset() is None:
+        raise ValueError("expected a timezone-aware receipt cutoff")
     rows = db.execute(
         text("""
         SELECT s.id,s.batch_id,s.row_hash,s.raw_payload,b.request_params,b.status,
@@ -94,9 +96,13 @@ def _receipts(db, day, *, include_failures=False):
         WHERE s.source_name=:source AND s.dataset=:dataset AND s.snapshot_date=:day
           AND b.source_name=s.source_name AND b.dataset=s.dataset
           AND (b.status='success' OR :failures)
+          AND (:all_times OR b.finished_at < :cutoff)
         ORDER BY s.id
     """),
-        dict(source=SOURCE, dataset=DAILY_DATASET, day=day, failures=include_failures),
+        dict(
+            source=SOURCE, dataset=DAILY_DATASET, day=day, failures=include_failures,
+            all_times=finished_before is None, cutoff=finished_before,
+        ),
     )
     for row in rows.all():
         payload = _decode(row.raw_payload)
@@ -202,7 +208,10 @@ def _check_observation(day, payload):
 
 
 def _daily(db, day):
-    receipts = list(_receipts(db, day))
+    return _daily_from_receipts(day, list(_receipts(db, day)))
+
+
+def _daily_from_receipts(day, receipts):
     if not receipts:
         raise ValueError(f"missing daily receipt {day}")
     row, payload = receipts[0]
