@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（41 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（157 份）
 
-## 一次性快照 `status: snapshot`（89 份）
+## 一次性快照 `status: snapshot`（90 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -107,6 +107,7 @@ note: >-
 | [`research/20261228-1244-mixed-pairs.md`](research/20261228-1244-mixed-pairs.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1245-mixed-candidate-queue.md`](research/20261228-1245-mixed-candidate-queue.md) | evidence | 2026-12-28 | — | 混合候选排序与个股部分的逐日核验。基金输入留空以隔离个股名次，不推断成交或收益。 |
 | [`research/20261228-1246-mixed-603883-preflight.md`](research/20261228-1246-mixed-603883-preflight.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1300-mixed-positions-and-opening.md`](research/20261228-1300-mixed-positions-and-opening.md) | decision | 2026-12-28 | — | 按已登记的混合账户方案实现研究专用下单、估值与核账。成交与权限仍属研究假设。 |
 
 ## 部分被取代 `status: partially_superseded`（45 份）
 
@@ -164,7 +165,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 333 份带时间戳文档，不含自动生成的索引页。
+合计 334 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 

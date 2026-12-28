@@ -1,0 +1,196 @@
+"""One previous-close cash reservation for stock and domestic equity ETF orders."""
+
+from collections import Counter
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal as D
+from functools import lru_cache
+
+from app.backtest.cash_fees import research_costs
+from app.market.cash_trading import LOT, MAX_ORDER, quantity_rejection
+from scripts.research import mixed_candidate_queue as rank
+from scripts.research.mixed_account_market import asset
+
+VERSION = "mixed_close_reservations_v1"
+SEATS, SEAT = 8, D("0.125")
+SYMBOL, INDUSTRY = D(".20"), D(".40")
+ZERO = D()
+TARIFFS = tuple(research_costs(stress=s) for s in (False, True))
+
+
+@lru_cache(maxsize=65536)
+def quote(stress, s, day, side, price, n):
+    return TARIFFS[stress].quote(asset(s), day, side, price, n)
+
+
+@dataclass(frozen=True, slots=True)
+class Order:
+    signal: date
+    symbol: str
+    quantity: int
+    limit: D
+    reserve: D
+    second: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    shares: int
+    weight: D
+
+
+def buy(stress, s, day, limit, available, cap=MAX_ORDER):
+    """Largest complete lot whose own worst-case fees fit. No debit may round upwards later."""
+    if available <= 0 or cap < LOT:
+        return 0, ZERO
+    quantity = min(int(available//limit), cap, MAX_ORDER)//LOT*LOT
+    while quantity:
+        cost = -quote(stress, s, day, "buy", limit, quantity).cash_change
+        if cost <= available:
+            return quantity, cost
+        quantity -= LOT
+    return 0, ZERO
+
+
+def targets(market, name, queue, holdings, equity, stress, audit):
+    """Ideal seats. Actual reservations below retain unsold inventory in all constraints."""
+    selected = {}
+    assigned = Counter()
+    for pick in rank.prioritize(name, queue, holdings):
+        if len(selected) >= SEATS:
+            break
+        s = pick.symbol
+        if pick.industry != market.industry(s):
+            raise ValueError("industry changed before decision")
+        up, _ = market.reservation(s)
+        if up is None:
+            audit["not_buyable"] += 1
+            continue
+        weight = SEAT*rank.scale(name, pick)
+        room = equity*INDUSTRY-assigned[pick.industry]
+        budget = min(equity*weight, room)
+        if budget <= 0:
+            audit["industry_full"] += 1
+            continue
+        held = holdings.get(s, 0)
+        close = market.mark(s)
+        if held*close > budget:
+            # A single sale may include the full odd remainder, leaving whole lots.
+            total = int(budget//close)//LOT*LOT
+            exposure = total*close
+        else:
+            extra, debit = buy(stress, s, market.day, up, budget-held*close)
+            total = held+extra
+            exposure = held*close+debit
+        if not total:
+            audit["industry_full" if budget < equity*weight else "unaffordable"] += 1
+            continue
+        selected[s] = Target(total, weight)
+        assigned[pick.industry] += exposure
+    audit["decisions"] += 1
+    audit["selected"] += len(selected)
+    return selected
+
+
+def freeze(
+    market, plan, holdings, prices, equity, cash, stress, audit, *, second=False,
+    invalidated=frozenset(), retry=None,
+):
+    """Freeze actual share quantities using this close only. A sell cannot finance any buy."""
+    if (
+        cash < 0 or equity <= 0 or len(holdings) > SEATS or len(plan) > SEATS
+        or any(q <= 0 for q in holdings.values())
+        or any(not 0 < t.weight <= SEAT or t.shares <= 0 for t in plan.values())
+    ):
+        raise ValueError("inconsistent capital, seat or share budget")
+    if retry is None:
+        retry = {}
+    if (retry and not second) or any(
+        type(n) is not int or not 0 < n <= holdings.get(s, 0) for s, n in retry.items()
+    ):
+        raise ValueError("unverified failed sell quantity")
+    d = market.day
+    allocated = Counter()
+    orders = []
+    projected = set(holdings)
+    available = cash
+    for s, n in sorted(holdings.items()):
+        allocated[market.industry(s)] += prices[s]*n
+        keep = plan[s].shares if s in plan else 0
+        if keep >= n or s in invalidated:
+            continue
+        if second and retry.get(s) != n-keep:
+            continue
+        _, floor = market.reservation(s)
+        if floor is None:
+            audit["cannot_sell"] += 1
+            continue
+        sold = n-keep
+        if quantity_rejection("sell", sold, held=n, sellable=n):
+            raise ValueError("invalid exit or odd-lot remainder")
+        # A very small odd lot can cost more to sell than its proceeds.
+        fee = max(ZERO, -quote(stress, s, d, "sell", floor, sold).cash_change)
+        if fee > available:
+            audit["sale_fee_unfunded"] += 1
+            continue
+        orders.append(Order(d, s, -sold, floor, fee, second))
+        available -= fee
+
+    for s, target in plan.items():
+        held = holdings.get(s, 0)
+        if target.shares <= held or s in invalidated:
+            continue
+        if not held and len(projected) >= SEATS:
+            audit["awaiting_sale"] += 1
+            continue
+        up, _ = market.reservation(s)
+        if up is None:
+            audit["purchase_not_permitted"] += 1
+            continue
+        industry = market.industry(s)
+        value = prices[s]*held if held else ZERO
+        room = min(
+            equity*target.weight-value, equity*SYMBOL-value,
+            equity*INDUSTRY-allocated[industry], available,
+        )
+        n, debit = buy(stress, s, d, up, room, target.shares-held)
+        if not n:
+            audit["limited_cash_or_capacity"] += 1
+            continue
+        if quantity_rejection("buy", n, held=held, sellable=held) or debit > room:
+            raise ValueError("purchase exceeds cash or industry limit")
+        orders.append(Order(d, s, n, up, debit, second))
+        allocated[industry] += debit
+        projected.add(s)
+        available -= debit
+    if (
+        len(orders) != len({o.symbol for o in orders}) or available < 0
+        or sum((o.reserve for o in orders), ZERO) != cash-available
+    ):
+        raise ValueError("overlapping or unfunded frozen orders")
+    audit["orders"] += len(orders)
+    audit["second_orders"] += len(orders) if second else 0
+    return tuple(orders)
+
+
+def execute(market, order, held, stress, blocked):
+    """No price, quantity, membership or funding changes are made at the open."""
+    s = order.symbol
+    if s in blocked:
+        return None, "action_or_halt"
+    if not market.listed(s):
+        return None, "outside_listing"
+    auction, source = market.auction(s)
+    if auction is None:
+        return None, source
+    side = "buy" if order.quantity > 0 else "sell"
+    n = abs(order.quantity)
+    rejection = auction.rejection(
+        signal=order.signal, side=side, quantity=n, held=held, sellable=held, limit=order.limit,
+    )
+    if rejection:
+        return None, rejection
+    q = quote(stress, s, market.day, side, auction.opening, n)
+    if -q.cash_change > order.reserve:
+        raise ValueError("actual debit exceeds the previous close reservation")
+    return q, source
