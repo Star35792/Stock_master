@@ -52,8 +52,16 @@ def buy(stress, s, day, limit, available, cap=MAX_ORDER):
     return 0, ZERO
 
 
-def targets(market, name, queue, holdings, equity, stress, audit):
+def targets(market, name, queue, holdings, equity, stress, audit, *, multipliers=None):
     """Ideal seats. Actual reservations below retain unsold inventory in all constraints."""
+    if multipliers is None:
+        multipliers = {}
+    elif (
+        not isinstance(multipliers, dict) or not multipliers.keys() <= {p.symbol for p in queue}
+        or any(not isinstance(v, D) or not v.is_finite() or not ZERO < v <= 1
+               for v in multipliers.values())
+    ):
+        raise ValueError("invalid per-security seat multiplier")
     selected = {}
     assigned = Counter()
     for pick in rank.prioritize(name, queue, holdings):
@@ -66,7 +74,7 @@ def targets(market, name, queue, holdings, equity, stress, audit):
         if up is None:
             audit["not_buyable"] += 1
             continue
-        weight = SEAT*rank.scale(name, pick)
+        weight = SEAT*rank.scale(name, pick)*multipliers.get(s, rank.ONE)
         room = equity*INDUSTRY-assigned[pick.industry]
         budget = min(equity*weight, room)
         if budget <= 0:

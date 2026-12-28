@@ -146,6 +146,16 @@ class Book:
             self.detail.append((market.day, equity, self.cash, stock, fund, due))
         return equity
 
+    def decision(self, market, candidates, equity):
+        """Return None to wait, or a share plan (including {} to exit) for this close."""
+        cfg = self.setup
+        elapsed = len(self.days)-1-cfg.offset
+        if elapsed < 0 or elapsed % cfg.interval:
+            return None
+        return orders.targets(
+            market, cfg.name, candidates[cfg.name], self.holdings, equity, cfg.stress, self.audit,
+        )
+
     def step(self, market, candidates):
         if self.failure is not None:
             return
@@ -153,12 +163,11 @@ class Book:
             blocked, retry = self._opening(market)
             equity = self._mark(market)
             cfg = self.setup
-            i = len(self.days)-1
-            if i >= cfg.offset and (i-cfg.offset) % cfg.interval == 0:
-                self.plan = orders.targets(
-                    market, cfg.name, candidates[cfg.name], self.holdings, equity, cfg.stress,
-                    self.audit,
-                )
+            decision = self.decision(market, candidates, equity)
+            if decision is not None:
+                if self.plan is not None:
+                    raise ValueError("a fresh plan cannot replace an unprocessed second batch")
+                self.plan = decision
                 self.pending = orders.freeze(
                     market, self.plan, self.holdings, self.prices, equity, self.cash, cfg.stress,
                     self.audit,

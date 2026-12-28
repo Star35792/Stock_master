@@ -115,9 +115,9 @@ def _funds(funds):
     return tuple(sorted(picks, key=lambda p: (p.z.copy_negate(), p.symbol)))
 
 
-def _blend(groups, *, no_chip):
+def blend(groups, *, no_chip=False, sources=SOURCES):
     best = {}
-    for name in SOURCES:
+    for name in sources:
         eligible = (
             p for p in groups[name] if p.z is not None and p.z > 0
             and not (no_chip and p.industry == "半导体")
@@ -136,8 +136,8 @@ def queues(rows, ranks, funds) -> dict[str, tuple[Pick, ...]]:
     """The three execution variants share one immutable mixed ranking."""
     groups = _stocks(rows, ranks)
     groups["fund"] = _funds(funds)
-    mixed = _blend(groups, no_chip=False)
-    groups.update(blend=mixed, immediate=mixed, scaled=mixed, no_chip=_blend(groups, no_chip=True))
+    mixed = blend(groups)
+    groups.update(blend=mixed, immediate=mixed, scaled=mixed, no_chip=blend(groups, no_chip=True))
     return groups
 
 

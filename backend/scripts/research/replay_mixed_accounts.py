@@ -29,8 +29,9 @@ def settings(names):
     ]
 
 
-def accounts(h, names, *, trace):
-    return [ledger.Book(
+def accounts(h, names, *, trace, book_class=None):
+    make = ledger.Book if book_class is None else book_class
+    return [make(
         key, h.funds, trace=trace and not key.offset and not key.stress,
     ) for key in settings(names)]
 
@@ -58,7 +59,7 @@ def verify_plan():
         raise ValueError("unreviewed account plan")
 
 
-def replay(h, *, names, queues, proof, progress=None):
+def replay(h, *, names, queues, proof, progress=None, book_class=None):
     """Read every batch once. All windows have independent shares, orders, tax and cash."""
     verify_plan()
     issuer = distribution.load_distribution()
@@ -66,7 +67,8 @@ def replay(h, *, names, queues, proof, progress=None):
         raise ValueError("issuer receipt changed")
     h.verify_derived()
     days = h.days[-venue.SAMPLE:]
-    continuous = accounts(h, names, trace=True)
+    options = {} if book_class is None else {"book_class": book_class}
+    continuous = accounts(h, names, trace=True, **options)
     rolling = []
     spans, markets, i = [], [], 0
 
@@ -79,7 +81,7 @@ def replay(h, *, names, queues, proof, progress=None):
             if day != days[i]:
                 raise ValueError("cross-window calendar drift")
             if i % BLOCK == 0:
-                rolling = accounts(h, names, trace=i+BLOCK == len(days))
+                rolling = accounts(h, names, trace=i+BLOCK == len(days), **options)
             market = batch.day(day)
             candidates = queues(*h.tape[day], h.panel[day])
             if tuple(candidates) != names:
