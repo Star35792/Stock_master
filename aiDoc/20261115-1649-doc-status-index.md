@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（41 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（157 份）
 
-## 一次性快照 `status: snapshot`（85 份）
+## 一次性快照 `status: snapshot`（86 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -103,6 +103,7 @@ note: >-
 | [`research/20261228-1238-industry-etf-results.md`](research/20261228-1238-industry-etf-results.md) | evidence | 2026-12-28 | — | — |
 | [`research/20261228-1241-frozen-stock-queues.md`](research/20261228-1241-frozen-stock-queues.md) | evidence | 2026-12-28 | — | 事后冻结收盘候选，未累计交易和收益。不替代历史公告时点验证。 |
 | [`research/20261228-1241-mixed-stock-actions.md`](research/20261228-1241-mixed-stock-actions.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1244-mixed-pairs.md`](research/20261228-1244-mixed-pairs.md) | decision | 2026-12-28 | — | — |
 
 ## 部分被取代 `status: partially_superseded`（45 份）
 
@@ -160,7 +161,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 329 份带时间戳文档，不含自动生成的索引页。
+合计 330 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
