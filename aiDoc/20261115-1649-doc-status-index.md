@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（37 份）
+## 一次性快照 `status: snapshot`（38 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -55,6 +55,7 @@ note: >-
 | [`research/20261228-0705-small-turnover.md`](research/20261228-0705-small-turnover.md) | evidence | 2026-12-28 | — | 旧股延留一次节约交易成本，但新股同分排序翻转就改变结论。暂停微调可小幅节省费用，未稳定改善回撤。 |
 | [`research/20261228-0706-small-downside-plan.md`](research/20261228-0706-small-downside-plan.md) | plan | 2026-12-28 | — | 先锁定 D 对 A。流动性加低下行波动并减少调股数，对比流动性加普通低波动按目标交易。仓位不是验收条件。 |
 | [`research/20261228-0717-small-downside-lists.md`](research/20261228-0717-small-downside-lists.md) | evidence | 2026-12-28 | — | 重算全截面两组低风险名单，2,210 日共用 10,763 个目标席位。精确处理百分位并列，未读取账户结果。 |
+| [`research/20261228-0719-small-tie-plan.md`](research/20261228-0719-small-tie-plan.md) | plan | 2026-12-28 | — | 固定四对正反排列及全部起点交集，检验延留一次的结果有多依赖同分排序，不按表现选方向。 |
 
 ## 部分被取代 `status: partially_superseded`（44 份）
 
@@ -111,7 +112,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 278 份带时间戳文档，不含自动生成的索引页。
+合计 279 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 

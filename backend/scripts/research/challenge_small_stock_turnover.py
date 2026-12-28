@@ -29,7 +29,7 @@ def normal(inputs, s, d):
     )
 
 
-def select(current, history, positions, accepted, reverse=False):
+def select(current, history, positions, accepted, reverse=False, *, tie=None):
     """Only the last two *unmodified* top-eight sets may give a candidate priority."""
     if len(current) != SLOTS or len(history) > 2 or any(len(v) != SLOTS for v in history):
         raise ValueError("wrong selection history")
@@ -37,8 +37,8 @@ def select(current, history, positions, accepted, reverse=False):
     missed = (held & history[-1] & accepted)-current if history else set()
     continuing = current & held
     room = SLOTS-len(continuing)
-    extra = set(sorted(missed, reverse=reverse)[:room])
-    entrants = sorted(current-continuing, reverse=reverse)
+    extra = set(sorted(missed, key=tie, reverse=reverse)[:room])
+    entrants = sorted(current-continuing, key=tie, reverse=reverse)
     entrants.sort(key=lambda s: -sum(s in past for past in history))
     selected = continuing | extra | set(entrants[:room-len(extra)])
     if len(selected) != SLOTS:
@@ -76,6 +76,9 @@ class Buffered(locked.Book):
         self.kept = set()
         self.survivors = set()
 
+    def tie_key(self, d):
+        return None
+
     def allocate(self, d, inputs, weights, guard):
         if (
             guard or len(weights) != SLOTS or set(weights.values()) != {HALF/SLOTS}
@@ -90,6 +93,7 @@ class Buffered(locked.Book):
             eligible = {s for s in held if normal(inputs, s, d)}
             chosen, self.kept, displaced = select(
                 original, self.history, self.positions, eligible, self.reverse,
+                tie=self.tie_key(d),
             )
             if self.kept:
                 self.swaps.append((d, sorted(self.kept), sorted(displaced)))
