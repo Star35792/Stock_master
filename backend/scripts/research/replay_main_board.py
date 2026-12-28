@@ -1,6 +1,7 @@
 """Replay a frozen main-board rank tape on independent long and recent cash accounts."""
 
 import json
+from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal as D
 from pathlib import Path
@@ -117,7 +118,8 @@ def report(states, days, plans):
     )
 
 
-def segment(con, store, label, block, tape, elapsed, plans, states, all_days):
+@contextmanager
+def market_segment(con, store, label, block, tape, elapsed, states, all_days):
     period = ref.PERIODS[label]
     replay.prepare_market(con, store, ref.RELEASE, period.history, period.end)
     catalog = scope.catalog(con)
@@ -133,8 +135,6 @@ def segment(con, store, label, block, tape, elapsed, plans, states, all_days):
     ):
         raise ValueError("non-contiguous main-board dates")
     scope.verify_days(con, days)
-    if not states:
-        states.update(new_accounts(catalog))
     ref.build_history(con, break_ambiguous_actions=True)
     # Read the union of all candidates and carry positions only once for each block.
     # No selection, execution status or pricing rule depends on other accounts.
@@ -157,18 +157,27 @@ def segment(con, store, label, block, tape, elapsed, plans, states, all_days):
         for d, selected in requested.items() for s in selected
     ):
         raise ValueError("frozen main-board candidate failed execution-time identity or status")
-    advance(con, market, states, plans, all_days, days, elapsed)
-    recent = None
-    if label == "recent":
-        fresh = new_accounts(catalog)
-        local = prepare(tape[elapsed:])
-        advance(con, market, fresh, local, days, days, 0)
-        recent = report(fresh, days, local)
+    yield catalog, market, days
     if (
         scope.catalog(con).sha256 != catalog.sha256
         or replay.control_digest(con, period.history, period.end) != control
     ):
         raise ValueError("control changed during main-board replay")
+
+
+def segment(con, store, label, block, tape, elapsed, plans, states, all_days):
+    with market_segment(
+        con, store, label, block, tape, elapsed, states, all_days,
+    ) as (catalog, market, days):
+        if not states:
+            states.update(new_accounts(catalog))
+        advance(con, market, states, plans, all_days, days, elapsed)
+        recent = None
+        if label == "recent":
+            fresh = new_accounts(catalog)
+            local = prepare(tape[elapsed:])
+            advance(con, market, fresh, local, days, days, 0)
+            recent = report(fresh, days, local)
     return len(days), recent
 
 

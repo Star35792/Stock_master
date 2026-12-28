@@ -23,7 +23,7 @@ WEIGHT = D("0.1")
 
 def simulated(
     weights, *, statuses=None, prices=None, mode="base", events=None, price=10, symbol=S,
-    suspended=frozenset(), split=None, delisted=None, high=None,
+    suspended=frozenset(), split=None, delisted=None, high=None, factory=account.Account,
 ):
     pool = scope.Universe({symbol: scope.Listing(
         symbol, symbol[:6], symbol[-2:], "stock", "CNY", date(2005, 1, 1), delisted,
@@ -31,6 +31,7 @@ def simulated(
     quotes = {
         (symbol, d): Row(
             symbol=symbol, trade_date=d, security_type="stock", adjust_type="none",
+            source_name="fixture",
             open=D((prices or {}).get(d, price)), close=D(price), pre_close=D(price),
             limit_up=D(price)*D("1.1"), limit_down=D(price)*D("0.9"), is_suspended=False,
             high=high or D(price)*D("1.1"), low=D(price)*D("0.9"),
@@ -38,7 +39,7 @@ def simulated(
         ) for d in DAYS if d not in suspended
     }
     dates = {symbol: [d for d in DAYS if d not in suspended]}
-    state = account.Account(mode, pool)
+    state = factory(mode, pool)
     with duckdb.connect() as con:
         con.execute("ATTACH ':memory:' AS control; CREATE SCHEMA control.market")
         con.execute("""
