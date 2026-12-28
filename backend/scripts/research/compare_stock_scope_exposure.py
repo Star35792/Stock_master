@@ -203,6 +203,7 @@ def run(periods=PERIODS):
         market_sha256=replay.digest(files),
         initial_cash=replay.CAPITAL,
         status_policy=STATUS_POLICY,
+        band_rule_version=ref.BAND_RULE_VERSION,
         factor_version=VERSION,
         ranking=risk.CANDIDATE.contract(LONG_TRAIN),
         budget_rule="signal_day_sh_sz_fraction_v1",

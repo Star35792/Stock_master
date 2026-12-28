@@ -199,9 +199,9 @@ note: >-
 | [`research/20261228-0021-stock-gate-effects.md`](research/20261228-0021-stock-gate-effects.md) | evidence | 2026-12-28 | — | 四段连续账户的事后市场方向、训练门槛与持仓对照。每段重置一次，全部旧样本，不能视为独立验证。 |
 | [`research/20261228-0037-grouped-stock-fallbacks.md`](research/20261228-0037-grouped-stock-fallbacks.md) | evidence | 2026-12-28 | — | 260 日沪深目标的训练拒绝处置与容量敏感性。三个拒绝窗只构成两段连续事件，全部为研究对照。 |
 | [`research/20261228-0046-dual-stock-rankings.md`](research/20261228-0046-dual-stock-rankings.md) | evidence | 2026-12-28 | — | 两种期限的排序共同产生 20 个多头目标。四段历史已复用，风格切换仅四次实际改变目标，限制在研究层。 |
+| [`research/20261228-0118-chinext-historical-limits.md`](research/20261228-0118-chinext-historical-limits.md) | decision | 2026-12-28 | — | 研究推导价带 v2 按创业板改革日和三只过渡证券区分适用比例，统一风险警示别名。已存双边价带和历史产物原样保留。 |
 | [`research/20261228-0940-training-ic-v1-independent-review.md`](research/20261228-0940-training-ic-v1-independent-review.md) | analysis | 2026-12-28 | — | 用户独立复核 training_ic_v1 滚动回测（2025-12-30～2026-12-25，240 交易日）后给出的完整评价与优化建议。 取代 20261226-0747-training-ic-v1-oos-review.md 中的问题清单与优化优先级口径； 该旧文档的业绩复核数据仍然有效，故标 partially_superseded。 |
 | [`research/20261228-1054-training-ic-v2-implementation-and-replay.md`](research/20261228-1054-training-ic-v2-implementation-and-replay.md) | evidence | 2026-12-28 | — | training_ic_v2 选参口径落地（独立复核 B1/B2/B3）与门槛拒绝 30% 回退（B4）的实现、 契约测试与 recent 时段三组同驱动实跑对照。v1 逐字节冻结；产物仍 research_only， 不构成晋级依据。 |
-| [`research/20261228-1600-tiered-provisional-status-scenario.md`](research/20261228-1600-tiered-provisional-status-scenario.md) | evidence | 2026-12-28 | — | 分层 provisional 状态执行场景（tiered_provisional_status_v1）的定义、契约测试、金融专家 独立复核与 recent 时段实跑。实跑结论：该时段的 unknown 全部来自整段无观察的证券， 场景按设计零提级，tiered 与 adjacent 逐项相同；stored→adjacent 差距来自参考价而非状态。 产物 research_only，不构成晋级依据。 |
 
 ## 一次性快照 `status: snapshot`（13 份）
 
@@ -221,7 +221,7 @@ note: >-
 | [`research/20261116-2207-backtest-comparison-acceptance.md`](research/20261116-2207-backtest-comparison-acceptance.md) | evidence | 2026-11-16 | — | — |
 | [`research/20261117-0310-portfolio-plan-discovery-acceptance.md`](research/20261117-0310-portfolio-plan-discovery-acceptance.md) | evidence | 2026-11-17 | — | — |
 
-## 部分被取代 `status: partially_superseded`（41 份）
+## 部分被取代 `status: partially_superseded`（42 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -265,6 +265,7 @@ note: >-
 | [`research/20261128-2310-stock-signal-lookback-forward-cohort.md`](research/20261128-2310-stock-signal-lookback-forward-cohort.md) | plan | 2026-11-28 | [`research/20261129-1136-stock-forward-single-slot-tenure.md`](research/20261129-1136-stock-forward-single-slot-tenure.md) | 盘前冻结、四个目标和第五日主价格指标继续沿用。第三日单委托补充标签使用新计划。 |
 | [`research/20261226-0747-training-ic-v1-oos-review.md`](research/20261226-0747-training-ic-v1-oos-review.md) | analysis | 2026-12-26 | — | 问题清单与优化优先级已被 20261228-0940 独立复核取代（后者含更细的数字证据、参数门槛与执行优先级）； 本文件的业绩复核表与分窗口数据仍然有效，故为 partially_superseded 而非 withdrawn。 原结论：风控闸门有效、因子选股未通过样本外检验；PIT/可交易性/幸存者偏差三项仍未验证。 |
 | [`research/20261227-0115-stock-target-market-scope.md`](research/20261227-0115-stock-target-market-scope.md) | evidence | 2026-12-27 | [`data/20261227-0616-baostock-daily-status-refresh.md`](data/20261227-0616-baostock-daily-status-refresh.md) | 沪深状态截至 12 月 21 日的覆盖描述已由后续四日增量更新。原对照数字保留，北交所缺口未变。 只读研究。在发现北交所逐日状态覆盖缺口后追加的目标市场范围对照。 保留全市场训练、评分和原执行约束，不变更默认策略、冻结结果或状态数据。 |
+| [`research/20261228-1600-tiered-provisional-status-scenario.md`](research/20261228-1600-tiered-provisional-status-scenario.md) | evidence | 2026-12-28 | — | 仅推导价带版本由 v2 接替。下述状态逻辑和 v1 历史实跑记录保留。 分层 provisional 状态执行场景（tiered_provisional_status_v1）的定义、契约测试、金融专家 独立复核与 recent 时段实跑。实跑结论：该时段的 unknown 全部来自整段无观察的证券， 场景按设计零提级，tiered 与 adjacent 逐项相同；stored→adjacent 差距来自参考价而非状态。 产物 research_only，不构成晋级依据。 |
 | [`strategy/20260922-1314-price-value-margin-strategy.md`](strategy/20260922-1314-price-value-margin-strategy.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
 
 ## 已撤销 `status: withdrawn`（1 份）
@@ -273,4 +274,4 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 225 份带时间戳文档。
+合计 226 份带时间戳文档。

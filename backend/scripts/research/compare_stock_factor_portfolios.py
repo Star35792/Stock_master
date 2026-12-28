@@ -405,6 +405,7 @@ def run(periods=PERIODS, suites=SUITES, *, summary=False):
         market_sha256=replay.digest(files),
         factor_version=VERSION,
         status_policy=STATUS_POLICY,
+        band_rule_version=ref.BAND_RULE_VERSION,
         seed_contract_run=94,
         initial_cash=replay.CAPITAL,
         periods=reports,

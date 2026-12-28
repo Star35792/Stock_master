@@ -29,7 +29,7 @@ def test_band_by_board(symbol: str, expected: Decimal) -> None:
     assert limit_band_for_symbol(symbol) == expected
 
 
-def test_st_only_downgrades_main_board() -> None:
+def test_undated_st_preserves_default_board_rules() -> None:
     assert limit_band_for_symbol("600519.SH", special_treatment_status="ST") == Decimal(
         "0.05"
     )
@@ -40,8 +40,45 @@ def test_st_only_downgrades_main_board() -> None:
     )
 
 
+@pytest.mark.parametrize("symbol", ["300001.SZ", "301001.SZ"])
+@pytest.mark.parametrize("status", ["normal", "ST", "*ST", "star_st", "st"])
+def test_chinext_uses_effective_date_for_normal_and_risk_warning_shares(symbol, status):
+    def limits(day):
+        return derive_price_limits(
+            Decimal("10.00"), symbol=symbol, security_type="stock",
+            special_treatment_status=status, trade_date=day,
+        )
+
+    old = (Decimal("11"), Decimal("9")) if status == "normal" else (
+        Decimal("10.50"), Decimal("9.50"),
+    )
+    assert limits(date(2020, 8, 21)) == old
+    assert limits(date(2020, 8, 24)) == (Decimal("12"), Decimal("8"))
+    assert limits(None) == limits(date(2020, 8, 24))
+
+
+@pytest.mark.parametrize(("symbol", "last"), [
+    ("300090.SZ", date(2020, 8, 24)),
+    ("300156.SZ", date(2020, 8, 24)),
+    ("300216.SZ", date(2020, 9, 15)),
+])
+def test_chinext_delisting_transition_is_limited_to_its_own_window(symbol, last):
+    for day in (date(2020, 8, 24), last):
+        assert limit_band_for_symbol(symbol, trade_date=day) == Decimal("0.10")
+    assert limit_band_for_symbol(symbol, trade_date=date(2021, 1, 4)) == Decimal("0.20")
+    assert limit_band_for_symbol("300001.SZ", trade_date=last) == Decimal("0.20")
+
+
 def test_index_has_no_band() -> None:
     assert limit_band_for_symbol("000300.SH") is None
+
+
+def test_normalized_star_st_uses_same_historical_band_as_exchange_spelling():
+    for day, expected in ((date(2026, 7, 3), "0.05"), (date(2026, 7, 6), "0.10")):
+        for status in ("star_st", " *ST "):
+            assert limit_band_for_symbol(
+                "600519.SH", special_treatment_status=status, trade_date=day,
+            ) == Decimal(expected)
 
 
 def test_unknown_prefix_has_no_band() -> None:

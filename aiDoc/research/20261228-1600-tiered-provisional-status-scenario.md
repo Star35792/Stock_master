@@ -1,8 +1,10 @@
 ---
 doc_type: evidence
-status: current
+status: partially_superseded
 as_of: 2026-12-28
+superseded_by: research/20261228-0118-chinext-historical-limits.md
 note: >-
+  仅推导价带版本由 v2 接替。下述状态逻辑和 v1 历史实跑记录保留。
   分层 provisional 状态执行场景（tiered_provisional_status_v1）的定义、契约测试、金融专家
   独立复核与 recent 时段实跑。实跑结论：该时段的 unknown 全部来自整段无观察的证券，
   场景按设计零提级，tiered 与 adjacent 逐项相同；stored→adjacent 差距来自参考价而非状态。

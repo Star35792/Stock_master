@@ -264,6 +264,7 @@ def run(periods=PERIODS, *, summary=False, scope_check=False):
         market_sha256=replay.digest(files),
         release=ref.RELEASE,
         status_policy=STATUS_POLICY,
+        band_rule_version=ref.BAND_RULE_VERSION,
         factor_version=VERSION,
         periods=results,
     )

@@ -87,7 +87,7 @@ def test_unknown_with_recent_normal_observation_becomes_provisional_and_tradable
     for i in range(1, 5):
         source, upper, lower = scenario.bands[SYMBOL, DAYS[i]]
         assert source == "provisional_inferred_pre_close"
-        # Same a_share_price_band_v1 rule as an observed normal day: main board +/-10%.
+        # Same rule as an observed normal day: main board +/-10%.
         assert (upper, lower) == (Decimal("11.00"), Decimal("9.00"))
         assert scenario.check(bars[SYMBOL, DAYS[i]]).can_buy
     # The strict policy and the adjacent scenario never provision.

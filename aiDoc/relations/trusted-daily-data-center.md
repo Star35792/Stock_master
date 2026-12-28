@@ -304,7 +304,7 @@ V1 稳定后已经扩展出的能力：
 - release 中每张表显式标记 `snapshot` 或 `delta`：snapshot 完整覆盖祖先同表，delta 与祖先按业务键合并且新层优先，禁止父子 `UNION ALL` 产生重复事实。导出目标目录已存在时 fail-closed，必须换新 release tag；失败 summary 的 `all_ok=false` 不会成为最新事实源。
 - 控制面 CTAS 收缩不保留序列/default；`initialize_database` 与收缩脚本会按保留表最大 ID 重建模型序列并恢复列默认值，避免收缩后重复 ID 或下一次 ORM 写入失败。
 
-涨跌停价格：`limit_up` / `limit_down` 不再依赖供应商字段，改由 `app/market/price_limit.py` 按板块从当日 `pre_close` 推导（主板 ±10%、创业板/科创板 ±20%、北交所 ±30%、B 股 ±10%，主板 ST 降为 ±5%，ROUND_HALF_UP 到分）。锚点必须是**当日自身的 `pre_close`**，不能用前一行的 `close`——除权除息日两者不相等。指数（`.SH` + `000` 前缀，如 `000300.SH`）不套用涨跌幅带。
+温层研究读取缺少上限的股票日线时，可用当日自身 `pre_close` 按交易日与板块推导双边价带。严格状态审计在推导前另存原始边界。相邻收盘推算只用于单列敏感性场景。指数不套用股票价带。比例、生效日和例外见[日线契约](../data/daily-bar-contract.md)与[创业板历史修正](../research/20261228-0118-chinext-historical-limits.md)。
 
 任何会进入策略、回测、组合和持仓推演的生产数据，仍应以经过质量校验和血缘追踪的 `market` / `factor` 层为准。
 

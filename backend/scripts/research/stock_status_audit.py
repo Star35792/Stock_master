@@ -19,7 +19,7 @@ _ST = {"st", "star_st"}
 STATUS_POLICY = "exact_day_no_st_buys_unknown_blocked_v1"
 #: Version of the board-limit derivation rules (app.market.price_limit). Every
 #: scenario evidence carries it so inferred bands can be traced to a rule set.
-BAND_RULE_VERSION = "a_share_price_band_v1"
+BAND_RULE_VERSION = "a_share_price_band_v2"
 #: Scenario tags. The strict policy above stays frozen; research scenarios that
 #: relax it are separately versioned and never relabel the strict bands.
 ADJACENT_SCENARIO_VERSION = "adjacent_close_reference_v1"

@@ -25,14 +25,14 @@ Derivation rules (explicit research assumptions)
   =============  ==========================================  ==========
   600/601/603/605, 000/001/002/003, 900/200  main board / B  +/- 10%
   688                                        STAR market      +/- 20%
-  300/301                                    ChiNext          +/- 20%
+  300/301                                    ChiNext          +/- 10% or 20%
   43/83/87/88/920                            Beijing (BSE)    +/- 30%
   =============  ==========================================  ==========
 
 * Main-board A-share ST / *ST uses +/- 5% before 2026-07-06 and +/- 10% from then.
-  Registration-based boards (STAR, ChiNext) keep their +/- 20% band even under
-  ST; that asymmetry is an explicit modelling assumption, not an exchange
-  quote.
+  ChiNext used 10% (5% under ST) before 2020-08-24. Its 20% band applies
+  from that date with three transitional delisting exceptions. Undated
+  requests retain the default ChiNext rate. STAR keeps 20% under ST.
 * Indexes, ETFs and any non-``stock`` security type have no applicable band and
   yield ``(None, None)``; the caller decides whether that means "tradable"
   (legacy behaviour) or "reject" (fail-closed).
@@ -64,6 +64,15 @@ __all__ = [
 _CENT = Decimal("0.01")
 _ZERO = Decimal("0")
 _MAIN_BOARD_ST_TEN_PERCENT = date(2026, 7, 6)
+_CHINEXT_REFORM = date(2020, 8, 24)
+# SZSE's 2020-08-21 announcement kept the old 10% band for these three
+# securities already in their delisting periods. End at the last trading
+# session to avoid making a permanent rule for a security code.
+_CHINEXT_TRANSITION_END = {
+    "300090": date(2020, 8, 24),
+    "300156": date(2020, 8, 24),
+    "300216": date(2020, 9, 15),
+}
 _SH_SZ_A_SHARE_BOARDS = frozenset({
     StockBoard.SH_MAIN, StockBoard.SZ_MAIN, StockBoard.STAR, StockBoard.CHINEXT,
 })
@@ -114,7 +123,7 @@ PRICE_LIMIT_RULES = (
 )
 
 #: Statuses that identify ST / *ST treatment in ``special_treatment_status``.
-ST_STATUSES = frozenset({"ST", "*ST", "st", "S*ST", "SST"})
+ST_STATUSES = frozenset({"ST", "*ST", "STAR_ST", "S*ST", "SST"})
 
 
 def limit_band_for_symbol(
@@ -142,6 +151,12 @@ def limit_band_for_symbol(
     for rule in PRICE_LIMIT_RULES:
         if not rule.matches(symbol):
             continue
+        if rule.board == "chinext" and trade_date is not None:
+            if trade_date < _CHINEXT_REFORM:
+                return Decimal("0.05") if is_st else Decimal("0.10")
+            last = _CHINEXT_TRANSITION_END.get(code)
+            if last is not None and trade_date <= last:
+                return Decimal("0.10")
         if is_st and rule.st_band is not None:
             if (rule.board == "main" and symbol.upper().endswith((".SH", ".SZ"))
                 and trade_date is not None and trade_date >= _MAIN_BOARD_ST_TEN_PERCENT):

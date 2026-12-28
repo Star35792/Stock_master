@@ -10,10 +10,27 @@ import pytest
 from app.backtest import DailyEventBacktestEngine, TargetWeightSignal
 from app.backtest.stock_scenario import ExDateEvent
 from app.repositories.research_read import WarmResearchReadRepository
-from scripts.research.stock_status_audit import StatusAudit, _digest
+from scripts.research import (
+    compare_stock_candidate_risk,
+    compare_stock_factor_portfolios,
+    compare_stock_replacements,
+    compare_stock_scope_exposure,
+    replay_dynamic_stock_pool,
+)
+from scripts.research.stock_status_audit import BAND_RULE_VERSION, StatusAudit, _digest
 
 SYMBOL = "600519.SH"
 DAYS = [date(2023, 1, 9) + timedelta(days=i) for i in range(5)]
+
+
+@pytest.mark.parametrize("entry", [
+    compare_stock_candidate_risk, compare_stock_factor_portfolios,
+    compare_stock_replacements, compare_stock_scope_exposure,
+])
+def test_research_reports_record_the_band_version_even_without_audit_details(entry, monkeypatch):
+    monkeypatch.setattr(replay_dynamic_stock_pool, "WarmLayerStore", object)
+    monkeypatch.setattr(replay_dynamic_stock_pool, "verified_files", lambda *args: {})
+    assert entry.run(periods=[])["band_rule_version"] == BAND_RULE_VERSION
 
 
 @pytest.fixture
@@ -50,6 +67,41 @@ def quotes(con):
     return WarmResearchReadRepository(con).list_daily_bars(
         start_date=DAYS[0], end_date=DAYS[-1], adjust_type="none", symbols=[SYMBOL],
     )
+
+
+@pytest.mark.parametrize("missing", [True, False])
+@pytest.mark.parametrize(("status", "old_lower"), [("normal", "9.00"), ("st", "9.50")])
+def test_chinext_checks_open_and_slippage_using_execution_day(con, missing, status, old_lower):
+    symbol = "300001.SZ"
+    days = [date(2020, 8, d) for d in (19, 20, 21, 24, 25)]
+    for old, day in zip(DAYS, days, strict=True):
+        con.execute("UPDATE market.daily_bar SET trade_date=?, symbol=? WHERE trade_date=?",
+                    [day, symbol, old])
+        con.execute("INSERT INTO control.market.security_status_event VALUES (?,?,?,'source',1)",
+                    [symbol, day, status])
+    if missing:
+        con.execute("UPDATE market.daily_bar SET pre_close=NULL")
+    con.execute("UPDATE market.daily_bar SET limit_up=10.80, limit_down=9.20 WHERE trade_date=?",
+                [days[-1]])
+    bars = {(b.symbol, b.trade_date): b for b in WarmResearchReadRepository(con).list_daily_bars(
+        start_date=days[0], end_date=days[-1], adjust_type="none", symbols=[symbol],
+        enrich_price_limits=False,
+    )}
+    stored = StatusAudit(con, {symbol: days}, {}, Decimal(2), stored_quotes=bars)
+    audit = stored.with_adjacent_closes(bars, {}, days)
+    assert BAND_RULE_VERSION == audit.evidence["band_rule_version"] == "a_share_price_band_v2"
+    assert audit.bands[symbol, days[-1]] == ("stored_unverified", Decimal("10.80"), Decimal("9.20"))
+    before, after = (bars[symbol, d] for d in days[2:4])
+    before.open = after.open = Decimal(old_lower)
+    assert not audit.check(before).can_sell and audit.check(after).can_sell
+    before.open = after.open = Decimal(old_lower) + Decimal("0.001")
+    assert not audit.check(before).can_sell
+    before.open = after.open = Decimal("11")
+    assert not audit.check(before).can_buy
+    assert audit.check(after).can_buy == (status == "normal")
+    if missing:
+        assert stored.bands[symbol, days[2]][0] == "missing_reference"
+        assert (symbol, days[2]) in audit.adjacent_keys
 
 
 def test_infer_only_from_adjacent_trusted_close_and_leave_stored_inputs_untouched(con):
