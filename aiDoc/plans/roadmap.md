@@ -108,7 +108,7 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 
 [仓位复核设计](../research/20261228-0258-stock-gate-recheck-protocol.md)固定股票与训练日历，检验每二十日更新拒绝判断能否减轻反弹期的仓位滞后。
 
-[执行敏感性](../research/20261228-0323-stock-execution-bounds.md)保留原阻断，另测送转取整、配股弃权和科创板最小申报。[现金红利税台账](../research/20261228-1209-cash-dividend-tax.md)按主板日终净减仓先进先出估算补税，单列代理登记与待扣金额。[主板六组候选](../research/20261228-1223-main-board-opportunities.md)沿用旧截面，另验波动、三年现金、强度和行业轮选。
+[执行敏感性](../research/20261228-0323-stock-execution-bounds.md)保留原阻断，另测送转取整、配股弃权和科创板最小申报。[现金红利税台账](../research/20261228-1209-cash-dividend-tax.md)按主板日终净减仓先进先出估算补税，单列代理登记与待扣金额。[主板六组候选](../research/20261228-1223-main-board-opportunities.md)沿用旧截面，另验波动、三年现金、强度和行业轮选。[混合账户统计](../research/20261228-1231-mixed-account-metrics.md)保留共同日历起始空仓期。
 
 [价带遮盖检验](../data/20261228-0354-stock-band-masking.md)在 8,436 对中发现 805 对差异，保留推算与原始场景并列。[成交逐笔复核](../data/20261228-0428-stock-inferred-fill-audit.md)的 51 个缺口已[补齐](../data/20261228-0535-stock-receipt-coverage.md)，299 笔中 282 笔全匹配。[全收益基准](../data/20261228-0609-small-csi300-comparison.md)已隔离验收 2,210 日，半预算 49/94 跑赢。[五万元成交凭证](../data/20261228-0645-small-fill-coverage.md)按新委托重算，原起点半预算 57 项均匹配，全部起点证据稀疏。[补查](../data/20261228-0658-small-fill-checks.md)后原起点 390 笔中 387 笔全匹配，另 3 笔有量额差。
 

@@ -47,7 +47,7 @@
 [个股连续账户](20261228-0644-small-continuous.md)分开核对现金和未成交。[下行波动](20261228-0726-small-downside-study.md)与[同分排序](20261228-0738-small-tie-comparison.md)未稳定改善。[股债金](20261228-0750-small-etf-comparison.md)、[同日对照](20261228-0816-common-stock-etf.md)与[可变仓位](20261228-0839-flexible-allocation-results.md)为历史研究，未假设基金权限。
 [五万元主板范围](20261228-0859-main-board-scope.md) · [排名](20261228-0910-main-board-ranks.md) · [账户](20261228-0923-main-board-accounts.md) · [六十起点](20261228-0934-main-board-matched.md) · [退出检验计划](20261228-1126-main-board-exit-plan.md) · [年度与风险](20261228-1138-main-board-risk.md)
 
-[末两席与费用](20261228-0422-rejection-boundary.md) · [起点平移](20261228-0446-rejection-calendar-phases.md) · [送转零股](20261228-0450-fractional-grant-sensitivity.md) · [停牌递延估算](20261228-0545-stock-suspended-settlement.md) · [主板现金红利卖出补税估算](20261228-1209-cash-dividend-tax.md) · [主板六组候选](20261228-1223-main-board-opportunities.md)
+[末两席与费用](20261228-0422-rejection-boundary.md) [起点平移](20261228-0446-rejection-calendar-phases.md) [送转零股](20261228-0450-fractional-grant-sensitivity.md) [停牌递延估算](20261228-0545-stock-suspended-settlement.md) [现金红利补税](20261228-1209-cash-dividend-tax.md) [主板六组候选](20261228-1223-main-board-opportunities.md) [混合账户统计](20261228-1231-mixed-account-metrics.md)
 
 [训练标签连续性与次开收益](20261228-0442-stock-label-continuity.md) · [名单、预算与交互](20261228-0453-stock-label-attribution.md)
 
