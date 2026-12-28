@@ -45,7 +45,7 @@
 [拒绝窗逐项归零](20261228-0403-rejection-factor-ablation.md) · [头部选股](20261228-0512-rejection-top-selection.md)
 
 [个股连续账户](20261228-0644-small-continuous.md) · [下行波动](20261228-0726-small-downside-study.md) · [同分排序](20261228-0738-small-tie-comparison.md) · [股债金](20261228-0750-small-etf-comparison.md) · [同日对照](20261228-0816-common-stock-etf.md) · [可变仓位](20261228-0839-flexible-allocation-results.md)
-[五万元主板范围](20261228-0859-main-board-scope.md) · [交易与税费](20261228-1205-cash-trading-rules.md) · [税后复核](20261228-1230-main-board-tax-results.md) · [混合方案](20261228-1236-mixed-selection-plan.md) · [执行](20261228-1300-mixed-positions-and-opening.md) · [首轮结果](20261228-1312-mixed-first-results.md)
+[五万元主板范围](20261228-0859-main-board-scope.md) · [交易与税费](20261228-1205-cash-trading-rules.md) · [税后复核](20261228-1230-main-board-tax-results.md) · [混合方案](20261228-1236-mixed-selection-plan.md) · [首轮结果](20261228-1312-mixed-first-results.md) · [二轮方案](20261228-1315-mixed-second-plan.md)
 
 [末两席与费用](20261228-0422-rejection-boundary.md) [起点平移](20261228-0446-rejection-calendar-phases.md) [送转零股](20261228-0450-fractional-grant-sensitivity.md) [停牌递延估算](20261228-0545-stock-suspended-settlement.md) [现金红利补税](20261228-1209-cash-dividend-tax.md) [主板六组候选](20261228-1223-main-board-opportunities.md) [混合账户统计](20261228-1231-mixed-account-metrics.md) [混合账户主板权益](20261228-1241-mixed-stock-actions.md) [重叠阻断](20261228-1246-mixed-603883-preflight.md) [老百姓公告结算](../data/20261228-1253-603883-distribution.md)
 
