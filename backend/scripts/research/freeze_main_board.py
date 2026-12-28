@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal as D
 from itertools import groupby
 from pathlib import Path
+from types import MappingProxyType
 
 import duckdb
 
@@ -27,7 +28,7 @@ INTERVALS = (20, 60)
 ARMS = ("half", "full", "trend", "spread")
 
 
-def rank_day(day, universe, rows, *, check=False):
+def rank_day(day, universe, rows, *, check=False, observe=None):
     """Rows contain the raw observations, not ranks from a different trading universe."""
     eligible = {}
     exclusions = Counter()
@@ -55,6 +56,8 @@ def rank_day(day, universe, rows, *, check=False):
     band = sorted(eligible, key=lambda s: (low[s] - high[s], s))[:BAND]
     if check:
         verify_rank(eligible, band)
+    if observe is not None:
+        observe(day, MappingProxyType(eligible), MappingProxyType(low), tuple(band))
     targets = []
     for s in band:
         momentum = eligible[s][2]
@@ -89,7 +92,7 @@ def verify_rank(eligible, band):
         raise ValueError("independent rank check failed")
 
 
-def bands(con, days, universe):
+def bands(con, days, universe, *, observe=None):
     """Use the daily status sources and exclude inconsistent warm-layer warning flags."""
     cursor = con.execute("""
         WITH status AS (
@@ -110,10 +113,11 @@ def bands(con, days, universe):
     for day, group in groupby(stream, key=lambda row: row[0]):
         yield day, rank_day(
             day, universe, (row[1:] for row in group), check=day in (days[0], days[-1]),
+            observe=observe,
         )
 
 
-def segment(con, store, label, anchor, elapsed):
+def segment(con, store, label, anchor, elapsed, *, observe=None):
     period = ref.PERIODS[label]
     replay.prepare_market(con, store, ref.RELEASE, period.history, period.end)
     universe = scope.catalog(con)
@@ -131,7 +135,7 @@ def segment(con, store, label, anchor, elapsed):
     ref.build_history(con, break_ambiguous_actions=True)
     evidence, counts, tape = [], [], []
     removed = Counter()
-    for d, (members, n, dropped, fingerprint) in bands(con, days, universe):
+    for d, (members, n, dropped, fingerprint) in bands(con, days, universe, observe=observe):
         tape.append((d, members))
         evidence.append((d, n, fingerprint, dropped))
         removed.update(dropped)
@@ -203,7 +207,7 @@ def schedules(tape, interval):
     return result
 
 
-def run():
+def run(*, observe=None):
     filename, expected, _ = scope.TARGETS[0]
     source = risk.read_archive((Path("data/backtests") / filename).read_bytes(), expected)
     store = replay.WarmLayerStore()
@@ -219,7 +223,9 @@ def run():
         with duckdb.connect(config={
             "threads": 2, "memory_limit": "3GB", "max_temp_directory_size": "0B",
         }) as con:
-            days, reports[label] = segment(con, store, label, source["periods"][label], elapsed)
+            days, reports[label] = segment(
+                con, store, label, source["periods"][label], elapsed, observe=observe,
+            )
             elapsed.extend(days)
     if (
         verified != elapsed or carry.verify_status() != elapsed

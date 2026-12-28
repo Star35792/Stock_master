@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（40 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（156 份）
 
-## 一次性快照 `status: snapshot`（67 份）
+## 一次性快照 `status: snapshot`（68 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -85,6 +85,7 @@ note: >-
 | [`research/20261228-1043-main-board-fresh-plan.md`](research/20261228-1043-main-board-fresh-plan.md) | plan | 2026-12-28 | — | 固定主板降频的跨窗口配对比较，分别核算交易成本和净值变化，保留不利年份。 |
 | [`research/20261228-1101-main-board-income.md`](research/20261228-1101-main-board-income.md) | evidence | 2026-12-28 | — | 主板历史分红准入组严格完成 60 条长路径，与原版的 47 对中 18 对兼得，九个重开窗口仅三个双中位改善。 |
 | [`research/20261228-1114-main-board-fresh.md`](research/20261228-1114-main-board-fresh.md) | evidence | 2026-12-28 | — | 九窗降频同首日比较。成本节省在九窗重现，严格基础组只有三窗的配对最深回撤变浅。 |
+| [`research/20261228-1115-main-board-liquidity.md`](research/20261228-1115-main-board-liquidity.md) | evidence | 2026-12-28 | — | 在固定资格及其余因子下，对 2,210 个交易日的主板流动性排名做同时扰动检验。 |
 
 ## 部分被取代 `status: partially_superseded`（44 份）
 
@@ -141,7 +142,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 308 份带时间戳文档，不含自动生成的索引页。
+合计 309 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
