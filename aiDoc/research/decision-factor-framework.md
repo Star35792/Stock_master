@@ -45,7 +45,7 @@
 [拒绝窗逐项归零](20261228-0403-rejection-factor-ablation.md) · [头部选股](20261228-0512-rejection-top-selection.md)分列成本和覆盖。
 
 [个股连续账户](20261228-0644-small-continuous.md)分开核对现金和未成交。[下行波动](20261228-0726-small-downside-study.md)与[同分排序](20261228-0738-small-tie-comparison.md)未稳定改善。[股债金](20261228-0750-small-etf-comparison.md)、[同日对照](20261228-0816-common-stock-etf.md)与[可变仓位](20261228-0839-flexible-allocation-results.md)为历史研究，未假设基金权限。
-[五万元主板范围](20261228-0859-main-board-scope.md) · [交易与税费](20261228-1205-cash-trading-rules.md) · [提前退出](20261228-1208-main-board-exit-review.md) · [拆并与换股](20261228-1209-cash-share-actions.md)
+[五万元主板范围](20261228-0859-main-board-scope.md) · [交易与税费](20261228-1205-cash-trading-rules.md) · [拆并与换股](20261228-1209-cash-share-actions.md) · [税后结果](20261228-1230-main-board-tax-results.md)
 
 [末两席与费用](20261228-0422-rejection-boundary.md) · [起点平移](20261228-0446-rejection-calendar-phases.md) · [送转零股](20261228-0450-fractional-grant-sensitivity.md) · [停牌递延估算](20261228-0545-stock-suspended-settlement.md) · [主板现金红利卖出补税估算](20261228-1209-cash-dividend-tax.md)
 

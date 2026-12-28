@@ -36,6 +36,7 @@ class Deferred(account.Book):
         super().__init__(universe, charges)
         self.facts = None
         self.released = []
+        self.sale_tax = {}
 
     def advance(self, sessions, inputs, settlement, weights, guard, on_plan=None):
         if self.facts is None:
@@ -52,7 +53,7 @@ class Deferred(account.Book):
             ledger.verify(SimpleNamespace(
                 initial_cash=cash, trades=self.trades[count:], positions=self.holdings,
                 equity_curve=self.daily[pos:],
-            ))
+            ), dividend_tax={d: self.sale_tax[d] for d in sessions if d in self.sale_tax})
         finally:
             settlement.stress.adjustments.extend(ledger.stress.adjustments)
             for row in ledger.completed:

@@ -201,7 +201,16 @@ class Ledger(StockReplayScenario):
         self.paid[day] = due
         return due
 
-    def verify(self, result):
+    def verify(self, result, *, dividend_tax=None):
+        # Optional FIFO debits are separate from gross cash posted on ex-dates.
+        taxes = {} if dividend_tax is None else dividend_tax
+        if taxes:
+            sales = {t.trade_date for t in result.trades if t.side == "sell"}
+            if self.tax_rate or not taxes.keys() <= sales.intersection(self.days) or any(
+                not isinstance(v, Decimal) or not v.is_finite() or v <= 0
+                or v % Decimal("0.01") for v in taxes.values()
+            ):
+                raise ValueError("invalid or duplicate dividend withholding")
         if self.pending:
             s = sorted(self.pending)[0]
             require(False, "unsettled at end", (s, self.pending[s]["ex_date"]))
@@ -226,8 +235,8 @@ class Ledger(StockReplayScenario):
                 cash += (value if trade.side == "sell" else -value) - trade.commission
                 if cash != trade.cash_after or cash < 0:
                     raise ValueError("premature or unexplained buying power")
-            cash += self.paid[point.trade_date]
-            if point.cash != cash:
+            cash += self.paid[point.trade_date] - taxes.get(point.trade_date, Decimal())
+            if point.cash != cash or cash < 0:
                 raise ValueError("dividend settlement mismatch")
         positions = {(p.symbol, p.trade_date): p for p in result.positions}
         for item in self.completed:
