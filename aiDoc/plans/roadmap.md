@@ -114,7 +114,7 @@ Stock Master 的优先级是：先建立可复现、可审计、可回放的量�
 
 [回退因子消融](../research/20261228-0403-rejection-factor-ablation.md)去稳量后五段换手下降，四段净收益上升，全截面预测未改善。[前 20 名对照](../research/20261228-0512-rejection-top-selection.md)在 43 个完整日期的均差为 +0.48 个百分点，区间跨零。
 
-[训练拒绝后的持仓处理](../research/20261228-0410-rejection-action-comparison.md)分步降仓三胜两负，在原六窗加深回撤。[五万元开盘定量](../research/20261228-0537-small-stock-capital.md)核对整手、最低佣金与板块，缩席未稳定降回撤。[收盘锁单](../research/20261228-0547-small-stock-close-budget.md)避免用次日开盘定量，广度叠加趋势未稳定增收。[调仓日历](../research/20261228-0606-small-drawdown-phases.md)中半预算八只 60/80 对净收益和回撤同改善，最近 20 个起点仅 9 个盈利。[双批合并](../research/20261228-0610-small-interleaved.md)44 对中 39 对降回撤、22 对双改善。[匹配收盘计划](../research/20261228-0620-small-matched-plans.md)后双批 25/48 对双改善。
+[训练拒绝后的持仓处理](../research/20261228-0410-rejection-action-comparison.md)分步降仓三胜两负，在原六窗加深回撤。[五万元开盘定量](../research/20261228-0537-small-stock-capital.md)核对整手、最低佣金与板块，缩席未稳定降回撤。[收盘锁单](../research/20261228-0547-small-stock-close-budget.md)避免用次日开盘定量，广度叠加趋势未稳定增收。[调仓日历](../research/20261228-0606-small-drawdown-phases.md)中半预算八只 60/80 对净收益和回撤同改善，最近 20 个起点仅 9 个盈利。[双批合并](../research/20261228-0610-small-interleaved.md)44 对中 39 对降回撤、22 对双改善。[匹配收盘计划](../research/20261228-0620-small-matched-plans.md)后双批 25/48 对双改善。[五万元连续账户](../research/20261228-0644-small-continuous.md)半预算严格完成 14/20，累计收益中位 +11.44%，最大回撤中位 17.57%。
 
 [调仓边界与零费用](../research/20261228-0422-rejection-boundary.md)复核 30 对，去稳量均降低换手，收益优势依赖时期。[平移起点](../research/20261228-0446-rejection-calendar-phases.md)后 82 对全部减换手，56 对提高收益。[零股压力](../research/20261228-0450-fractional-grant-sensitivity.md)保留严格阻断。[停牌递延估算](../research/20261228-0545-stock-suspended-settlement.md)扩至 100 对，回撤仅 53 对改善。
 

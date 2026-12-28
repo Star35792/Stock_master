@@ -297,15 +297,20 @@ class Book:
             raise ValueError("invalid closing order projection")
         return value/point.total_equity
 
-    def finish(self, con, inputs, sessions):
-        equity = [p.total_equity for p in self.daily]
+    def advance(self, sessions, inputs, settlement, weights, guard, on_plan=None):
+        for d in sessions:
+            self.opening(d, inputs, settlement)
+            self.mark(d, inputs)
+            if d in weights:
+                self.allocate(d, inputs, weights[d], guard)
+                if on_plan is not None:
+                    on_plan(d, self.projected_exposure(d, inputs))
+            elif self.deferred_buys or self.retry_sells:
+                self.next_close(d, inputs)
+
+    def validate_orders(self, sessions):
         if [p.trade_date for p in self.daily] != sessions or not self.budgets:
             raise ValueError("incomplete closing account")
-        result = BacktestResult(
-            small.CASH, equity[-1], equity[-1]/small.CASH-1, self.trades, self.holdings, self.daily,
-        )
-        replay.verify_execution(con, result, inputs.marks, inputs.events, inputs.suspended_days)
-        origins = self.policy.report(inputs.quotes, None, result)["fill_band_origins"]
         index = {d: i for i, d in enumerate(sessions)}
         orders = {(o.decision, o.symbol): o for o in self.orders}
         if len(orders) != len(self.orders):
@@ -324,6 +329,18 @@ class Book:
                 and small.stock_board(trade.symbol) != small.StockBoard.STAR
             ):
                 raise UnsettledStockAction("unverified partial odd-lot sale")
+        return index
+
+    def finish(self, con, inputs, sessions):
+        if not self.daily:
+            raise ValueError("incomplete closing account")
+        equity = [p.total_equity for p in self.daily]
+        result = BacktestResult(
+            small.CASH, equity[-1], equity[-1]/small.CASH-1, self.trades, self.holdings, self.daily,
+        )
+        replay.verify_execution(con, result, inputs.marks, inputs.events, inputs.suspended_days)
+        origins = self.policy.report(inputs.quotes, None, result)["fill_band_origins"]
+        index = self.validate_orders(sessions)
         costs = small.cost_summary(self.trades, self.costs)
         counts = Counter(p.trade_date for p in self.holdings)
         zero = sum(not value for _, value, _, _ in self.budgets)
@@ -340,7 +357,7 @@ class Book:
             max_weight=max((
                 p.market_value/equity[index[p.trade_date]] for p in self.holdings
             ), default=D()),
-            orders=len(orders), trades=len(self.trades), origins=origins, reasons=self.counts,
+            orders=len(self.orders), trades=len(self.trades), origins=origins, reasons=self.counts,
             costs=costs, turnover=costs["notional"]/mean(equity),
             orders_sha256=replay.digest(self.orders), decisions_sha256=replay.digest(self.budgets),
             trades_sha256=replay.digest(self.trades), equity_sha256=replay.digest(equity),
@@ -373,15 +390,7 @@ def run(
     )
     book = book_type(costs, policy, floor)
     try:
-        for d in sessions:
-            book.opening(d, inputs, settlement)
-            book.mark(d, inputs)
-            if d in weights:
-                book.allocate(d, inputs, weights[d], guard)
-                if on_plan is not None:
-                    on_plan(d, book.projected_exposure(d, inputs))
-            elif book.deferred_buys or book.retry_sells:
-                book.next_close(d, inputs)
+        book.advance(sessions, inputs, settlement, weights, guard, on_plan)
         return book.finish(con, inputs, sessions)
     except (UnsettledStockAction, replay.UnresolvedStockMark) as exc:
         return dict(blocked=str(exc), trades_before_block=len(book.trades)), None
