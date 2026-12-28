@@ -97,3 +97,4 @@
 - **同花顺 MCP 的 `scope` 不能写进动态客户端注册**（2026-11-30 踩坑）：`POST /oauth2/register` 带上 `scope` 直接 400 `invalid_scope`，scope 只在授权请求里声明即可。授权走 OAuth 2.1 authorization_code + PKCE(S256) + 本机回环回调，令牌 30 天、可刷新。
 - **MCP Streamable HTTP 的最小实现要点**（2026-11-30）：`Accept: application/json, text/event-stream` 缺一不可；`initialize` 响应可能走 SSE（`data:` 行），要按事件解析；`Mcp-Session-Id` 必须回带；`initialize` 之后要发 `notifications/initialized` 才收 202。GET 该端点返回 405 是正常现象。
 - **ETF 与国债逆回购不在 `market.security`，也没有 `market.daily_bar`**（2026-11-30）：`market.security` 只有 7,736 只股票，562820/158041/159957/131800 均查不到。持仓页对它们的名称要从账本流水的 `security_name` 兜底，估值只能按成本并标 `price_stale`；想按市价估值必须先给 ETF 建主数据与行情摄入路径。
+- **扩展预注册选参策略时旧版本必须逐字节冻结**（2026-12-28）：`training_ic_v2` 新增字段只进 v2 的 `to_snapshot()`，v1 快照键集与 config_hash 不变，否则历史产物身份（`|sel-<policy>-<hash8>` window 后缀）会无声分叉、跨版本可比性被破坏。契约测试用历史 payload 独立重算 SHA-256 前 8 位比对，而不是只断言"v1 测试还过"。另：给 frozen dataclass 加 `int | None` 字段时，旧版本的 `None` 语义要在 `__post_init__` 显式拒绝，防止旧策略被静默改行为。

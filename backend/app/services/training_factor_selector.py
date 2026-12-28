@@ -17,6 +17,20 @@ a different (stricter) methodology than the LEAD(1) evidence in
 ``compute_warm_factor_ic.py``; the two are not numerically comparable.  All
 thresholds are authored, not estimated, and must not be tuned against
 test-window returns.
+
+``training_ic_v2`` (2026-12-28 independent review, see
+``aiDoc/research/20261228-0940-training-ic-v1-independent-review.md``) keeps
+the same gate machinery but changes the pre-registered defaults: the IC
+horizon is configurable and defaults to the 20-day holding period,
+``min_ic_observations`` rises from 10 to 40, direction flips are disabled by
+default (opt-in flips additionally require both contiguous training halves
+to be independently significant), and surviving factors are deduplicated by
+direction-aligned daily-IC correlation on common dates, not only by the
+momentum_5/reversal_5 mirror rule.  ``training_ic_v1`` stays byte-frozen:
+its snapshot, config hash and decisions are unchanged so historical
+artifacts remain comparable.  Overlapping multi-day forward returns make
+daily IC observations serially correlated; v2 thresholds are authored for
+that methodology and must not be compared numerically with v1 ICIR values.
 """
 
 from __future__ import annotations
@@ -40,8 +54,20 @@ from app.strategies import FactorScoreSpec
 from app.strategies.inputs import StrategyFactorObservation
 
 POLICY_VERSION = "training_ic_v1"
+POLICY_VERSION_V2 = "training_ic_v2"
+SUPPORTED_POLICY_VERSIONS = (POLICY_VERSION, POLICY_VERSION_V2)
 
 _QUANT = Decimal("0.0000000001")
+
+# Pre-registered v2 defaults. Authored from the 2026-12-28 independent
+# review, not estimated from test-window returns.
+_V2_DEFAULTS: dict[str, object] = {
+    "ic_horizon": 20,
+    "min_ic_observations": 40,
+    "allow_flip_min_training_days": None,
+    "flip_requires_two_segments": True,
+    "max_ic_correlation": Decimal("0.7"),
+}
 
 
 class InsufficientTrainingFactors(ValueError):
@@ -50,7 +76,13 @@ class InsufficientTrainingFactors(ValueError):
 
 @dataclass(frozen=True)
 class TrainingSelectionPolicy:
-    """Pre-registered selection policy; every field enters the config hash."""
+    """Pre-registered selection policy; every field enters the config hash.
+
+    ``allow_flip_min_training_days=None`` disables direction flips entirely
+    (v2 default).  ``flip_requires_two_segments`` and ``max_ic_correlation``
+    are v2-only knobs; setting them on v1 raises so the frozen policy can
+    never silently change behavior.
+    """
 
     strategy_id: str = POLICY_VERSION
     ic_horizon: int = 1
@@ -61,17 +93,39 @@ class TrainingSelectionPolicy:
     min_surviving_factors: int = 3
     top_k: int | None = None
     weighting: Literal["equal"] = "equal"
-    allow_flip_min_training_days: int = 60
+    allow_flip_min_training_days: int | None = 60
+    flip_requires_two_segments: bool = False
+    max_ic_correlation: Decimal | None = None
 
     def __post_init__(self) -> None:
-        if self.strategy_id != POLICY_VERSION:
+        if self.strategy_id not in SUPPORTED_POLICY_VERSIONS:
             raise ValueError(f"unknown selection strategy: {self.strategy_id}")
-        if self.ic_horizon != 1:
-            raise ValueError("training_ic_v1 supports ic_horizon=1 only")
+        if self.strategy_id == POLICY_VERSION:
+            if self.ic_horizon != 1:
+                raise ValueError("training_ic_v1 supports ic_horizon=1 only")
+            if self.allow_flip_min_training_days is None:
+                raise ValueError("training_ic_v1 is frozen; use training_ic_v2 to disable flips")
+            if self.flip_requires_two_segments or self.max_ic_correlation is not None:
+                raise ValueError("training_ic_v1 is frozen; v2-only knobs are not supported")
+        elif not 1 <= self.ic_horizon <= 120:
+            raise ValueError("training_ic_v2 requires 1 <= ic_horizon <= 120")
         if self.weighting != "equal":
-            raise ValueError("training_ic_v1 supports equal weighting only")
+            raise ValueError("training selection supports equal weighting only")
         if self.top_k is not None and self.top_k < 1:
             raise ValueError("top_k must be >= 1 when provided")
+        if self.min_ic_observations < 1:
+            raise ValueError("min_ic_observations must be >= 1")
+        if self.min_surviving_factors < 1:
+            raise ValueError("min_surviving_factors must be >= 1")
+        if (
+            self.allow_flip_min_training_days is not None
+            and self.allow_flip_min_training_days < 1
+        ):
+            raise ValueError("allow_flip_min_training_days must be >= 1 when provided")
+        if self.max_ic_correlation is not None and not (
+            Decimal(0) < self.max_ic_correlation <= Decimal(1)
+        ):
+            raise ValueError("max_ic_correlation must be in (0, 1] when provided")
 
     def config_hash(self, candidates: list[FactorScoreSpec]) -> str:
         """Deterministic short hash binding policy + candidate pool identity.
@@ -92,9 +146,9 @@ class TrainingSelectionPolicy:
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:8]
 
     def to_snapshot(self) -> dict[str, object]:
-        return {
+        snapshot: dict[str, object] = {
             "strategy_id": self.strategy_id,
-            "deduplication": "directed_five_day_return_v1",
+            "deduplication": self.deduplication_rule(),
             "ic_horizon": self.ic_horizon,
             "min_abs_mean_rank_ic": str(self.min_abs_mean_rank_ic),
             "min_abs_ic_ir": str(self.min_abs_ic_ir),
@@ -105,18 +159,64 @@ class TrainingSelectionPolicy:
             "weighting": self.weighting,
             "allow_flip_min_training_days": self.allow_flip_min_training_days,
         }
+        if self.strategy_id == POLICY_VERSION_V2:
+            # v1 snapshots stay byte-identical so historical config hashes
+            # and artifact identities never fork.
+            snapshot["flip_requires_two_segments"] = self.flip_requires_two_segments
+            snapshot["max_ic_correlation"] = (
+                None if self.max_ic_correlation is None else str(self.max_ic_correlation)
+            )
+        return snapshot
+
+    def deduplication_rule(self) -> str:
+        if self.max_ic_correlation is not None:
+            return "directed_five_day_return_v1+ic_correlation_v1"
+        return "directed_five_day_return_v1"
 
 
 def build_training_selection_policy(
     name: str,
     *,
     min_surviving_factors: int | None = None,
+    ic_horizon: int | None = None,
+    min_ic_observations: int | None = None,
+    allow_flip_min_training_days: int | None = None,
+    max_ic_correlation: Decimal | None = None,
 ) -> TrainingSelectionPolicy:
-    if name != POLICY_VERSION:
-        raise ValueError(f"unknown selection_policy {name!r}; supported: {POLICY_VERSION}")
-    if min_surviving_factors is not None:
-        return TrainingSelectionPolicy(min_surviving_factors=min_surviving_factors)
-    return TrainingSelectionPolicy()
+    """Build a pre-registered policy. v1 accepts only ``min_surviving_factors``.
+
+    v2 overrides default to the pre-registered values in ``_V2_DEFAULTS``;
+    passing ``allow_flip_min_training_days`` opts back into flips (with the
+    two-segment significance requirement still enforced).
+    """
+    if name == POLICY_VERSION:
+        if any(
+            value is not None
+            for value in (
+                ic_horizon, min_ic_observations,
+                allow_flip_min_training_days, max_ic_correlation,
+            )
+        ):
+            raise ValueError("training_ic_v1 is frozen; use training_ic_v2 for policy overrides")
+        if min_surviving_factors is not None:
+            return TrainingSelectionPolicy(min_surviving_factors=min_surviving_factors)
+        return TrainingSelectionPolicy()
+    if name == POLICY_VERSION_V2:
+        fields = dict(_V2_DEFAULTS)
+        if min_surviving_factors is not None:
+            fields["min_surviving_factors"] = min_surviving_factors
+        if ic_horizon is not None:
+            fields["ic_horizon"] = ic_horizon
+        if min_ic_observations is not None:
+            fields["min_ic_observations"] = min_ic_observations
+        if allow_flip_min_training_days is not None:
+            fields["allow_flip_min_training_days"] = allow_flip_min_training_days
+        if max_ic_correlation is not None:
+            fields["max_ic_correlation"] = max_ic_correlation
+        return TrainingSelectionPolicy(strategy_id=POLICY_VERSION_V2, **fields)  # type: ignore[arg-type]
+    raise ValueError(
+        f"unknown selection_policy {name!r}; supported: {', '.join(SUPPORTED_POLICY_VERSIONS)}"
+    )
 
 
 @dataclass(frozen=True)
@@ -236,17 +336,22 @@ def select_training_factors(
     """Score every candidate on the training window and apply the policy gate.
 
     ``qfq_closes`` maps symbol -> {trade_date -> close}; the IC horizon uses
-    the SH calendar pairs ``(t, next_open(t))`` inside the training window
-    only.  The final training date never contributes an observation because
-    its forward close is unknown at selection time.
+    the SH calendar pairs ``(t, open(t + ic_horizon))`` inside the training
+    window only.  The final ``ic_horizon`` training dates never contribute an
+    observation because their forward close is unknown at selection time.
     """
-    if policy.ic_horizon != 1:
-        raise ValueError("training_ic_v1 supports ic_horizon=1 only")
+    horizon = policy.ic_horizon
+    if horizon < 1:
+        raise ValueError("ic_horizon must be >= 1")
+    if len(training_open_dates) <= horizon:
+        raise ValueError(
+            f"training window needs more than {horizon} open dates for RankIC{horizon}"
+        )
     if len({(spec.factor_name, spec.factor_version) for spec in candidates}) != len(candidates):
         raise ValueError("training selection requires unique factor name/version candidates")
     horizon_dates = {
-        training_open_dates[i]: training_open_dates[i + 1]
-        for i in range(len(training_open_dates) - 1)
+        training_open_dates[i]: training_open_dates[i + horizon]
+        for i in range(len(training_open_dates) - horizon)
     }
     forward_returns_by_date: dict[object, dict[str, Decimal]] = {}
     for signal_date, target_date in horizon_dates.items():
@@ -260,6 +365,7 @@ def select_training_factors(
         forward_returns_by_date[signal_date] = returns
 
     ics_by_spec: dict[FactorScoreSpec, list[Decimal]] = {}
+    ic_dates_by_spec: dict[FactorScoreSpec, list[object]] = {}
     evidence_by_identity: dict[tuple[str, str], list[DailyRankICEvidence]] = {}
     for spec in candidates:
         rows = rows_by_spec.get(spec)
@@ -272,7 +378,7 @@ def select_training_factors(
                         common_symbol_count=0,
                         status="no_factor_values",
                     )
-                    for signal_date in training_open_dates[:-1]
+                    for signal_date in training_open_dates[:-horizon]
                     if isinstance(signal_date, date)
                 ]
             continue
@@ -281,8 +387,9 @@ def select_training_factors(
             values_by_date.setdefault(row.trade_date, {})[row.symbol] = row.value
 
         daily_ics: list[Decimal] = []
+        daily_ic_dates: list[object] = []
         daily_evidence: list[DailyRankICEvidence] = []
-        for signal_date in training_open_dates[:-1]:
+        for signal_date in training_open_dates[:-horizon]:
             factor_values = values_by_date.get(signal_date)
             forward_returns = forward_returns_by_date.get(signal_date, {})
             if not factor_values:
@@ -294,6 +401,7 @@ def select_training_factors(
             daily_ic = rank_ic.rank_information_coefficient(factor_values, forward_returns)
             if daily_ic is not None:
                 daily_ics.append(daily_ic)
+                daily_ic_dates.append(signal_date)
             if diagnostics_policy is None or not isinstance(signal_date, date):
                 continue
             common_count = len(factor_values.keys() & forward_returns.keys())
@@ -310,9 +418,11 @@ def select_training_factors(
         if diagnostics_policy is not None:
             evidence_by_identity[(spec.factor_name, spec.factor_version)] = daily_evidence
         ics_by_spec[spec] = daily_ics
+        ic_dates_by_spec[spec] = daily_ic_dates
 
     selection = _select_from_daily_ics(
         policy=policy, candidates=candidates, ics_by_spec=ics_by_spec,
+        ic_dates_by_spec=ic_dates_by_spec,
         training_start_date=training_start_date, training_end_date=training_end_date,
         training_days=len(training_open_dates), price_source=price_source,
     )
@@ -321,7 +431,7 @@ def select_training_factors(
     diagnostics = build_training_diagnostics(
         policy=diagnostics_policy,
         candidates=candidates,
-        eligible_dates=[day for day in training_open_dates[:-1] if isinstance(day, date)],
+        eligible_dates=[day for day in training_open_dates[:-horizon] if isinstance(day, date)],
         price_dates=[day for day in training_open_dates if isinstance(day, date)],
         evidence_by_identity=evidence_by_identity,
         qfq_closes=qfq_closes,
@@ -339,8 +449,14 @@ def _select_from_daily_ics(
     training_end_date: object,
     training_days: int,
     price_source: dict[str, str] | None = None,
+    ic_dates_by_spec: Mapping[FactorScoreSpec, Sequence[object]] | None = None,
 ) -> TrainingSelectionResult:
-    """Apply the same gates to row-based and columnar training evidence."""
+    """Apply the same gates to row-based and columnar training evidence.
+
+    ``ic_dates_by_spec`` carries the signal date of each IC observation and
+    is required when ``policy.max_ic_correlation`` is set, so correlation
+    deduplication only ever compares observations on common dates.
+    """
     stats: list[FactorSelectionStats] = []
     dropped: list[dict[str, str]] = []
     specs_by_identity = {(s.factor_name, s.factor_version): s for s in candidates}
@@ -387,6 +503,7 @@ def _select_from_daily_ics(
             observations=len(daily_ics),
             direction_higher=direction_higher,
             training_days=training_days,
+            daily_ics=daily_ics,
         )
         stats.append(
             FactorSelectionStats(
@@ -413,6 +530,15 @@ def _select_from_daily_ics(
             stat.factor_version,
         )
     )
+    if policy.max_ic_correlation is not None:
+        stats, survivors = _deduplicate_ic_correlation(
+            policy=policy,
+            stats=stats,
+            survivors=survivors,
+            ics_by_spec=ics_by_spec,
+            ic_dates_by_spec=ic_dates_by_spec,
+            specs_by_identity=specs_by_identity,
+        )
     if policy.top_k is not None:
         survivors = survivors[: policy.top_k]
     if len(survivors) < policy.min_surviving_factors:
@@ -465,6 +591,7 @@ def _apply_gate(
     observations: int,
     direction_higher: bool,
     training_days: int,
+    daily_ics: list[Decimal],
 ) -> tuple[Literal["maintained", "flipped", "rejected"], str | None]:
     if observations < policy.min_ic_observations:
         return "rejected", f"insufficient_ic_observations({observations})"
@@ -479,9 +606,114 @@ def _apply_gate(
     conflicts_with_prior = direction_higher != spec.higher_is_better
     if not conflicts_with_prior:
         return "maintained", None
+    if policy.allow_flip_min_training_days is None:
+        return "rejected", "direction_flip_disabled"
     if training_days >= policy.allow_flip_min_training_days:
+        if policy.flip_requires_two_segments:
+            segment_reason = _flip_segment_rejection(daily_ics, direction_higher, policy)
+            if segment_reason is not None:
+                return "rejected", segment_reason
         return "flipped", None
     return (
         "rejected",
         "direction_conflicts_prior_without_sufficient_training_days",
     )
+
+
+def _flip_segment_rejection(
+    daily_ics: list[Decimal],
+    direction_higher: bool,
+    policy: TrainingSelectionPolicy,
+) -> str | None:
+    """Both contiguous training halves must independently support the flip.
+
+    Each half needs at least ``min_ic_observations // 2`` observations and a
+    mean IC whose sign matches the new direction with magnitude at least
+    ``min_abs_mean_rank_ic``.  A flip driven by one regime half is rejected.
+    """
+    midpoint = len(daily_ics) // 2
+    segments = (daily_ics[:midpoint], daily_ics[midpoint:])
+    min_segment_observations = max(1, policy.min_ic_observations // 2)
+    sign = Decimal(1) if direction_higher else Decimal(-1)
+    for index, segment in enumerate(segments, start=1):
+        if len(segment) < min_segment_observations:
+            return f"flip_segment_{index}_insufficient_observations({len(segment)})"
+        segment_mean = rank_ic.mean(segment)
+        if segment_mean is None or segment_mean * sign < policy.min_abs_mean_rank_ic:
+            return f"flip_segment_{index}_not_significant({_quantize(segment_mean)})"
+    return None
+
+
+def _deduplicate_ic_correlation(
+    *,
+    policy: TrainingSelectionPolicy,
+    stats: list[FactorSelectionStats],
+    survivors: list[FactorSelectionStats],
+    ics_by_spec: dict[FactorScoreSpec, list[Decimal]],
+    ic_dates_by_spec: Mapping[FactorScoreSpec, Sequence[object]] | None,
+    specs_by_identity: dict[tuple[str, str], FactorScoreSpec],
+) -> tuple[list[FactorSelectionStats], list[FactorSelectionStats]]:
+    """Greedy correlation clustering in survivor priority order.
+
+    Daily IC series are aligned by selected direction and compared only on
+    common signal dates.  A candidate whose |rho| with an already-kept
+    representative reaches ``max_ic_correlation`` is rejected as a duplicate
+    signal; the representative with the stronger |ICIR| wins because the
+    input is pre-sorted.  Insufficient common dates never count as dedup
+    evidence — the pair is simply left independent.
+    """
+    threshold = policy.max_ic_correlation
+    assert threshold is not None
+    if ic_dates_by_spec is None:
+        raise ValueError("ic correlation deduplication requires date-aligned IC evidence")
+    min_common_dates = max(10, policy.min_ic_observations // 2)
+    aligned_by_identity: dict[tuple[str, str], dict[object, Decimal]] = {}
+    for stat in survivors:
+        spec = specs_by_identity[(stat.factor_name, stat.factor_version)]
+        dates = ic_dates_by_spec.get(spec)
+        ics = ics_by_spec.get(spec, [])
+        if dates is None or len(dates) != len(ics):
+            raise ValueError("ic correlation deduplication requires date-aligned IC evidence")
+        sign = Decimal(1) if stat.direction_higher_is_better else Decimal(-1)
+        aligned_by_identity[(stat.factor_name, stat.factor_version)] = {
+            day: ic * sign for day, ic in zip(dates, ics, strict=True)
+        }
+    kept: list[tuple[FactorSelectionStats, dict[object, Decimal]]] = []
+    rejections: dict[tuple[str, str], FactorSelectionStats] = {}
+    for stat in survivors:
+        identity = (stat.factor_name, stat.factor_version)
+        current = aligned_by_identity[identity]
+        duplicate_of: FactorSelectionStats | None = None
+        duplicate_rho: Decimal | None = None
+        for other_stat, other in kept:
+            common = sorted(current.keys() & other.keys())
+            if len(common) < min_common_dates:
+                continue
+            rho = rank_ic.correlation(
+                [current[day] for day in common], [other[day] for day in common]
+            )
+            if rho is not None and abs(rho) >= threshold:
+                duplicate_of = other_stat
+                duplicate_rho = rho
+                break
+        if duplicate_of is not None:
+            rejections[identity] = replace(
+                stat,
+                decision="rejected",
+                direction_higher_is_better=None,
+                reason=(
+                    f"correlated_signal_of({duplicate_of.factor_name}"
+                    f"@{duplicate_of.factor_version},rho={_quantize(duplicate_rho)})"
+                ),
+            )
+        else:
+            kept.append((stat, current))
+    new_stats = [
+        rejections.get((stat.factor_name, stat.factor_version), stat) for stat in stats
+    ]
+    new_survivors = [
+        stat
+        for stat in survivors
+        if (stat.factor_name, stat.factor_version) not in rejections
+    ]
+    return new_stats, new_survivors

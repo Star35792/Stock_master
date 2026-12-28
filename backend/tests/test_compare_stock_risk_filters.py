@@ -114,6 +114,32 @@ def test_missing_or_bad_training_evidence_cannot_be_reported_as_a_gate_exit(pane
         risk.make_paths(panel, DAYS[:180], CONFIG, SPECS, evidence)
 
 
+def test_gate_fallback_rides_fixed_comparator_at_reduced_weight(panel):
+    # Same evidence shape as the exit test: windows 2/3 fail the gate. With
+    # reduced30 they must ride the fixed BALANCED comparator at 30% weight
+    # instead of sitting in cash for 110 sessions.
+    panel.execute("UPDATE panel SET momentum_60=-1 WHERE symbol IN ('A','B','G','H')")
+    evidence = {
+        s.factor_name: {d: Decimal("0.2") + Decimal(i % 2) / 10 for i, d in enumerate(DAYS[:60])}
+        for s in SPECS
+    }
+    for series in evidence.values():
+        series[DAYS[120]] = series[DAYS[180]] = Decimal("0.1")
+    windows, info, paths = risk.make_paths(
+        panel, DAYS[:290], CONFIG, SPECS, evidence, gate_fallback="reduced30"
+    )
+    assert [row["gate"] for row in info] == ["pass", "fallback_reduced30", "fallback_reduced30"]
+    assert info[1]["fallback_scale"] == "0.3"
+    assert windows[1].specs == risk.BALANCED
+    plain = paths["plain"].signals
+    reduced = [s for s in plain if s.signal_date >= DAYS[180] and s.target_weight > 0]
+    assert reduced and all(s.target_weight == Decimal("0.3") for s in reduced)
+    # The fixed comparator itself stays unscaled for paired attribution.
+    assert all(s.target_weight == 1 for s in paths["balanced"].signals if s.target_weight > 0)
+    with pytest.raises(ValueError, match="unknown gate_fallback"):
+        risk.make_paths(panel, DAYS[:290], CONFIG, SPECS, evidence, gate_fallback="magic")
+
+
 def test_period_requires_complete_sessions_and_factor_warmup(panel):
     panel.execute("CREATE TABLE sessions AS SELECT unnest(?) AS trade_date", [DAYS])
     period = risk.Period(DAYS[0], DAYS[190], DAYS[-1], 410)

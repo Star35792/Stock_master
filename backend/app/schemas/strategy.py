@@ -453,7 +453,7 @@ class RollingFactorSelectionBacktestRequest(BaseModel):
     exchange_fee_rate: Decimal | None = Field(default=None, ge=0)
     code_version: str = Field(min_length=1)
     data_version: str = Field(min_length=1)
-    selection_policy: Literal["training_ic_v1"] | None = Field(
+    selection_policy: Literal["training_ic_v1", "training_ic_v2"] | None = Field(
         default=None,
         description=(
             "Optional per-window training selection policy; when set, the "
@@ -497,9 +497,10 @@ class RollingFactorSelectionBacktestRequest(BaseModel):
                 "always invests 100%; choose another weighting mode to leave cash"
             )
         if self.training_diagnostics_policy is not None:
-            if self.selection_policy != "training_ic_v1":
+            if self.selection_policy not in ("training_ic_v1", "training_ic_v2"):
                 raise ValueError(
-                    "training_diagnostics_policy requires selection_policy=training_ic_v1"
+                    "training_diagnostics_policy requires selection_policy="
+                    "training_ic_v1 or training_ic_v2"
                 )
             if self.training_days > 252:
                 raise ValueError("training diagnostics support at most 252 training days")

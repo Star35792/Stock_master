@@ -192,8 +192,14 @@ def _training_return(target: str, base: str) -> str:
     return format(Decimal(target) / Decimal(base) - 1, "f")
 
 
-def daily_ics(con: duckdb.DuckDBPyConnection, start: date, end: date):
-    """Compute each calendar pair once. Target prices are never a pool filter."""
+def daily_ics(con: duckdb.DuckDBPyConnection, start: date, end: date, horizon: int = 1):
+    """Compute each calendar pair once. Target prices are never a pool filter.
+
+    ``horizon`` shifts the forward-return target to ``seq + horizon`` so the
+    IC evaluation horizon can match the holding period (training_ic_v2).
+    """
+    if horizon < 1:
+        raise ValueError("horizon must be >= 1")
     con.create_function("training_return", _training_return)
     try:
         con.execute(
@@ -202,7 +208,7 @@ def daily_ics(con: duckdb.DuckDBPyConnection, start: date, end: date):
             SELECT p.trade_date, {", ".join(f"p.{name}" for name in KNOWN_FACTORS)},
                    training_return(n.close::VARCHAR, p.close::VARCHAR)::DECIMAL(38,30)
                        AS forward_return
-            FROM panel p JOIN panel n ON n.symbol=p.symbol AND n.seq=p.seq+1
+            FROM panel p JOIN panel n ON n.symbol=p.symbol AND n.seq=p.seq+{horizon}
             WHERE p.trade_date>=? AND n.trade_date<=?
         """,
             [start, end],
@@ -215,17 +221,27 @@ def daily_ics(con: duckdb.DuckDBPyConnection, start: date, end: date):
         con.execute("DROP TABLE temp.pairs")
 
 
-def select_window(candidates: list[FactorScoreSpec], evidence: dict, days: list[date]):
-    # The last training close can be a target but never the start of a pair.
+def select_window(
+    candidates: list[FactorScoreSpec],
+    evidence: dict,
+    days: list[date],
+    policy: TrainingSelectionPolicy | None = None,
+):
+    # The last `horizon` training closes can be targets but never pair starts.
+    policy = policy if policy is not None else TrainingSelectionPolicy()
+    signal_days = days[: -policy.ic_horizon]
+    ics_by_spec = {}
+    ic_dates_by_spec = {}
+    for spec in candidates:
+        series = evidence[spec.factor_name]
+        paired = [(d, series[d]) for d in signal_days if d in series]
+        ic_dates_by_spec[spec] = [d for d, _ in paired]
+        ics_by_spec[spec] = [ic for _, ic in paired]
     return _select_from_daily_ics(
-        policy=TrainingSelectionPolicy(),
+        policy=policy,
         candidates=candidates,
-        ics_by_spec={
-            spec: [
-                evidence[spec.factor_name][d] for d in days[:-1] if d in evidence[spec.factor_name]
-            ]
-            for spec in candidates
-        },
+        ics_by_spec=ics_by_spec,
+        ic_dates_by_spec=ic_dates_by_spec,
         training_start_date=days[0],
         training_end_date=days[-1],
         training_days=len(days),

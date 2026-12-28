@@ -419,7 +419,20 @@ def run_rolling_factor_selection_backtests(
             code_version=payload.code_version,
             data_version=payload.data_version,
             selection_policy=(
-                build_training_selection_policy(payload.selection_policy)
+                build_training_selection_policy(
+                    payload.selection_policy,
+                    # v2 aligns the IC horizon with the actual holding period;
+                    # v1 stays frozen at RankIC1.
+                    ic_horizon=(
+                        (
+                            payload.rebalance_interval
+                            if payload.rebalance_rule == "every_n_trading_days"
+                            else 1
+                        )
+                        if payload.selection_policy == "training_ic_v2"
+                        else None
+                    ),
+                )
                 if payload.selection_policy
                 else None
             ),

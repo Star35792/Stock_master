@@ -9,7 +9,10 @@ from app.backtest import DailyEventBacktestEngine, TargetWeightSignal
 from app.backtest.stock_scenario import ExDateEvent, StockReplayScenario
 from app.factors.rank_ic import rank_information_coefficient
 from app.portfolio import PortfolioConstraints
-from app.services.training_factor_selector import InsufficientTrainingFactors
+from app.services.training_factor_selector import (
+    InsufficientTrainingFactors,
+    build_training_selection_policy,
+)
 from app.strategies import FactorScoreSpec
 from scripts.research import dynamic_stock_universe as universe
 from scripts.research.dynamic_stock_universe import (
@@ -237,6 +240,44 @@ def test_rank_ic_releases_only_its_temporary_pairs_on_error(monkeypatch):
         assert con.execute("FROM pairs").fetchall() == [(42,)]
         assert daily_ics(con, DAYS[0], DAYS[66])["ret_1d"]
         assert con.execute("FROM pairs").fetchall() == [(42,)]
+
+
+def test_daily_ics_horizon_shifts_the_forward_target(monkeypatch):
+    monkeypatch.setattr(universe, "KNOWN_FACTORS", ("ret_1d",))
+    with duckdb.connect() as con:
+        con.execute("""
+            CREATE TABLE panel AS
+            SELECT symbol, seq, DATE '2022-01-01' + seq AS trade_date,
+                   (100 + gain * seq)::DECIMAL(38,18) AS close,
+                   score AS ret_1d
+            FROM (VALUES ('A',1,-1), ('B',2,0), ('C',3,1)) t(symbol,gain,score)
+            CROSS JOIN (VALUES (0),(1),(2)) d(seq)
+        """)
+        evidence = daily_ics(con, DAYS[0], DAYS[2], horizon=2)
+        # Only seq 0 can start a two-session pair; its target is seq 2.
+        assert set(evidence["ret_1d"]) == {DAYS[0]}
+        expected = rank_information_coefficient(
+            {"A": Decimal(-1), "B": Decimal(0), "C": Decimal(1)},
+            {s: Decimal(2 * g) / 100 for s, g in (("A", 1), ("B", 2), ("C", 3))},
+        )
+        assert evidence["ret_1d"][DAYS[0]] == expected
+        with pytest.raises(ValueError, match="horizon must be >= 1"):
+            daily_ics(con, DAYS[0], DAYS[2], horizon=0)
+
+
+def test_select_window_v2_trims_horizon_tail_and_binds_policy():
+    specs = [FactorScoreSpec("ret_1d", VERSION)]
+    values = {d: Decimal("0.2") + Decimal(i % 2) / 10 for i, d in enumerate(DAYS)}
+    evidence = {"ret_1d": values}
+    policy = build_training_selection_policy(
+        "training_ic_v2", ic_horizon=5, min_ic_observations=5, min_surviving_factors=1
+    )
+    chosen = select_window(specs, evidence, DAYS[:60], policy)
+    assert chosen.policy.strategy_id == "training_ic_v2"
+    assert chosen.stats[0].observations == 55
+    # The last horizon dates are labels only, never pair starts.
+    values[DAYS[55]] = Decimal("-1")
+    assert select_window(specs, evidence, DAYS[:60], policy) == chosen
 
 
 def test_overlapping_windows_do_not_share_the_final_forward_label():

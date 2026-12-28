@@ -851,10 +851,11 @@ class StrategyResearchService:
                     start_date=window.training_start_date,
                     end_date=window.training_end_date,
                 )
-                if len(training_open_dates) < 2:
+                min_open_dates = selection_policy.ic_horizon + 1
+                if len(training_open_dates) < min_open_dates:
                     raise ValueError(
-                        "training window has fewer than two open dates; "
-                        "RankIC1 selection is impossible"
+                        f"training window has fewer than {min_open_dates} open dates; "
+                        f"RankIC{selection_policy.ic_horizon} selection is impossible"
                     )
                 selection_result: TrainingSelectionResult = select_training_factors(
                     policy=selection_policy,

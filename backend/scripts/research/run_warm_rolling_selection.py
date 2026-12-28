@@ -98,15 +98,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cash-reserve-rate", default="0.05")
     parser.add_argument(
         "--selection-policy",
-        choices=["none", "training_ic_v1"],
+        choices=["none", "training_ic_v1", "training_ic_v2"],
         default="none",
-        help="训练窗自动选参策略；training_ic_v1 按预注册阈值逐窗选因子与方向",
+        help="训练窗自动选参策略；training_ic_v1 按预注册阈值逐窗选因子与方向；"
+        "training_ic_v2 对齐持有期 IC 视界、观察数≥40、默认关闭方向翻转并做相关性去重",
     )
     parser.add_argument(
         "--selection-min-survivors",
         type=int,
         default=None,
-        help="覆盖 training_ic_v1 的最小存活因子数（默认 3；事后调整需在研究文档披露）",
+        help="覆盖选参策略的最小存活因子数（默认 3；事后调整需在研究文档披露）",
+    )
+    parser.add_argument(
+        "--ic-horizon",
+        type=int,
+        default=None,
+        help="training_ic_v2 的 IC 视界（交易日）；缺省对齐 rebalance_interval",
+    )
+    parser.add_argument(
+        "--min-ic-observations",
+        type=int,
+        default=None,
+        help="training_ic_v2 的最小 IC 观察数（默认 40；事后调整需在研究文档披露）",
     )
     parser.add_argument("--name", default=f"warm-rolling-{datetime.now():%Y%m%d-%H%M%S}")
     parser.add_argument("--code-version", default="local")
@@ -130,6 +143,15 @@ def main(argv: list[str] | None = None) -> int:
     args.rebalance_interval = (
         args.rebalance_interval if args.rebalance_rule == "every_n_trading_days" else 1
     )
+    if args.selection_policy == "training_ic_v2" and args.ic_horizon is None:
+        # 复核建议 B1：IC 视界默认与持有期一致，避免 1 日 IC 筛 20 日持仓。
+        args.ic_horizon = args.rebalance_interval
+    if args.selection_policy == "training_ic_v1" and (
+        args.ic_horizon is not None or args.min_ic_observations is not None
+    ):
+        parser.error(
+            "training_ic_v1 已冻结；--ic-horizon/--min-ic-observations 仅适用于 training_ic_v2"
+        )
 
     initialize_research_database()
     # 研究产物写独立 research.duckdb（拿研究写锁），行情/因子仍读主库与温层；
@@ -211,6 +233,8 @@ def _run(args: argparse.Namespace, research_db: Session) -> int:
                 build_training_selection_policy(
                     args.selection_policy,
                     min_surviving_factors=args.selection_min_survivors,
+                    ic_horizon=args.ic_horizon,
+                    min_ic_observations=args.min_ic_observations,
                 )
                 if args.selection_policy != "none"
                 else None
@@ -329,6 +353,8 @@ def _run(args: argparse.Namespace, research_db: Session) -> int:
                     "rebalance_interval",
                     "invested_weight",
                     "selection_policy",
+                    "ic_horizon",
+                    "min_ic_observations",
                 )
             },
             "portfolio_constraints": (
