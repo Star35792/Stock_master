@@ -50,6 +50,7 @@ Thumbs.db
 
 
 # AI session tooling
+.claude/settings.local.json
 .zcode/
 .designkit-history-delivery/
 
