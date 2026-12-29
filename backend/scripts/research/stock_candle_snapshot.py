@@ -32,21 +32,29 @@ class Quote(NamedTuple):
     bar: market.StockBar
 
 
-def _prices(db, ref, layers):
+def _prices(db, ref, layers, *, include_turnover=False):
     """Choose the newest revision before judging its contents or security type."""
     bars = {}
     keys = ",".join("?" for _ in ref.symbols)
     for layer in layers:
+        pattern = layer.as_posix()+"/**/*.parquet"
+        turnover = "NULL"
+        if include_turnover:
+            columns = db.execute("""
+                SELECT * FROM read_parquet(?, hive_partitioning=true, union_by_name=true) LIMIT 0
+            """, [pattern]).description
+            if any(name == "turnover_rate" for name, *_ in columns):
+                turnover = "turnover_rate"
         rows = db.execute(f"""
             SELECT symbol, trade_date, security_type, open, high, low, close, volume, amount,
-                   NULL AS turnover_pct, quality_status, is_suspect, is_suspended, source_name,
-                   selected_raw_id,
+                   {turnover} AS turnover_pct, quality_status, is_suspect, is_suspended,
+                   source_name, selected_raw_id,
                    low>0 AND low<=open AND low<=close AND high>=open AND high>=close
             FROM read_parquet(?, hive_partitioning=true, union_by_name=true)
             WHERE symbol IN ({keys}) AND adjust_type='none' AND trade_date BETWEEN ? AND ?
             ORDER BY ALL
         """, [
-            layer.as_posix()+"/**/*.parquet", *ref.symbols, ref.days[0], ref.days[-1],
+            pattern, *ref.symbols, ref.days[0], ref.days[-1],
         ]).fetchall()
         for key, group in groupby(rows, key=itemgetter(0, 1)):
             if key in bars:
@@ -73,9 +81,9 @@ def _row(day, life, quotes, actions, statuses, ids):
     return Candle(obs, quote.open, quote.high, quote.low)
 
 
-def candle_windows(db, ref, layers, release: str, version: str):
+def candle_windows(db, ref, layers, release: str, version: str, *, include_turnover=False):
     """Yield evidence and bars together so all consumers count the same winning raw IDs."""
-    bars = _prices(db, ref, layers)
+    bars = _prices(db, ref, layers, include_turnover=include_turnover)
     ids = Counter(
         q.bar.raw_id for _, quotes in bars.values() for q in quotes
         if type(q.bar.raw_id) is int and q.bar.raw_id > 0
