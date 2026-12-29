@@ -12,7 +12,11 @@ from scripts.research import mixed_cash_orders as orders, replay_mixed_sources a
 
 VERSION = "mixed_daily_fixed_sell_v1"
 RATE = D(".92")
-NAMES = ("old", "core", "old_limit", "core_limit", "old_next", "core_next")
+MODES = {
+    "old": "", "core": "", "old_limit": "limit", "core_limit": "limit",
+    "old_next": "next", "core_next": "next",
+}
+NAMES = tuple(MODES)
 COUNTS = (
     "positions", "new", "overlap", "action", "suspended", "unknown", "armed", "not_reached",
     "possible", "gap", "filled", "below", "missed", "attempts", "retry", "rejected",
@@ -63,11 +67,17 @@ def _evidence(market, s):
 class Book(sources.Book):
     """Keep old/core controls unchanged. Exit the complete prior-close balance only."""
 
-    def __init__(self, setup, market, *, trace=False):
-        if setup.name not in NAMES:
+    def _policy(self, name):
+        if name not in NAMES:
             raise ValueError("unexpected fixed sell scenario")
+        return MODES[name], "no_rebound"
+
+    def _monitors(self, symbol):
+        return True
+
+    def __init__(self, setup, market, *, trace=False):
+        self.mode, self._below_reason = self._policy(setup.name)
         super().__init__(setup, market, trace=trace)
-        self.mode = setup.name.partition("_")[2]
         # Last close's units and fixed trigger. None waits for a genuine post-action close.
         self._watch = {}
         self._free = self.cash
@@ -134,7 +144,7 @@ class Book(sources.Book):
             return
         self._free -= reserve
         order = orders.Order(self.days[-1], s, -hit.shares, limit, reserve, False)
-        reason = "condition_limit" if bar.close > limit else "no_rebound"
+        reason = "condition_limit" if bar.close > limit else self._below_reason
         self.log.append((order.signal, hit.day, s, order.quantity, limit, reserve, reason))
         self.audit["orders"] += 1
         self._counts["attempts"] += 1
@@ -184,6 +194,12 @@ class Book(sources.Book):
         previous, self._watch = self._watch, {}
         self._counts["positions"] += len(previous)
         for s, (n, trigger) in previous.items():
+            if not self._monitors(s):
+                # Count the prior close, including any shares sold by an ordinary order today.
+                self._counts["unmonitored"] += 1
+                if s in self.holdings:
+                    self._watch[s] = self.holdings[s], None
+                continue
             if s in blocked:
                 bar = market.record(s)[0]
                 d = market.day
@@ -209,7 +225,7 @@ class Book(sources.Book):
         for _, _, s, n, _, price, *_ in self.fills[first:]:
             if n > 0 and s not in previous:
                 self._counts["new"] += 1
-                self._watch[s] = n, threshold(s, price)
+                self._watch[s] = n, threshold(s, price) if self._monitors(s) else None
         if self._watch.keys() != self.holdings.keys():
             raise ValueError("missing price anchor or stale inventory")
 
@@ -269,7 +285,7 @@ class Book(sources.Book):
                 or c["attempts"] != c["rejected"]+c["filled"]
                 or c["armed"] != c["possible"]+c["not_reached"]
                 or c["positions"] != sum(c[k] for k in (
-                    "armed", "overlap", "action", "suspended", "unknown",
+                    "armed", "overlap", "action", "suspended", "unknown", "unmonitored",
                 ))
                 or c["missed"] != self._reasons.total()
             ):
