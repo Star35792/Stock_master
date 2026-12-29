@@ -23,27 +23,32 @@ CLOSES = 1 + STRENGTH + MOMENTUM + 2*(SMOOTH-1)
 UNIT = D("1e-10")
 
 
-def _summary(as_of: date) -> dict:
+def _scope(as_of: date, *, version: str, closes: int, module: str) -> dict:
     return dict(
-        version=VERSION, research_only=True, ex_post=True, automatic_promotion=False,
+        version=version, research_only=True, ex_post=True, automatic_promotion=False,
         pit_verified=False, tradability_verified=False, survivorship_bias_resolved=False,
-        as_of=str(as_of), status="blocked", coordinates=[],
+        as_of=str(as_of), status="blocked",
         benchmark="fixed_etfs_daily_equal_weight_total_return",
-        symbols=list(contract.SYMBOLS), required_closes=CLOSES,
-        strength_lag=STRENGTH, momentum_lag=MOMENTUM, smooth=SMOOTH,
+        symbols=list(contract.SYMBOLS), required_closes=closes,
         archive=dict(
             version=market.VERSION, start=str(contract.START), end=str(contract.END),
             sessions=contract.SESSIONS, calendar_sha256=contract.CALENDAR,
             source_sha256=contract.SOURCE_HASH, expected_market_sha256=etf.MARKET_SHA256,
         ),
         retry_command=(
-            r".\.venv\Scripts\python.exe -B -m scripts.research.industry_rotation "
-            f"--as-of {as_of}"
+            rf".\.venv\Scripts\python.exe -B -m scripts.research.{module} --as-of {as_of}"
         ),
     )
 
 
-def _coverage(m, days):
+def _summary(as_of: date) -> dict:
+    return dict(
+        _scope(as_of, version=VERSION, closes=CLOSES, module="industry_rotation"),
+        coordinates=[], strength_lag=STRENGTH, momentum_lag=MOMENTUM, smooth=SMOOTH,
+    )
+
+
+def _coverage(m, days, *, closes=CLOSES):
     gaps, consecutive = [], 0
     for day in days:
         missing, suspended = [], []
@@ -71,9 +76,9 @@ def _coverage(m, days):
         else:
             consecutive += 1
     return dict(
-        start=str(days[0]) if len(days) == CLOSES else None, end=str(days[-1]),
-        available_from=str(days[0]), earlier_sessions_required=CLOSES-len(days),
-        consecutive_closes=consecutive, shortfall=CLOSES-consecutive, gaps=gaps,
+        start=str(days[0]) if len(days) == closes else None, end=str(days[-1]),
+        available_from=str(days[0]), earlier_sessions_required=closes-len(days),
+        consecutive_closes=consecutive, shortfall=closes-consecutive, gaps=gaps,
         calendar_sha256=contract.digest(list(map(str, days))),
     )
 
@@ -119,21 +124,28 @@ def _coordinate(symbol, series):
     )
 
 
-def snapshot(m: market.Market, as_of: date) -> dict:
-    """Verify the entire frozen input, then compute only the requested close's window."""
+def _prepare(m: market.Market, as_of: date, summary):
+    """Verify the frozen market before cutting an inclusive, bounded session window."""
     if type(as_of) is not date:
         raise ValueError("as_of must be a trading date")
     etf._verify(m)
     if m.research_only is not True or m.pit_verified is not False:
         raise ValueError("unexpected ETF research scope")
-    result = _summary(as_of)
+    result = summary(as_of)
     result.update(market_sha256=m.sha256, evidence_sha256=m.evidence_sha256)
     if not m.days[0] <= as_of <= m.days[-1]:
-        return dict(result, reason="outside_frozen_calendar")
+        return dict(result, reason="outside_frozen_calendar"), ()
     if as_of not in m.days:
-        return dict(result, reason="not_a_session")
+        return dict(result, reason="not_a_session"), ()
     end = m.days.index(as_of) + 1
-    days = m.days[max(0, end-CLOSES):end]
+    return result, m.days[max(0, end-result["required_closes"]):end]
+
+
+def snapshot(m: market.Market, as_of: date) -> dict:
+    """Verify the entire frozen input, then compute only the requested close's window."""
+    result, days = _prepare(m, as_of, _summary)
+    if not days:
+        return result
     window = result["window"] = _coverage(m, days)
     if window["gaps"]:
         return dict(result, reason="interrupted_basket")
@@ -157,18 +169,18 @@ def _date(value):
     return day
 
 
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+def _cli(argv, *, description, summary, reader) -> int:
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--as-of", type=_date, required=True, metavar="YYYY-MM-DD")
     day = parser.parse_args(argv).as_of
     if not contract.START <= day <= contract.END:
-        report = dict(_summary(day), reason="outside_frozen_calendar")
+        report = dict(summary(day), reason="outside_frozen_calendar")
     else:
         try:
-            report = snapshot(market.load_market(), day)
+            report = reader(market.load_market(), day)
         except (SQLAlchemyError, duckdb.Error, OSError):
-            report = dict(_summary(day), reason="archive_read_failed")
-        except (ValueError, KeyError, TypeError, DecimalException) as exc:
+            report = dict(summary(day), reason="archive_read_failed")
+        except (ValueError, KeyError, TypeError, DecimalException, OverflowError) as exc:
             # Do not echo connection strings, raw records or traceback text.
             reason = {
                 "run in the backend owning the existing main database": "owner_database_required",
@@ -177,9 +189,13 @@ def main(argv=None) -> int:
                 "inconsistent frozen Shanghai calendar": "invalid_calendar",
                 "Shanghai and Shenzhen calendars differ": "invalid_calendar",
             }.get(str(exc), "unverified_market_inputs")
-            report = dict(_summary(day), reason=reason)
+            report = dict(summary(day), reason=reason)
     print(json.dumps(report, sort_keys=True))
-    return 0 if report["status"] == "ok" else 1
+    return 0 if report["status"] in {"ok", "partial"} else 1
+
+
+def main(argv=None) -> int:
+    return _cli(argv, description=__doc__, summary=_summary, reader=snapshot)
 
 
 if __name__ == "__main__":
