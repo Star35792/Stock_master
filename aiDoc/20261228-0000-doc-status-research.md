@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 160 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 161 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -171,3 +171,4 @@ note: >-
 | [`research/20261228-1532-personal-mixed-costs.md`](research/20261228-1532-personal-mixed-costs.md) | decision | 2026-12-28 | — | 五万元研究账户按用户提供的双资产佣金重放。历史回测不改写，现行费用假设以此为准。非券商公开报价。 |
 | [`research/20261228-1716-playbook.md`](research/20261228-1716-playbook.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1726-stock-path.md`](research/20261228-1726-stock-path.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1731-annual-quality.md`](research/20261228-1731-annual-quality.md) | decision | 2026-12-28 | — | — |

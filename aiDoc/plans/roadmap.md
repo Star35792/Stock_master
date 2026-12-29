@@ -27,7 +27,7 @@ P0 已接入东方财富免 Cookie 估值和因子批处理。P0-3 全市场自�
 - V1 统一参考数据同步、采集和 raw → market 构建，支持 ETF/指数识别、交易日历、证券生命周期、复权与公司行为。API 支持缺日检测、多源对账、修复和质量评分 2.0。
 - 12 只行业 ETF 的[信号](../research/20261228-1229-industry-etf-signals.md)、[对照](../research/20261228-1238-industry-etf-results.md)和[单日相对轮动](../research/20261228-1716-playbook.md)仅供研究。
 - 因子框架含元数据、价量计算与命令行、横截面变换、行业中性化和统计报告。
-- [均线收敛、动量路径和换手离散度](../research/20261228-1726-stock-path.md)仅供单日研究。
+- [均线收敛、动量与换手](../research/20261228-1726-stock-path.md)及[三年财务质量](../research/20261228-1731-annual-quality.md)只作单日诊断。
 - 财务、估值、行业、情绪、资金流、拥挤度、宏观、政策、盈利预期和复合因子首版。
 - 回测、因子选股研究入口、[配对统计](../research/20261228-1344-mixed-pair-report.md)、[全收益对照](../research/20261228-1308-mixed-index.md)、[配股弃权](../research/20261228-1329-mixed-declined-rights.md)与[阻断复验](../research/20261228-1336-mixed-rights-replay.md)、绩效归因、组合构建和下单前风控闭环。
 - 模拟盘订单、成交、账户现金和持仓推演闭环。
