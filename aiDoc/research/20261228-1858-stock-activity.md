@@ -1,8 +1,9 @@
 ---
 doc_type: decision
-status: current
+status: partially_superseded
 as_of: 2026-12-28
-note: 单日振幅分组和均价偏差。单笔金额分组只作纯算术核验，尚无可信日成交笔数。
+superseded_by: research/20261228-1931-trade-size-bounds.md
+note: 仅最少笔数时只向极值分配剩余股数的限制已取代。振幅、均价偏差及未接入真实笔数的状态不变。
 ---
 
 # 振幅分组、均价偏差及单笔成交金额

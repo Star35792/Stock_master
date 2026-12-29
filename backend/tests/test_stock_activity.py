@@ -5,6 +5,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from decimal import Decimal as D, localcontext
 from fractions import Fraction as F
+from itertools import pairwise, product
 from types import SimpleNamespace
 
 import pytest
@@ -197,6 +198,32 @@ def test_two_execution_totals_require_an_exact_allocation(opening, close, volume
         activity.split_by_trade_size(rows, {**counts, END: 2})
     rows[-1] = rows[-1]._replace(row=replace(rows[-1].row, amount=D(possible)))
     assert activity.split_by_trade_size(rows, {**counts, END: 2})["blocker"] is None
+
+
+def test_all_trade_counts_for_every_small_execution_tape():
+    """Each adjacent equal-price run can be split into any number of executions."""
+    rows = sample()[-21:]
+    counts = dict.fromkeys(DAYS[-20:], 5)
+    checked = accepted = 0
+    for shares in range(1, 6):
+        minimum = {}
+        for tape in product(range(1, 5), repeat=shares):
+            key = tape[0], max(tape), min(tape), tape[-1], sum(tape)
+            runs = 1 + sum(a != b for a, b in pairwise(tape))
+            minimum[key] = min(runs, minimum.get(key, shares))
+        for fields, least in minimum.items():
+            o, h, low, c, amount = (D(p)/100 for p in fields)
+            rows[-1] = Candle(Observation(END, c, D(shares), amount), o, h, low)
+            for count in range(1, shares+1):
+                checked += 1
+                counts[END] = count
+                if count >= least:
+                    activity.split_by_trade_size(rows, counts)
+                    accepted += 1
+                else:
+                    with pytest.raises(ValueError, match="invalid_trade_count|minimum_print"):
+                        activity.split_by_trade_size(rows, counts)
+    assert (checked, accepted) == (2058, 1188)
 
 
 def test_in_memory_release_scope_no_future_input_and_no_counter_estimated(db, monkeypatch, capsys):

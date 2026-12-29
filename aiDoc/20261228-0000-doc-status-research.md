@@ -181,8 +181,8 @@ note: >-
 | [`research/20261228-1841-stock-session-returns.md`](research/20261228-1841-stock-session-returns.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1845-intraday-correlation.md`](research/20261228-1845-intraday-correlation.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1851-index-distribution.md`](research/20261228-1851-index-distribution.md) | decision | 2026-12-28 | — | — |
-| [`research/20261228-1858-stock-activity.md`](research/20261228-1858-stock-activity.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1900-annual-revenue.md`](research/20261228-1900-annual-revenue.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1913-industry-participation.md`](research/20261228-1913-industry-participation.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1921-valuation-layers.md`](research/20261228-1921-valuation-layers.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1926-stock-reference-price.md`](research/20261228-1926-stock-reference-price.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1931-trade-size-bounds.md`](research/20261228-1931-trade-size-bounds.md) | decision | 2026-12-28 | — | — |

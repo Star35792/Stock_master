@@ -20,6 +20,7 @@ from scripts.research import (
     stock_session_returns as returns,
 )
 from scripts.research.stock_candles import Candle, _invalid
+from scripts.research.trade_size_bounds import matches_prints
 
 VERSION = "stock_activity_v1"
 WINDOW = returns.WINDOW
@@ -112,12 +113,9 @@ def split_by_trade_size(rows: list[Candle], counts: dict[date, int]) -> dict:
             if count < len(required):
                 raise ValueError("invalid_trade_count_or_amount")
             if count == len(required):
-                # No spare print. Prove feasibility by adding size only to
-                # the already observed extremes. Decline ambiguous allocations.
-                left = units[1] - sum(Fraction(p)*100 for p in required)
-                extra = units[0] - count
-                residue = left - extra * Fraction(c.low)*100
-                if residue % ((Fraction(c.high)-Fraction(c.low))*100):
+                # _prints already checked that these prices are whole fen.
+                prices = [int(Fraction(p)*100) for p in required]
+                if not matches_prints(prices, *units):
                     raise ValueError("unverified_minimum_print_count")
         scores.append(Fraction(units[1], count))
     return dict(
