@@ -7,7 +7,7 @@ note: >-
 ---
 # 一次性快照 · 回测、实验和清单
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 115 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 116 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -29,6 +29,7 @@ note: >-
 | [`data/20261228-1253-603883-distribution.md`](data/20261228-1253-603883-distribution.md) | decision | 2026-12-28 | — | — |
 | [`data/20261228-1319-main-board-rights.md`](data/20261228-1319-main-board-rights.md) | decision | 2026-12-28 | — | 三笔沪市配股仅核对普通境内 A 股股东不缴款的条款与结果。已做内存演练，本文不表示已写主库。 |
 | [`data/20261228-1404-sz-grants.md`](data/20261228-1404-sz-grants.md) | evidence | 2026-12-28 | — | 佛燃能源和金富科技两份实施公告已做内存演练。按普通流通股登记余额估算零碎股上下界及深圳代派现金，未确认个人到账。 |
+| [`data/20261228-1413-mixed-rights-evidence.md`](data/20261228-1413-mixed-rights-evidence.md) | evidence | 2026-12-28 | — | 为第三轮的三项严格结算中断补充配股条款。此处记录原件内存演练和只读核对，不表示已写主库。 |
 | [`modules/20261227-2359-schema-v1-table-contracts.md`](modules/20261227-2359-schema-v1-table-contracts.md) | plan | 2026-12-27 | — | 保留 V1 初始设计，用于核查字段与约束沿革。 |
 | [`plans/20261118-1435-frontend-backend-capability-gap-analysis.md`](plans/20261118-1435-frontend-backend-capability-gap-analysis.md) | analysis | 2026-11-18 | — | — |
 | [`plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md`](plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md) | plan | 2026-12-18 | — | PBO（回测过拟合概率）诊断脚本的详细落地方案，已实施并验证。 实现：`app/services/backtest_overfit.py`（CSCV-PBO + block bootstrap 纯函数）、 `scripts/factors/backtest_overfit_probability.py`（CLI 只读入口）、 `tests/test_backtest_overfit.py`（9 项单测）。冒烟：volume_stability_20 版本间 PBO=0、difference 模式 p=0.4689 不显著，均只读不写库。 |
