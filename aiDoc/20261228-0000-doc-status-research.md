@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 159 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 160 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -170,3 +170,4 @@ note: >-
 | [`research/20261228-1229-industry-etf-signals.md`](research/20261228-1229-industry-etf-signals.md) | evidence | 2026-12-28 | — | 沪市固定行业 ETF 样本的收盘指标和推算价带。只供事后研究。 未核准逐日官方价带、账户成交或历史时点选样。 |
 | [`research/20261228-1532-personal-mixed-costs.md`](research/20261228-1532-personal-mixed-costs.md) | decision | 2026-12-28 | — | 五万元研究账户按用户提供的双资产佣金重放。历史回测不改写，现行费用假设以此为准。非券商公开报价。 |
 | [`research/20261228-1716-playbook.md`](research/20261228-1716-playbook.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1726-stock-path.md`](research/20261228-1726-stock-path.md) | decision | 2026-12-28 | — | — |
