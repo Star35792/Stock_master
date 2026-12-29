@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（41 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（157 份）
 
-## 一次性快照 `status: snapshot`（108 份）
+## 一次性快照 `status: snapshot`（109 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -126,6 +126,7 @@ note: >-
 | [`research/20261228-1344-mixed-pair-report.md`](research/20261228-1344-mixed-pair-report.md) | decision | 2026-12-28 | — | 任意两组同频账户的配对复核。分开报告同一结算下的双费用交集和两个结算版本均完整的交集。 |
 | [`research/20261228-1348-mixed-condition-ledgers.md`](research/20261228-1348-mixed-condition-ledgers.md) | evidence | 2026-12-28 | — | 仅核对日线研究情景的股票和 ETF 持仓、委托与结算。没有盘中监控和成交回报证据。 |
 | [`research/20261228-1353-mixed-followup-execution.md`](research/20261228-1353-mixed-followup-execution.md) | evidence | 2026-12-28 | — | 记录配股情景实际复验和后续实验的控制方法。弃权是统一的研究假设，原严格档与补充档均保持不变。 |
+| [`research/20261228-1358-matched-etf-budget-plan.md`](research/20261228-1358-matched-etf-budget-plan.md) | plan | 2026-12-28 | — | 基于已看过的混合账户结果预设，仅研究。此次只检验共同基金总预算内的分配方法。 |
 
 ## 部分被取代 `status: partially_superseded`（45 份）
 
@@ -183,7 +184,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 352 份带时间戳文档，不含自动生成的索引页。
+合计 353 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
