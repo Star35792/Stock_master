@@ -4,6 +4,7 @@ import hashlib
 import json
 from bisect import bisect_right
 from collections import Counter
+from collections.abc import Mapping
 from copy import copy
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -561,7 +562,9 @@ class StatusAudit(AShareTradabilityPolicy):
         )
 
     def report(self, bars, baseline, scenario) -> dict:
-        quotes = bars if isinstance(bars, dict) else {(b.symbol, b.trade_date): b for b in bars}
+        quotes = (
+            bars if isinstance(bars, Mapping) else {(b.symbol, b.trade_date): b for b in bars}
+        )
 
         def violations(trades):
             reasons = Counter()

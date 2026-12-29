@@ -1,6 +1,6 @@
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_DOWN, Decimal
@@ -17,6 +17,7 @@ from app.backtest.fees import (
     FeeResult,
     build_fee_model,
 )
+from app.backtest.stock_grid import StockSessionGrid
 from app.backtest.stock_scenario import StockReplayScenario
 from app.backtest.tradability import AShareTradabilityPolicy
 from app.portfolio import PortfolioAsset, PortfolioBuilder, PortfolioConstraints, PortfolioTarget
@@ -234,15 +235,22 @@ class DailyEventBacktestEngine:
     def run(
         self,
         *,
-        bars: list[Any],
+        bars: list[Any] | StockSessionGrid,
         signals: list[TargetWeightSignal],
-        execution_calendar: dict[str, list[date]],
+        execution_calendar: Mapping[str, Sequence[date]],
         research_cash_dividends: Sequence[ResearchCashDividend] = (),
         assumed_dividend_tax_rate: Decimal = Decimal(0),
         research_opening_orders: ResearchOpeningOrderPolicy | None = None,
         research_observed_through: date | None = None,
         stock_scenario: StockReplayScenario | None = None,
     ) -> BacktestResult:
+        grid = bars if isinstance(bars, StockSessionGrid) else None
+        if grid and (
+            stock_scenario is None or stock_scenario.use_plan_quantities is not True
+            or execution_calendar is not grid.calendar
+            or getattr(self.tradability_policy, "grid", None) is not grid
+        ):
+            raise ValueError("stock grid requires its own calendar, audit and plan quantities")
         use_plan_quantities = stock_scenario is not None and stock_scenario.use_plan_quantities
         stress = stock_scenario.stress if stock_scenario is not None else None
         if stock_scenario is not None:
@@ -250,7 +258,9 @@ class DailyEventBacktestEngine:
                 raise ValueError("plan quantities require portfolio constraints")
             if research_cash_dividends or research_opening_orders:
                 raise ValueError("stock replay cannot mix settlement or opening scenarios")
-            if any(bar.adjust_type != "none" or bar.security_type != "stock" for bar in bars):
+            if not grid and any(
+                bar.adjust_type != "none" or bar.security_type != "stock" for bar in bars
+            ):
                 raise ValueError("stock replay requires unadjusted stock bars")
         if research_cash_dividends and self.portfolio_constraints is not None:
             raise ValueError("research cash dividends require unconstrained target weights")
@@ -269,7 +279,7 @@ class DailyEventBacktestEngine:
                 raise ValueError("market inputs extend beyond the observed research close")
         dividend_symbols = {event.symbol for event in research_cash_dividends}
         bars_by_date: dict[date, dict[str, Any]] = defaultdict(dict)
-        for bar in bars:
+        for bar in () if grid else bars:
             if bar.symbol in dividend_symbols and getattr(bar, "adjust_type", None) != "none":
                 raise ValueError(f"research cash dividends require unadjusted bars: {bar.symbol}")
             if bar.symbol in bars_by_date[bar.trade_date]:
@@ -315,7 +325,7 @@ class DailyEventBacktestEngine:
                 "execution calendar must contain open dates: "
                 + ", ".join(empty_calendars)
             )
-        calendars = {
+        calendars = grid.calendar if grid else {
             symbol: tuple(sorted(set(days)))
             for symbol, days in execution_calendar.items()
         }
@@ -324,7 +334,7 @@ class DailyEventBacktestEngine:
             if len(calendars) != 1 or any(bar.symbol not in calendars for bar in bars):
                 raise ValueError("cash floor exits require a single security")
             exit_symbol = next(iter(calendars))
-        timeline = sorted(
+        timeline = grid.days if grid else sorted(
             set(bars_by_date).union(
                 day for days in calendars.values() for day in days
             )
@@ -353,7 +363,12 @@ class DailyEventBacktestEngine:
         closing_opening_orders: dict[date, tuple[PendingOpeningOrder, ...]] = {}
 
         for trade_date in timeline:
-            daily_bars = bars_by_date.get(trade_date, {})
+            if grid:
+                needed = {s for s, q in quantities.items() if q}
+                needed.update(s for s, t in pending_targets.items() if t[2] == trade_date)
+                daily_bars = grid.session(trade_date, needed)
+            else:
+                daily_bars = bars_by_date.get(trade_date, {})
             missing_held_bars = sorted(
                 symbol for symbol, quantity in quantities.items()
                 if quantity > 0
@@ -602,7 +617,7 @@ class DailyEventBacktestEngine:
             for symbol, bar in daily_bars.items():
                 last_close[symbol] = bar.close
             market_value = Decimal()
-            for symbol in sorted(quantities):
+            for symbol in sorted(needed.intersection(quantities) if grid else quantities):
                 quantity = quantities[symbol]
                 if quantity == 0 or symbol not in last_close:
                     continue

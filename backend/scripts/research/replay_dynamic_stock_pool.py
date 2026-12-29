@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -20,6 +21,7 @@ from app.backtest import (
 )
 from app.backtest.curve_stitch import stitch_equity_curves, window_cost_summary_from_trades
 from app.backtest.rebalance import select_rebalance_dates
+from app.backtest.stock_grid import StockSessionGrid
 from app.backtest.stock_scenario import ExDateEvent, StockReplayScenario, UnsettledStockAction
 from app.market.price_limit import derive_price_limits
 from app.portfolio import PortfolioConstraints
@@ -58,13 +60,14 @@ CAPITAL = Decimal("1000000")
 
 @dataclass(frozen=True)
 class ReplayInputs:
-    quotes: dict[tuple[str, date], SimpleNamespace]
-    calendar: dict[str, list[date]]
-    marks: dict[tuple[str, date], SimpleNamespace]
+    quotes: Mapping[tuple[str, date], SimpleNamespace]
+    calendar: Mapping[str, Sequence[date]]
+    marks: Mapping[tuple[str, date], SimpleNamespace]
     events: dict[date, dict[str, ExDateEvent]]
-    industries: dict[date, dict[str, str]]
+    industries: Mapping[date, Mapping[str, str]]
     audit: StatusAudit | None = None
     suspended_days: frozenset[tuple[str, date]] = frozenset()
+    grid: StockSessionGrid | None = None
 
 
 def digest(value) -> str:
@@ -540,15 +543,21 @@ def replay(
     con, config, signals, inputs, tax=Decimal(0), *, use_plan_quantities=False,
     tradability_policy=None, stress=None,
 ):
-    if stress is not None and (
+    if (stress is not None or inputs.grid is not None) and (
         use_plan_quantities is not True or not isinstance(tradability_policy, StatusAudit)
         or not isinstance(inputs.audit, StatusAudit) or tradability_policy.provisional_keys
         or tradability_policy.slippage != Decimal(config["slippage_bps"]) / 10000
-        or stress.adjustments
+        or (stress is not None and stress.adjustments)
     ):
         raise ValueError("execution stress requires a fresh, audited plan-quantity replay")
+    if inputs.grid and (
+        inputs.grid.quotes is not inputs.quotes or inputs.grid.marks is not inputs.marks
+        or getattr(inputs.audit, "grid", None) is not inputs.grid
+        or getattr(tradability_policy, "grid", None) is not inputs.grid
+    ):
+        raise ValueError("stock grid detached from its execution evidence")
     result = engine(config, tradability_policy=tradability_policy).run(
-        bars=[*inputs.quotes.values(), *inputs.marks.values()],
+        bars=inputs.grid or [*inputs.quotes.values(), *inputs.marks.values()],
         signals=signals,
         execution_calendar=inputs.calendar,
         stock_scenario=StockReplayScenario(

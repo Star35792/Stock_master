@@ -37,6 +37,7 @@ from scripts.research.dynamic_stock_universe import (
     append_decisions,
     decisions,
 )
+from scripts.research.frozen_stock_market import FrozenStockMarket
 
 DAYS = [date(2023, 1, 9) + timedelta(days=i) for i in range(5)]
 SPECS = [FactorScoreSpec("ret_1d", VERSION)]
@@ -743,3 +744,116 @@ def test_only_unique_priced_rights_with_real_quote_allow_predeclared_abstention(
     assert ambiguous.events[DAYS[2]][signal.symbol].rights_terms is None
     with pytest.raises(UnsettledStockAction, match="unsupported held"):
         attempt(ambiguous)
+
+
+@pytest.mark.parametrize("case", ["normal", "gap", "incomplete", "conflict", "halt", "sell_retry"])
+def test_frozen_grid_has_exact_daily_execution_and_status_parity(replay_market, case):
+    con, periods, _ = replay_market
+    con.execute("""
+        CREATE VIEW label_bars AS SELECT symbol,trade_date,amount FROM market.daily_bar;
+        UPDATE market.daily_bar SET pre_close = NULL WHERE symbol='600002.SH';
+        INSERT INTO control.market.security_industry_history
+        SELECT DISTINCT symbol, DATE '2020-01-01', NULL, 'old' FROM panel;
+    """)
+    if case == "gap":
+        con.execute("""
+            DELETE FROM market.daily_bar
+            WHERE symbol='600002.SH' AND trade_date='2023-01-11'
+        """)
+    if case == "incomplete":
+        con.execute("""
+            UPDATE control.market.security_status_event SET batch_id=NULL
+            WHERE symbol='600001.SH' AND trade_date='2023-01-10'
+        """)
+    if case == "conflict":
+        con.execute("""
+            UPDATE market.daily_bar SET special_treatment_status='st'
+            WHERE symbol='600001.SH' AND trade_date='2023-01-10'
+        """)
+    if case == "sell_retry":
+        con.execute("""
+            UPDATE control.market.security_status_event SET status='normal';
+            UPDATE market.daily_bar SET open=9 WHERE trade_date='2023-01-12'
+        """)
+    signals = continuous_signals(con, periods, rank_buffer=False)
+    book = FrozenStockMarket.load(con, [s.symbol for s in signals], DAYS, Decimal(2), size=1)
+    assert book.evidence["packed_bytes"] == 2 * len(DAYS) * 33
+    assert replay.digest(book.evidence) == book.fingerprint
+    if case == "halt":
+        # This account has a real quote during its only member's suspension.
+        signals = signals[:1]
+    reference, policy = batches.batched_inputs(con, signals, DAYS, Decimal(2), 1)
+    indexed, adjacent = book.inputs(signals, DAYS, Decimal(2))
+    assert indexed.industries == reference.industries
+    assert indexed.quotes == reference.quotes
+    assert dict(indexed.audit.status) == reference.audit.status
+    assert dict(indexed.audit.bands) == reference.audit.bands
+    assert dict(adjacent.bands) == policy.bands
+    assert indexed.marks.keys() == reference.marks.keys()
+    assert indexed.events == reference.events
+    assert indexed.suspended_days == reference.suspended_days
+
+    def evaluate(inputs, audit):
+        stress = StockExecutionStress("floor", True, True)
+        result = replay.replay(
+            con, periods[0].config, signals, inputs,
+            use_plan_quantities=True, tradability_policy=audit, stress=stress,
+        )
+        assert [p.trade_date for p in result.equity_curve] == DAYS
+        report = audit.report(inputs.quotes, None, result)
+        checks = {k: report[k] for k in ("blocked_attempts", "fill_bands", "fill_band_origins")}
+        return (
+            result, replay.digest(result), stress.adjustments, checks,
+            audit.unknown_targets(result), audit.conflict_activity(result),
+            portfolios.capacity(con, result.trades),
+        )
+
+    for ordinary, fast in [(reference.audit, indexed.audit), (policy, adjacent)]:
+        actual = evaluate(indexed, fast)
+        assert evaluate(reference, ordinary) == actual
+        if case == "incomplete":
+            assert actual[4]["causes"].get("incomplete_lineage")
+        if case == "conflict":
+            assert actual[5]["calendar_keys"] == 1
+        if case == "sell_retry":
+            assert any(e.status == "retry_scheduled" for e in actual[0].execution_events)
+
+
+def test_frozen_grid_rejects_mismatched_evidence_and_uncovered_dates(replay_market):
+    con, periods, _ = replay_market
+    signals = periods[0].reset_signals
+    member = signals[0].symbol
+    config = periods[0].config
+
+    def load():
+        return FrozenStockMarket.load(con, [member], DAYS, Decimal(2))
+
+    book = load()
+    inputs, adjacent = book.inputs(signals, DAYS, Decimal(2))
+    con.execute("UPDATE market.daily_bar SET close=10.01 WHERE trade_date=?", [DAYS[1]])
+    updated = load()
+    assert book.fingerprint != updated.fingerprint
+    _, detached = updated.inputs(signals, DAYS, Decimal(2))
+    with pytest.raises(ValueError, match="detached"):
+        replay.replay(
+            con, config, signals, inputs, use_plan_quantities=True, tradability_policy=detached,
+        )
+    with pytest.raises(ValueError, match="own calendar, audit"):
+        replay.engine(config).run(
+            bars=inputs.grid, signals=signals, execution_calendar=inputs.calendar,
+            stock_scenario=StockReplayScenario(
+                inputs.events, inputs.industries, Decimal(0), use_plan_quantities=True,
+            ),
+        )
+    with pytest.raises(ValueError, match="does not cover"):
+        book.inputs(signals, DAYS[:-1], Decimal(2))
+    with pytest.raises(ValueError, match="does not cover"):
+        book.inputs(periods[1].reset_signals, DAYS, Decimal(2))
+    with pytest.raises(ValueError, match="session mismatch"):
+        replace(inputs.grid, days=(*DAYS, DAYS[-1] + timedelta(days=1)))
+    with pytest.raises(ValueError, match="sealed"):
+        adjacent.with_tiered_status(inputs.quotes, inputs.events, DAYS)
+    with pytest.raises(TypeError):
+        inputs.quotes[member, DAYS[1]] = None
+    with pytest.raises(TypeError):
+        book.series[member].values[0] = 0
