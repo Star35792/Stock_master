@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal as D
 from functools import lru_cache
 
-from app.backtest.cash_fees import research_costs
+from app.backtest.cash_fees import Brokerage, CashCosts, research_costs
 from app.market.cash_trading import LOT, MAX_ORDER, quantity_rejection
 from scripts.research import mixed_candidate_queue as rank
 from scripts.research.mixed_account_market import asset
@@ -16,18 +16,44 @@ SEATS, SEAT = 8, D("0.125")
 SYMBOL, INDUSTRY = D(".20"), D(".40")
 ZERO = D()
 TARIFFS = tuple(research_costs(stress=s) for s in (False, True))
+HUAXIN = tuple(
+    CashCosts(
+        stock=Brokerage(D("0.00013"), D("1"), bundled=not stress),
+        fund=Brokerage(D("0.00005"), D("0.5"), bundled=not stress),
+        impact_bps=D(50 if stress else 15),
+    )
+    for stress in (False, True)
+)
+
+
+def cost_model(stress, tariffs):
+    if (
+        type(stress) is not bool or type(tariffs) is not tuple or len(tariffs) != 2
+        or not isinstance(tariffs[0], CashCosts) or not isinstance(tariffs[1], CashCosts)
+    ):
+        raise ValueError("expected a fee scenario and two immutable cash cost models")
+    return tariffs[stress]
 
 
 @lru_cache(maxsize=65536)
+def _priced(costs, s, day, side, price, n):
+    return costs.quote(asset(s), day, side, price, n)
+
+
 def _cached_quote(stress, s, day, side, price, n):
-    return TARIFFS[stress].quote(asset(s), day, side, price, n)
+    """The frozen precision witness reads the original warm quote before tick-scale repair."""
+    return _priced(TARIFFS[stress], s, day, side, price, n)
 
 
-def quote(stress, s, day, side, price, n):
+_cached_quote.cache_clear = _priced.cache_clear
+_cached_quote.cache_info = _priced.cache_info
+
+
+def quote(stress, s, day, side, price, n, *, tariffs=TARIFFS):
     """Cache fee arithmetic only. Decimal equality ignores the input's number of places."""
     if not isinstance(price, D) or not price.is_finite() or type(n) is not int:
         raise ValueError("invalid price or quantity")
-    result = _cached_quote(stress, s, day, side, price, n)
+    result = _priced(cost_model(stress, tariffs), s, day, side, price, n)
     if result.fill_price is price or result.fill_price.same_quantum(price):
         return result
     return replace(result, fill_price=price)
@@ -49,20 +75,22 @@ class Target:
     weight: D
 
 
-def buy(stress, s, day, limit, available, cap=MAX_ORDER):
+def buy(stress, s, day, limit, available, cap=MAX_ORDER, *, tariffs=TARIFFS):
     """Largest complete lot whose own worst-case fees fit. No debit may round upwards later."""
     if available <= 0 or cap < LOT:
         return 0, ZERO
     quantity = min(int(available//limit), cap, MAX_ORDER)//LOT*LOT
     while quantity:
-        cost = -quote(stress, s, day, "buy", limit, quantity).cash_change
+        cost = -quote(stress, s, day, "buy", limit, quantity, tariffs=tariffs).cash_change
         if cost <= available:
             return quantity, cost
         quantity -= LOT
     return 0, ZERO
 
 
-def targets(market, name, queue, holdings, equity, stress, audit, *, multipliers=None):
+def targets(
+    market, name, queue, holdings, equity, stress, audit, *, multipliers=None, tariffs=TARIFFS,
+):
     """Ideal seats. Actual reservations below retain unsold inventory in all constraints."""
     if multipliers is None:
         multipliers = {}
@@ -97,7 +125,7 @@ def targets(market, name, queue, holdings, equity, stress, audit, *, multipliers
             total = int(budget//close)//LOT*LOT
             exposure = total*close
         else:
-            extra, debit = buy(stress, s, market.day, up, budget-held*close)
+            extra, debit = buy(stress, s, market.day, up, budget-held*close, tariffs=tariffs)
             total = held+extra
             exposure = held*close+debit
         if not total:
@@ -112,7 +140,7 @@ def targets(market, name, queue, holdings, equity, stress, audit, *, multipliers
 
 def freeze(
     market, plan, holdings, prices, equity, cash, stress, audit, *, second=False,
-    invalidated=frozenset(), retry=None,
+    invalidated=frozenset(), retry=None, tariffs=TARIFFS,
 ):
     """Freeze actual share quantities using this close only. A sell cannot finance any buy."""
     if (
@@ -147,7 +175,7 @@ def freeze(
         if quantity_rejection("sell", sold, held=n, sellable=n):
             raise ValueError("invalid exit or odd-lot remainder")
         # A very small odd lot can cost more to sell than its proceeds.
-        fee = max(ZERO, -quote(stress, s, d, "sell", floor, sold).cash_change)
+        fee = max(ZERO, -quote(stress, s, d, "sell", floor, sold, tariffs=tariffs).cash_change)
         if fee > available:
             audit["sale_fee_unfunded"] += 1
             continue
@@ -171,7 +199,7 @@ def freeze(
             equity*target.weight-value, equity*SYMBOL-value,
             equity*INDUSTRY-allocated[industry], available,
         )
-        n, debit = buy(stress, s, d, up, room, target.shares-held)
+        n, debit = buy(stress, s, d, up, room, target.shares-held, tariffs=tariffs)
         if not n:
             audit["limited_cash_or_capacity"] += 1
             continue
@@ -191,7 +219,7 @@ def freeze(
     return tuple(orders)
 
 
-def execute(market, order, held, stress, blocked):
+def execute(market, order, held, stress, blocked, *, tariffs=TARIFFS):
     """No price, quantity, membership or funding changes are made at the open."""
     s = order.symbol
     if s in blocked:
@@ -208,7 +236,7 @@ def execute(market, order, held, stress, blocked):
     )
     if rejection:
         return None, rejection
-    q = quote(stress, s, market.day, side, auction.opening, n)
+    q = quote(stress, s, market.day, side, auction.opening, n, tariffs=tariffs)
     if -q.cash_change > order.reserve:
         raise ValueError("actual debit exceeds the previous close reservation")
     return q, source

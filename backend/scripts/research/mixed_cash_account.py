@@ -31,8 +31,12 @@ class Setup:
 
 
 class Book:
+    tariffs = orders.TARIFFS
+
     def __init__(self, setup, market, *, trace=False):
         self.setup = setup
+        self.tariffs = type(self).tariffs
+        self._costs = orders.cost_model(setup.stress, self.tariffs)
         self.stocks = shares.Ledger(supplemental=setup.supplemental)
         self.funds = units.Ledger(market)
         self.cash = INITIAL
@@ -77,7 +81,8 @@ class Book:
             raise ValueError("cash or seat overflow at opening")
         for key in FEES:
             self.fees[key] += getattr(q, key)
-        self.audit["minimum_charged"] += q.commission == D(5)
+        broker = self._costs.fund if s in funds.INDUSTRIES else self._costs.stock
+        self.audit["minimum_charged"] += q.commission == broker.minimum
         self.fills.append((
             order.signal, d, s, n, order.limit, q.fill_price, q.total_cost, q.cash_change,
             self.cash, source, order.second,
@@ -97,7 +102,9 @@ class Book:
                 raise ValueError("non-adjacent frozen instruction")
             s = order.symbol
             held = self.holdings.get(s, 0)
-            q, reason = orders.execute(market, order, held, self.setup.stress, blocked)
+            q, reason = orders.execute(
+                market, order, held, self.setup.stress, blocked, tariffs=self.tariffs,
+            )
             self.log.append((
                 order.signal, d, s, order.quantity, order.limit, order.reserve, reason,
             ))
@@ -158,6 +165,7 @@ class Book:
             return None
         return orders.targets(
             market, cfg.name, candidates[cfg.name], self.holdings, equity, cfg.stress, self.audit,
+            tariffs=self.tariffs,
         )
 
     def _schedule(
@@ -174,7 +182,7 @@ class Book:
         self.pending = orders.freeze(
             market, self.plan, self.holdings, self.prices, equity, cash, self.setup.stress,
             self.audit, second=second, invalidated=blocked | occupied if second else occupied,
-            retry=retry if second else None,
+            retry=retry if second else None, tariffs=self.tariffs,
         )
         if second:
             self.plan = None
