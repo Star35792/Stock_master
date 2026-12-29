@@ -153,7 +153,7 @@ def _ticks(value):
 def _point(rows, events, ids):
     if any(e[0] == "suspended" for e in events):
         raise InputIssue("suspended")
-    if any(e[0] != "normal" or not (e[1] or "").strip() for e in events):
+    if any(e[0] != "normal" or not isinstance(e[1], str) or not e[1].strip() for e in events):
         raise InputIssue("status_conflict")
     if not rows:
         raise InputIssue("missing_bar")
@@ -164,7 +164,7 @@ def _point(rows, events, ids):
         raise InputIssue("untrusted_index_bar")
     if bar.suspended is not False:
         raise InputIssue("suspended" if bar.suspended else "unknown_trade_status")
-    if (not (bar.source or "").strip() or type(bar.raw_id) is not int
+    if (not isinstance(bar.source, str) or not bar.source.strip() or type(bar.raw_id) is not int
             or bar.raw_id <= 0 or ids[bar.raw_id] != 1):
         raise InputIssue("untraceable_bar")
     opening, high, low, close = map(_ticks, (bar.open, bar.high, bar.low, bar.close))

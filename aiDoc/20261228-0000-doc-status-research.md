@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 166 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 167 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -177,3 +177,4 @@ note: >-
 | [`research/20261228-1806-stock-candles.md`](research/20261228-1806-stock-candles.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1809-annual-leverage.md`](research/20261228-1809-annual-leverage.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1816-intraday-impact.md`](research/20261228-1816-intraday-impact.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1827-playbook-guide.md`](research/20261228-1827-playbook-guide.md) | decision | 2026-12-28 | — | — |

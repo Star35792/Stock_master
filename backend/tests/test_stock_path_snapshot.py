@@ -31,7 +31,7 @@ def db():
                      10.0 AS open, 10.0 high, 10.0 low, 10.0 AS close,
                      50.0::DECIMAL(24,4) volume, 500.0 amount, 2.0 turnover_rate,
                      'trusted' quality_status, false is_suspect, false is_suspended,
-                     'supplier' source_name, 1 selected_raw_id
+                     'supplier' source_name, row_number() OVER (ORDER BY trade_date) selected_raw_id
               FROM market.security CROSS JOIN market.trading_calendar;
             CREATE TABLE market.corporate_action (
               symbol VARCHAR, ex_date DATE, action_type VARCHAR, cash_dividend DECIMAL,
@@ -72,11 +72,41 @@ def test_snapshot_exact_calendar_and_provenance_no_future_leak(db):
           ('600000.SH','2025-05-02','suspended','later',7,'2025-04-30','2025-05-03');
     """)
     assert report(db) == original
-    db.execute("UPDATE market.daily_bar SET selected_raw_id=3 WHERE trade_date=?", [DAY])
+    db.execute("UPDATE market.daily_bar SET selected_raw_id=1001 WHERE trade_date=?", [DAY])
     assert report(db)["results"][0]["inputs_sha256"] != baseline["inputs_sha256"]
     db.execute("UPDATE market.trading_calendar SET is_open=false WHERE trade_date=?", [DAY])
     with pytest.raises(stock.InputIssue, match="missing_session"):
         report(db)
+
+
+def test_missing_optional_pointer_and_conflicting_identifiers_are_distinct(db):
+    db.execute("UPDATE market.daily_bar SET selected_raw_id=NULL WHERE trade_date=?", [DAY])
+    row, = report(db)["results"]
+    assert row["missing_raw_id_dates"] == [DAY] and row["status"] == "ok"
+    db.execute("UPDATE market.daily_bar SET selected_raw_id=-1 WHERE trade_date=?", [DAY])
+    row, = report(db)["results"]
+    assert row["gaps"]["invalid_or_reused_raw_id"] == [DAY] and row["status"] == "blocked"
+    db.execute("UPDATE market.daily_bar SET selected_raw_id=17 WHERE trade_date=?", [DAY])
+    row, = report(db)["results"]
+    assert len(row["gaps"]["invalid_or_reused_raw_id"]) == 2
+
+
+def test_cross_stock_receipt_reuse_is_bound_to_digest_and_cannot_be_a_share_candidate(db):
+    db.execute("DELETE FROM research.valuation_history WHERE trade_date=?", [DAY])
+    before, = report(db)["results"]
+    db.execute("""
+        INSERT INTO market.security SELECT * REPLACE ('600001.SH' AS symbol) FROM market.security;
+        INSERT INTO market.daily_bar SELECT * REPLACE ('600001.SH' AS symbol)
+          FROM market.daily_bar WHERE trade_date='2025-05-01';
+    """)
+    ref = stock.reference(db, DAY, [SYMBOL, "600001.SH"])
+    result = stock.snapshot(db, ref, release="pinned", valuation=True, review_archived_shares=True)
+    left, right = result["results"]
+    assert before["inputs_sha256"] != left["inputs_sha256"]
+    assert left["status"] == right["status"] == "blocked"
+    assert result["archived_review"]["collection_hint"]["candidate_dates"] == []
+    assert not result["archived_review"]["receipts"]
+    assert report(db)["results"] == [before]
 
 
 def test_suspension_conflict_effective_range_then_no_stale_carry(db):
@@ -159,6 +189,8 @@ def test_cli_and_validation_never_fetch_or_write(db, monkeypatch, capsys):
             stock.reference(db, DAY, symbols)
     with pytest.raises(stock.InputIssue, match="inconsistent_calendars"):
         stock.reference(db, DAY, ["000001.SZ"])
+    with pytest.raises(stock.InputIssue, match="empty_release_tag"):
+        stock.read(DAY, [SYMBOL], " ")
     assert stock.main(["--as-of", "2099-01-01", "--symbol", SYMBOL]) == 1
     assert json.loads(capsys.readouterr().out)["reason"] == "session_not_settled"
 
@@ -280,12 +312,68 @@ def test_absent_evidence_conflict_and_busy_ledger_are_separate(db, monkeypatch):
 
     extra = _review(db, monkeypatch, fetch)
     assert extra["missing_archive"] == [DAY-timedelta(days=3)]
+    assert extra["collection_hint"] == dict(
+        module="scripts.ingest.eastmoney.collect_historical_valuations",
+        date_argument="--trade-date", dataset=archive.DATASET, raw_only=True, executed=False,
+        candidate_dates=extra["missing_archive"], recheck_tasks_and_release=True,
+        before_shanghai_date=stock.datetime.now(stock.SHANGHAI).date(),
+        requires_write_lock=True,
+    )
     assert [r.get("reason") for r in extra["receipts"]] == [
         None, "incomplete_or_ambiguous_receipt", "archive_read_unavailable",
         "archive_read_unavailable",
     ]
     assert len(extra["results"][0]["unresolved_dates"]) == 4
     assert extra["results"][0]["turnover_proxy_std_60"] is None
+
+
+def test_same_day_is_missing_but_never_suggested_to_the_historical_collector(db, monkeypatch):
+    class Clock:
+        @classmethod
+        def now(cls, zone):
+            assert zone == stock.SHANGHAI
+            return cls()
+
+        def date(self):
+            return DAY
+
+    monkeypatch.setattr(stock, "datetime", Clock)
+    prior = DAY - timedelta(days=1)
+    db.execute("DELETE FROM research.valuation_history WHERE trade_date>=?", [prior])
+    extra = _review(db, monkeypatch, lambda d: None)
+    assert extra["missing_archive"] == [prior, DAY]
+    assert extra["collection_hint"]["candidate_dates"] == [prior]
+    assert extra["collection_hint"]["before_shanghai_date"] == DAY
+
+
+def test_candidate_requires_at_least_one_source_compatible_missing_stock(db, monkeypatch):
+    db.execute("DELETE FROM research.valuation_history WHERE trade_date=?", [DAY])
+    monkeypatch.setattr(archive, "_archive", lambda d: None)
+
+    def check(names):
+        return stock.snapshot(
+            db, stock.reference(db, DAY, names), release="pinned", valuation=True,
+            review_archived_shares=True,
+        )["archived_review"]
+
+    single = check([SYMBOL])
+    assert single["missing_archive"] == [DAY]
+    assert single["results"][0]["reason"] == "different_published_source"
+    assert not single["collection_hint"]["candidate_dates"]
+    db.execute("""
+        INSERT INTO market.security SELECT * REPLACE ('600001.SH' AS symbol) FROM market.security;
+        INSERT INTO market.daily_bar SELECT * REPLACE (
+            '600001.SH' AS symbol, selected_raw_id+200 AS selected_raw_id) FROM market.daily_bar;
+        INSERT INTO research.valuation_history SELECT * REPLACE (
+            '600001.SH' AS symbol, 'eastmoney' AS source_name) FROM research.valuation_history
+    """)
+    mixed = check([SYMBOL, "600001.SH"])
+    assert mixed["collection_hint"]["candidate_dates"] == [DAY]
+    db.execute("UPDATE market.daily_bar SET selected_raw_id=0 WHERE trade_date=? "
+               "AND symbol='600001.SH'", [DAY])
+    blocked = check([SYMBOL, "600001.SH"])
+    assert blocked["missing_archive"] == [DAY]
+    assert not blocked["collection_hint"]["candidate_dates"]
 
 
 def test_age_and_source_boundaries_are_visible(db, monkeypatch):

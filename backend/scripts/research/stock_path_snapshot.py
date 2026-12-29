@@ -2,7 +2,7 @@
 
 import argparse
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal, DecimalException
@@ -198,6 +198,7 @@ def _archived_review(db, ref, valuation, shares, samples, results) -> dict:
     report["missing_archive"] = [
         row["trade_date"] for row in checked.receipts if row["status"] == "missing_archive"
     ]
+    compatible_days = set()
     for original in results:
         symbol = original["symbol"]
         missing = set(original["gaps"].get("missing_valuation", []))
@@ -206,6 +207,7 @@ def _archived_review(db, ref, valuation, shares, samples, results) -> dict:
         if any(s == symbol and value[2] != evidence.SOURCE for (s, _), value in shares.items()):
             report["results"].append(dict(symbol=symbol, reason="different_published_source"))
             continue
+        compatible_days.update(missing)
         used, rows = [], []
         for row in samples[symbol]:
             share = checked.shares.get((symbol, row.day))
@@ -235,6 +237,17 @@ def _archived_review(db, ref, valuation, shares, samples, results) -> dict:
             turnover_proxy_std_60=extra["turnover_std_60"]["turnover_proxy"],
             turnover_proxy_convergence_120=extra["convergence_120"]["turnover_proxy"],
         ))
+    # A past date without an archive is only worth checking if at least one
+    # requested stock can use this provider. Never instantiate the collector.
+    today = datetime.now(SHANGHAI).date()
+    report["collection_hint"] = dict(
+        module="scripts.ingest.eastmoney.collect_historical_valuations",
+        date_argument="--trade-date", dataset=evidence.DATASET, raw_only=True, executed=False,
+        candidate_dates=[
+            d for d in report["missing_archive"] if d in compatible_days and d < today
+        ],
+        before_shanghai_date=today, recheck_tasks_and_release=True, requires_write_lock=True,
+    )
     return report
 
 
@@ -242,6 +255,7 @@ def snapshot(
     db, ref: Reference, *, release: str, valuation: bool, review_archived_shares: bool = False,
 ) -> dict:
     bars, shares = _observations(db, ref, valuation=valuation)
+    ids = Counter(b.raw_id for b in bars.values() if type(b.raw_id) is int and b.raw_id > 0)
     results, samples = [], {}
     for symbol in ref.symbols:
         life = ref.lifetimes.get(symbol)
@@ -250,7 +264,19 @@ def snapshot(
              ref.actions.get((symbol, d), ()), ref.statuses.get((symbol, d), ()))
             for d in ref.days
         ]
-        samples[symbol] = [session(*args) for args in inputs]
+        samples[symbol] = []
+        conflicts, missing_ids = [], []
+        for args in inputs:
+            day, _, bar, *_ = args
+            if bar is not None and bar.raw_id is None:
+                missing_ids.append(day)
+            if bar is not None and bar.raw_id is not None and (
+                type(bar.raw_id) is not int or bar.raw_id <= 0 or ids[bar.raw_id] != 1
+            ):
+                conflicts.append(day)
+                samples[symbol].append(Observation(day, blocked="invalid_or_reused_raw_id"))
+            else:
+                samples[symbol].append(session(*args))
         result = indicators(samples[symbol])
         metrics = [
             result["momentum_60"], result["max_daily_change_20"],
@@ -259,8 +285,12 @@ def snapshot(
         ]
         count = sum(v is not None for v in metrics)
         status = "ok" if count == len(metrics) else "partial" if count else "blocked"
+        proof = [VERSION, symbol, inputs]
+        if conflicts:
+            proof.append(conflicts)
         results.append(dict(
-            symbol=symbol, status=status, inputs_sha256=_digest([VERSION, symbol, inputs]),
+            symbol=symbol, status=status, inputs_sha256=_digest(proof),
+            missing_raw_id_dates=missing_ids,
             **result,
         ))
     states = {r["status"] for r in results}
@@ -312,6 +342,8 @@ def read(
 ) -> dict:
     if type(as_of) is not date or datetime.now(SHANGHAI) < session_settle_at(as_of):
         raise InputIssue("session_not_settled")
+    if release is not None and not release.strip():
+        raise InputIssue("empty_release_tag")
     store = WarmLayerStore()
     try:
         tag = checked_release(store, release, "market", "daily_bar")

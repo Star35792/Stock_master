@@ -139,6 +139,12 @@ def test_invalid_observations_are_never_filtered_out_to_stitch_a_longer_window(d
     assert row["status"] == "blocked" and row["slope"] is row["r_squared"] is row["z"] is None
 
 
+def test_mistyped_source_name_never_escapes_structured_rejection(db):
+    db.execute("ALTER TABLE bars ALTER COLUMN source_name SET DATA TYPE BIGINT USING 42")
+    row = _observe(db)
+    assert row["status"] == "blocked" and len(row["gaps"]["untraceable_bar"]) == 618
+
+
 def test_degenerate_regression_and_prior_variance_are_separate(db):
     db.execute("UPDATE bars SET high=high-57 WHERE selected_raw_id=1")
     flat = _observe(db)
