@@ -1,4 +1,4 @@
-"""Reconcile 10 or 20 daily anchors with archived five-minute evidence. No factor calculation."""
+"""Reconcile 10, 15 or 20 daily anchors with archived five-minute evidence. No factors."""
 
 import argparse
 import json
@@ -18,12 +18,13 @@ from scripts.research.daily_bar_inventory import daily_bar_layers
 from scripts.research.intraday_volume_impact import (
     BARS_PER_SESSION,
     CORRELATION_SESSIONS,
+    NOISE_SESSIONS,
     SESSION_COUNT,
     interval_ends,
 )
 from scripts.research.stock_candles import _invalid
 
-WINDOWS = (SESSION_COUNT, CORRELATION_SESSIONS)
+WINDOWS = (SESSION_COUNT, NOISE_SESSIONS, CORRELATION_SESSIONS)
 SCOPE = dict(
     version="five_minute_coverage_v1", research_only=True, pit_verified=False,
     execution_eligible=False, minute_data_published=False, evidence_only=True,
@@ -35,7 +36,7 @@ SCOPE = dict(
 
 def _scope(sessions: int) -> dict:
     if type(sessions) is not int or sessions not in WINDOWS:
-        raise market.InputIssue("expected_ten_or_twenty_sessions")
+        raise market.InputIssue("expected_ten_fifteen_or_twenty_sessions")
     return dict(SCOPE, required_sessions=sessions)
 
 

@@ -18,6 +18,7 @@ from app.utils.trading_session import SHANGHAI, session_settle_at
 from scripts.ingest.price_volume_bounds import feasible_prints
 
 SESSION_COUNT = 10
+NOISE_SESSIONS = 15
 CORRELATION_SESSIONS = 20
 BARS_PER_SESSION = 48
 TARGET = Fraction(1, 5)
@@ -173,7 +174,8 @@ def _validated_window(
     observed_after_window flags observations after that session's settlement.
     Each feed must be internally consistent. Their providers can differ.
     """
-    if (count not in (SESSION_COUNT, CORRELATION_SESSIONS) or len(sessions) != count
+    if (count not in (SESSION_COUNT, NOISE_SESSIONS, CORRELATION_SESSIONS)
+            or len(sessions) != count
             or any(type(d) is not date or d.weekday() >= 5 for d in sessions)
             or tuple(sessions) != tuple(sorted(set(sessions)))):
         raise ValueError("invalid_exchange_sessions")

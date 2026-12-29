@@ -358,6 +358,29 @@ def test_twenty_day_cli_checks_all_receipts_but_never_calculates_a_factor(db, mo
         assert key not in json.dumps(full)
 
 
+@pytest.mark.parametrize("db", [TWENTY], indirect=True)
+def test_noise_coverage_only_reconciles_the_last_fifteen_days(db, monkeypatch, capsys):
+    calls = _memory_cli(db, monkeypatch)
+    for batch, d in enumerate(DAYS, 11):
+        add(db, d, batch=batch)
+    args = ["--as-of", str(DAY), "--symbol", SYMBOL, "--sessions", "15"]
+    assert coverage.main(args) == 0
+    short = json.loads(capsys.readouterr().out)
+    assert short["status"] == "incomplete" and short["required_sessions"] == 15
+    assert short["results"][0]["missing_archive"] == list(map(str, TWENTY[5:10]))
+    for batch, d in enumerate(TWENTY[5:10], 6):
+        add(db, d, batch=batch)
+    assert coverage.main(args) == 0
+    text = capsys.readouterr().out
+    full = json.loads(text)
+    assert full["status"] == "matched" and full["evidence_only"]
+    assert not full["minute_data_published"] and not full["execution_eligible"]
+    assert full["results"][0]["matched_dates"] == list(map(str, TWENTY[-15:]))
+    assert len(calls) == 4 and all(opts["read_only"] for _, opts in calls[::2])
+    for key in ("lower_cny", "position", "mean_absolute_move", "raw_payload", "request_params"):
+        assert key not in text
+
+
 def test_twenty_day_short_calendar_never_counts_unknown_days_as_missing_archives(db, monkeypatch):
     _memory_cli(db, monkeypatch)
     for batch, day in enumerate(DAYS, 1):
@@ -379,9 +402,9 @@ def test_inventory_accepts_twenty_days_and_rejects_twenty_one_before_query(db):
         archive.inspect(None, [SYMBOL], calendar)
 
 
-@pytest.mark.parametrize("count", [0, 9, 11, 19, 21, True, 20.0])
+@pytest.mark.parametrize("count", [0, 9, 11, 14, 16, 19, 21, True, 20.0])
 def test_window_size_is_not_a_tunable_parameter(count):
-    with pytest.raises(market.InputIssue, match="expected_ten_or_twenty_sessions"):
+    with pytest.raises(market.InputIssue, match="expected_ten_fifteen_or_twenty_sessions"):
         coverage.read(DAY, [SYMBOL], sessions=count)
     with pytest.raises(SystemExit) as error:
         coverage.main(["--as-of", str(DAY), "--symbol", SYMBOL, "--sessions", str(count)])

@@ -389,7 +389,7 @@ manual < vendor < qmt < csv < api < akshare
 - [15. 换手率因子输入的分阶段验收](20261227-2359-source-ingestion-events-and-status.md#15-换手率因子输入的分阶段验收)
 - [16. 退市信息的分字段兜底](20261227-2359-source-ingestion-events-and-status.md#16-退市信息的分字段兜底)
 - [17. 历史交易状态及分钟行情样本](20261227-2359-source-ingestion-events-and-status.md#17-历史交易状态及分钟行情样本)
-  - [五分钟归档对账](../research/20261228-1816-intraday-impact.md)只核对已有单日请求、收据和汇总。最多八只股票，默认十日，可显式[查二十日](../research/20261228-1845-intraday-correlation.md)，候选仍限 240 份。无记录、失败、多版、聚合差异各自留痕，不联网、重采或发布。
+  - [五分钟归档对账](../research/20261228-1816-intraday-impact.md)只核对已有单日请求、收据和汇总。最多八只股票，默认十日，可显式[查十五日](../research/20261228-2002-intraday-noise.md)或[二十日](../research/20261228-1845-intraday-correlation.md)，候选仍限 240 份。无记录、失败、多版、聚合差异各自留痕，不联网、重采或发布。
 - [18. 全市场退市日期、ST 与停牌日频状态](20261227-2359-source-ingestion-events-and-status.md#18-全市场退市日期st-与停牌日频状态)
 - [19. 窗口内退市股历史日线回补（2026-12-26）](20261227-2359-source-ingestion-events-and-status.md#19-窗口内退市股历史日线回补2026-12-26)
 - [中航机电换股公告](20261228-1217-002013-exchange-evidence.md)核对登记、未行权、零碎股和首次流通，主库只留原件。 [老百姓分派](20261228-1253-603883-distribution.md)按实施公告核验同日基础、特别分红和转增，仅追加一份原件。 [主板配股](20261228-1319-main-board-rights.md)仅核验三对发行与结果公告，显式存储只留六份原件。 [深市转增](20261228-1404-sz-grants.md)校验两份实施公告，分开核算零股和代派现金。
