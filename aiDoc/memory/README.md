@@ -4,6 +4,8 @@
 
 ## 稳定事实
 
+- 五万元主板与境内行业 ETF 研究账户的[最新佣金口径](../research/20261228-1532-personal-mixed-costs.md)分别为万 1.3 起收 1 元、万 0.5 起收 0.50 元。按用户给定假设双向计算。条件单可用，未指定必须采用的跌幅或最低仓位。
+
 - 价值筛选测试的隔离范围包括数据库、报告目录和启动时补跑。默认报告目录的清理逻辑会淘汰旧报告与跟踪文件。测试启动应用前由 `backend/tests/conftest.py` 将 `PRICE_VALUE_SCREEN_DIR` 指向测试库同一临时根，并关闭筛选与输入准备两个后台任务。排查“缺日历”时先按主库 `metadata.job_log` 的任务编号、产物名和快照哈希确认来源，空测试库也能生成同类报告。
 
 - 2026-11-19 用户要求停止跟踪 Gitee，项目唯一 Git 远程改为 `origin=https://github.com/Star35792/Stock_master.git`，主线为 `main`；要求选择约束较强的开源许可证，原创代码采用 `AGPL-3.0-only`，见根目录 `LICENSE` 与 `README.md` 的许可证说明。`libs/hithink_sdk/` 保持上游 `Proprietary` 声明，不纳入原创代码的 AGPL 授权。

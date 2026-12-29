@@ -1,9 +1,11 @@
 ---
 doc_type: plan
-status: snapshot
+status: partially_superseded
 as_of: 2026-12-28
+superseded_by:
+  - research/20261228-1532-personal-mixed-costs.md
 note: >-
-  冻结不挂条件单的主板股票及行业基金对照。只承认同起点净收益、最大回撤、夏普三项共同改善。已看过历史。
+  仅主费表更新，原组别和判定保持不变。
 ---
 
 # 五万元股基组合的选股、择时与持仓分解

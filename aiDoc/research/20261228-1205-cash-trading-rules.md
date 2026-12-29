@@ -1,9 +1,11 @@
 ---
 doc_type: decision
-status: snapshot
+status: partially_superseded
 as_of: 2026-12-28
+superseded_by:
+  - research/20261228-1532-personal-mixed-costs.md
 note: >-
-  用户五万元个人账户的主板个股和普通境内股票 ETF 研究规则。费用按日计，权限、持仓权益、现金分配与税务单独核对。
+  仅五万元账户佣金假设更新。交易与其他费用规则沿用。
 ---
 
 # 五万元账户交易、费用与交割规则

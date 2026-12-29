@@ -7,7 +7,7 @@ note: >-
 ---
 # 一次性快照 · 回测、实验和清单
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 124 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 122 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -87,7 +87,6 @@ note: >-
 | [`research/20261228-1124-main-board-sharpe.md`](research/20261228-1124-main-board-sharpe.md) | evidence | 2026-12-28 | — | 原账户净值核对与日频夏普。最近一段明显高于九年连续样本，费用与参照利率会改变结论。 |
 | [`research/20261228-1126-main-board-exit-plan.md`](research/20261228-1126-main-board-exit-plan.md) | plan | 2026-12-28 | — | 锁定低频选股、中间两次仅检查持股动量的退出对照。事后研究，禁止按结果调整条件。 |
 | [`research/20261228-1138-main-board-risk.md`](research/20261228-1138-main-board-risk.md) | evidence | 2026-12-28 | — | 日频下行、回撤持续期、长线按年拆分和指数敏感性。补估账户最长低于前高的时长中位数 1,388.5 个交易日。 |
-| [`research/20261228-1205-cash-trading-rules.md`](research/20261228-1205-cash-trading-rules.md) | decision | 2026-12-28 | — | 用户五万元个人账户的主板个股和普通境内股票 ETF 研究规则。费用按日计，权限、持仓权益、现金分配与税务单独核对。 |
 | [`research/20261228-1208-main-board-exit-review.md`](research/20261228-1208-main-board-exit-review.md) | evidence | 2026-12-28 | — | 原税费对照。中途退出在九窗里满足预设六次，全段对六十日基准的配对收益差为负，不采用。 |
 | [`research/20261228-1209-cash-dividend-tax.md`](research/20261228-1209-cash-dividend-tax.md) | decision | 2026-12-28 | — | 仅用于沪深普通主板 A 股个人账户的现金红利补税估算。实际登记、派付和扣款时点需逐笔核对。 |
 | [`research/20261228-1209-cash-share-actions.md`](research/20261228-1209-cash-share-actions.md) | decision | 2026-12-28 | — | 主板与 ETF 研究的拆并、换股和现金对价处理约定。仅核实所列样例，保持历史账户和资格门槛不变。 |
@@ -134,4 +133,3 @@ note: >-
 | [`research/20261228-1439-scoped-fixed-sells-plan.md`](research/20261228-1439-scoped-fixed-sells-plan.md) | plan | 2026-12-28 | — | 固定 8% 仅用于可比性，分拆股基触价影响，收盘代理可能遗漏盘中回升。 |
 | [`research/20261228-1440-mixed-drawdown-diagnostics.md`](research/20261228-1440-mixed-drawdown-diagnostics.md) | analysis | 2026-12-28 | — | 第四轮三组同时可比起点与逐笔净额复核。控制回撤须分清哪一段由股票或基金造成，不能仅看单一行业。 |
 | [`research/20261228-1459-scoped-fixed-sells-results.md`](research/20261228-1459-scoped-fixed-sells-results.md) | evidence | 2026-12-28 | — | 价格触发与成交分离，六种监控组合均未通过。按同一起点对照，另列配股情景，保留承继中断。 |
-| [`research/20261228-1525-mixed-three-way-plan.md`](research/20261228-1525-mixed-three-way-plan.md) | plan | 2026-12-28 | — | 冻结不挂条件单的主板股票及行业基金对照。只承认同起点净收益、最大回撤、夏普三项共同改善。已看过历史。 |

@@ -9,16 +9,16 @@ note: >-
 
 按状态查找记录，引用前核对原文的日期、适用范围和[引用规则](#如何引用)。
 
-## 现行有效 `status: current`（198 份）
+## 现行有效 `status: current`（199 份）
 
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（41 份）
-- [现行文档 · 研究](20261228-0000-doc-status-research.md)（157 份）
+- [现行文档 · 研究](20261228-0000-doc-status-research.md)（158 份）
 
-## 一次性快照 `status: snapshot`（124 份）
+## 一次性快照 `status: snapshot`（122 份）
 
-- [一次性快照 · 回测、实验和清单](20261228-1417-doc-status-snapshots.md)（124 份）
+- [一次性快照 · 回测、实验和清单](20261228-1417-doc-status-snapshots.md)（122 份）
 
-## 部分被取代 `status: partially_superseded`（45 份）
+## 部分被取代 `status: partially_superseded`（47 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -63,6 +63,8 @@ note: >-
 | [`research/20261226-0747-training-ic-v1-oos-review.md`](research/20261226-0747-training-ic-v1-oos-review.md) | analysis | 2026-12-26 | — | 问题清单与优化优先级已被 20261228-0940 独立复核取代（后者含更细的数字证据、参数门槛与执行优先级）； 本文件的业绩复核表与分窗口数据仍然有效，故为 partially_superseded 而非 withdrawn。 原结论：风控闸门有效、因子选股未通过样本外检验；PIT/可交易性/幸存者偏差三项仍未验证。 |
 | [`research/20261227-0115-stock-target-market-scope.md`](research/20261227-0115-stock-target-market-scope.md) | evidence | 2026-12-27 | [`data/20261227-0616-baostock-daily-status-refresh.md`](data/20261227-0616-baostock-daily-status-refresh.md) | 沪深状态截至 12 月 21 日的覆盖描述已由后续四日增量更新。原对照数字保留，北交所缺口未变。 只读研究。在发现北交所逐日状态覆盖缺口后追加的目标市场范围对照。 保留全市场训练、评分和原执行约束，不变更默认策略、冻结结果或状态数据。 |
 | [`research/20261228-0859-main-board-scope.md`](research/20261228-0859-main-board-scope.md) | plan | 2026-12-28 | [`research/20261228-1205-cash-trading-rules.md`](research/20261228-1205-cash-trading-rules.md) | 股票限制与原对照保留。新研究另允许经核实的境内股票型 ETF 与主板个股共用现金。 |
+| [`research/20261228-1205-cash-trading-rules.md`](research/20261228-1205-cash-trading-rules.md) | decision | 2026-12-28 | [`research/20261228-1532-personal-mixed-costs.md`](research/20261228-1532-personal-mixed-costs.md) | 仅五万元账户佣金假设更新。交易与其他费用规则沿用。 |
+| [`research/20261228-1525-mixed-three-way-plan.md`](research/20261228-1525-mixed-three-way-plan.md) | plan | 2026-12-28 | [`research/20261228-1532-personal-mixed-costs.md`](research/20261228-1532-personal-mixed-costs.md) | 仅主费表更新，原组别和判定保持不变。 |
 | [`research/20261228-1600-tiered-provisional-status-scenario.md`](research/20261228-1600-tiered-provisional-status-scenario.md) | evidence | 2026-12-28 | — | 仅推导价带版本由 v2 接替。下述状态逻辑和 v1 历史实跑记录保留。 分层 provisional 状态执行场景（tiered_provisional_status_v1）的定义、契约测试、金融专家 独立复核与 recent 时段实跑。实跑结论：该时段的 unknown 全部来自整段无观察的证券， 场景按设计零提级，tiered 与 adjacent 逐项相同；stored→adjacent 差距来自参考价而非状态。 产物 research_only，不构成晋级依据。 |
 | [`strategy/20260922-1314-price-value-margin-strategy.md`](strategy/20260922-1314-price-value-margin-strategy.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
 | [`strategy/20261227-2359-price-value-v1-v2.md`](strategy/20261227-2359-price-value-v1-v2.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
@@ -74,7 +76,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 368 份带时间戳文档，不含自动生成的索引页。
+合计 369 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
