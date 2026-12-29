@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 162 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 163 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -173,3 +173,4 @@ note: >-
 | [`research/20261228-1726-stock-path.md`](research/20261228-1726-stock-path.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1731-annual-quality.md`](research/20261228-1731-annual-quality.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1745-archived-shares.md`](research/20261228-1745-archived-shares.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1756-index-range.md`](research/20261228-1756-index-range.md) | decision | 2026-12-28 | — | — |

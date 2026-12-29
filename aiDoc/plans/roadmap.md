@@ -28,6 +28,7 @@ P0 已接入东方财富免 Cookie 估值和因子批处理。P0-3 全市场自�
 - 12 只行业 ETF 的[信号](../research/20261228-1229-industry-etf-signals.md)、[对照](../research/20261228-1238-industry-etf-results.md)和[单日相对轮动](../research/20261228-1716-playbook.md)仅供研究。
 - 因子框架含元数据、价量计算与命令行、横截面变换、行业中性化和统计报告。
 - [均线收敛、动量与换手](../research/20261228-1726-stock-path.md)、[股本缺口核验](../research/20261228-1745-archived-shares.md)及[三年财务质量](../research/20261228-1731-annual-quality.md)只作单日诊断。
+- [价格指数高低点回归](../research/20261228-1756-index-range.md)可分开核对主库补采和冻结温层。
 - 财务、估值、行业、情绪、资金流、拥挤度、宏观、政策、盈利预期和复合因子首版。
 - 回测、因子选股研究入口、[配对统计](../research/20261228-1344-mixed-pair-report.md)、[全收益对照](../research/20261228-1308-mixed-index.md)、[配股弃权](../research/20261228-1329-mixed-declined-rights.md)与[阻断复验](../research/20261228-1336-mixed-rights-replay.md)、绩效归因、组合构建和下单前风控闭环。
 - 模拟盘订单、成交、账户现金和持仓推演闭环。
@@ -37,7 +38,7 @@ P0 已接入东方财富免 Cookie 估值和因子批处理。P0-3 全市场自�
 
 ### 组合与执行边界
 
-- V5.1 组合草案已接入可选风险预算：行业权重上限、三因子宽截面代理绝对暴露、跟踪误差与组合波动率。风格预算默认只用同日 `momentum_20`、`volatility_20`、`liquidity_20`，要求因子运行和截面覆盖资格，缺值拒绝，不把规模与估值视作已评估。风险结果记录因子日期、版本、运行 ID、观测/参考证券数及历史收益样本。超预算时等比例缩放并记录原因，在组约束与整手取整后再校验；风格是研究代理，不是当前持仓或完整风险模型。V5.2 readiness/净值/ADV/正式风险评估和 V5.3 短时确认/幂等模拟执行已形成公共闭环。执行固定 paper-only 和 local single-user，在内存全批预演通过后才单事务写入；确认、账户、订单、成交和执行批次可追溯，早期 PostgreSQL 隔离库回滚与并发记录仅作历史证据，不代表当前 DuckDB 的对应验收。真实成本、异步部分成交和外部券商对账不在本项目范围内，模拟盘只用于持仓推演与风险验证。
+- V5.1 可选预算含行业权重上限、风格绝对暴露、跟踪误差和组合波动率。风格仅用同日 `momentum_20`、`volatility_20`、`liquidity_20` 宽截面研究代理，不评估规模、估值或实际持仓。运行或覆盖不合格、缺值均拒绝。记录因子日期、版本、运行 ID、观测与参考证券数、历史收益样本。超限按比例缩放留因，组约束与整手取整后复核。V5.2 已含净值、ADV、就绪与风险评估。V5.3 本机单用户模拟执行须短时确认、幂等、全批内存预演后单事务入账，确认、账户、订单、成交和批次可追溯。V5 只验证持仓与风险，未覆盖真实成本、异步部分成交和外部券商对账。旧 PostgreSQL 回滚与并发记录不能作为 DuckDB 验收。
 - 当前 V5 仅执行人工确认的模拟批次。跨账户隔离、订单幂等、券商回报对账与全局熔断列入 P6，尚未开放实盘。
 
 ### 分主题查阅
@@ -112,7 +113,11 @@ P0 已接入东方财富免 Cookie 估值和因子批处理。P0-3 全市场自�
 
 ### V4.1 回测事件模型
 
-状态：单次回测研究合同闭环已完成；批量运行、跨运行比较、基准比较、样本外验证区间合同和交易日滚动窗口规划与执行 API 已交付。样本外运行只执行测试区间；滚动窗口通过 `POST /api/v1/strategy-research/rolling-backtests` 可执行，每个窗口生成独立 `backtest_run` 并绑定到 `strategy.training_artifact` 的不可变训练产物（含训练期因子快照与 SHA-256）。滚动执行仍由调用方指定公共策略参数；平台内训练选参首切片已交付（2026-10-24）：`selection_policy=training_ic_v1` 可选启用，逐训练窗按预注册 RankIC 门槛（|mean RankIC1|≥0.02、|IR|≥0.30、方向正率≥0.55、观测≥10）从候选池自动选因子与方向（相对先验只维持或拒绝，<60 开市日的窗不允许翻转），选择证据写入 artifact 快照 v2，window_id 追加 `|sel-<policy>-<config_hash8>` 后缀隔离不同配置，测试窗纯样本外执行；默认不启用时行为与历史逐字节一致。政策定义与四角色评审裁决见 `aiDoc/plans/20261024-1522-training-window-selection-plan.md`。2026-12-28 起新增 `selection_policy=training_ic_v2`（独立复核修复 B1/B2/B3）：IC 视界可配且默认对齐持有期（API/滚动入口按 `rebalance_interval` 对齐）、`min_ic_observations` 默认 40、方向翻转默认关闭（显式开启时要求训练窗前后两段独立样本均显著）、存活因子按方向对齐日 IC 在共同日期上做相关性聚类去重（默认 |rho|≥0.7）；v1 快照与 config_hash 逐字节冻结，历史产物可比性不变。证据见 `aiDoc/research/20261228-1054-training-ic-v2-implementation-and-replay.md`。
+V4 已交付单次研究合同、批量运行、跨运行及基准比较、样本外区间和交易日滚动规划与执行。`POST /api/v1/strategy-research/rolling-backtests` 按调用方公共参数只跑测试期。每窗独立 `backtest_run` 绑定不可变 `strategy.training_artifact`，含训练期因子快照与 SHA-256。
+
+[2026-10-24 训练选参](20261024-1522-training-window-selection-plan.md)默认关闭，旧行为不变。可选 `selection_policy=training_ic_v1` 逐训练窗筛因子和方向（|mean RankIC1|≥0.02、|IR|≥0.30、方向正率≥0.55、观测≥10）。相对先验只维持或拒绝，少于 60 开市日禁翻转。证据入 artifact 快照 v2，window_id 加 `|sel-<policy>-<config_hash8>` 区分配置。
+
+[2026-12-28 独立复核后新增](../research/20261228-1054-training-ic-v2-implementation-and-replay.md) `selection_policy=training_ic_v2` 修正 B1/B2/B3。IC 视界可配，默认跟持有期，API 与滚动入口跟 `rebalance_interval`。`min_ic_observations` 默认 40。翻转默认关闭，开启时训练前后两段独立样本均须显著。存活因子按方向对齐共同日期的日 IC 聚类去重，默认 |rho|≥0.7。v1 快照和 config_hash 逐字节冻结。
 
 [回测模型交付明细](20261227-2359-roadmap-stage-deliveries.md#v41-回测事件模型) · [压力测试与回放记录](20261227-2359-roadmap-backtest-experiments.md)
 
