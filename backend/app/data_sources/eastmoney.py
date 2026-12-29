@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from http.client import HTTPException
 from json import JSONDecodeError, loads
 from time import sleep
 from urllib.error import HTTPError, URLError
@@ -458,21 +459,27 @@ class EastmoneyDataSource:
         return self._get_json_with_raw(host, path, params)[0]
 
     def _get_json_with_raw(
-        self, host: str, path: str, params: dict[str, object]
+        self, host: str, path: str, params: dict[str, object], *, max_bytes: int | None = None
     ) -> tuple[dict, str]:
+        if max_bytes is not None and (type(max_bytes) is not int or max_bytes < 1):
+            raise ValueError("invalid response byte bound")
         url = f"{host}{path}?{urlencode(params)}"
         last_error: Exception | None = None
         for attempt in range(self.retries + 1):
             try:
                 request = Request(url, headers=_HEADERS, method="GET")
                 with urlopen(request, timeout=self.timeout_seconds) as response:
-                    payload = response.read().decode("utf-8")
+                    data = response.read() if max_bytes is None else response.read(max_bytes + 1)
+                    if max_bytes is not None and len(data) > max_bytes:
+                        raise ValueError("Eastmoney response exceeds the configured byte limit")
+                    payload = data.decode("utf-8")
                 result = loads(payload)
                 if not isinstance(result, dict):
                     raise EastmoneyDataError(f"unexpected response from {path}")
                 return result, payload
             except (
                 HTTPError,
+                HTTPException,
                 URLError,
                 TimeoutError,
                 OSError,
