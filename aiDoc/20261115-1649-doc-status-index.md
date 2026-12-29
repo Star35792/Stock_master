@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（41 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（157 份）
 
-## 一次性快照 `status: snapshot`（110 份）
+## 一次性快照 `status: snapshot`（111 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -35,6 +35,7 @@ note: >-
 | [`data/20261228-1217-002013-exchange-evidence.md`](data/20261228-1217-002013-exchange-evidence.md) | evidence | 2026-12-28 | — | 中航机电换股三份发行人公告的原件边界与事后研究观察。通过内存演练，未证明个人股数或公告盘前可知。 |
 | [`data/20261228-1253-603883-distribution.md`](data/20261228-1253-603883-distribution.md) | decision | 2026-12-28 | — | — |
 | [`data/20261228-1319-main-board-rights.md`](data/20261228-1319-main-board-rights.md) | decision | 2026-12-28 | — | 三笔沪市配股仅核对普通境内 A 股股东不缴款的条款与结果。已做内存演练，本文不表示已写主库。 |
+| [`data/20261228-1404-sz-grants.md`](data/20261228-1404-sz-grants.md) | evidence | 2026-12-28 | — | 佛燃能源和金富科技两份实施公告已做内存演练。按普通流通股登记余额估算零碎股上下界及深圳代派现金，未确认个人到账。 |
 | [`modules/20261227-2359-schema-v1-table-contracts.md`](modules/20261227-2359-schema-v1-table-contracts.md) | plan | 2026-12-27 | — | 保留 V1 初始设计，用于核查字段与约束沿革。 |
 | [`plans/20261118-1435-frontend-backend-capability-gap-analysis.md`](plans/20261118-1435-frontend-backend-capability-gap-analysis.md) | analysis | 2026-11-18 | — | — |
 | [`plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md`](plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md) | plan | 2026-12-18 | — | PBO（回测过拟合概率）诊断脚本的详细落地方案，已实施并验证。 实现：`app/services/backtest_overfit.py`（CSCV-PBO + block bootstrap 纯函数）、 `scripts/factors/backtest_overfit_probability.py`（CLI 只读入口）、 `tests/test_backtest_overfit.py`（9 项单测）。冒烟：volume_stability_20 版本间 PBO=0、difference 模式 p=0.4689 不显著，均只读不写库。 |
@@ -185,7 +186,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 354 份带时间戳文档，不含自动生成的索引页。
+合计 355 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
