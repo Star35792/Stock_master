@@ -80,7 +80,8 @@ def _siegel(rows: list[prices.OHLC]) -> dict:
     )
 
 
-def _describe(days, points, gaps):
+def _coverage(days, points, gaps):
+    """Describe only the contiguous valid suffix of the requested sessions."""
     tail = []
     for _, row in points:
         if row is None:
@@ -98,9 +99,14 @@ def _describe(days, points, gaps):
             values=calculate(tail[-count:]) if len(tail) >= count else None,
         )
 
+    return len(tail), measure
+
+
+def _describe(days, points, gaps):
+    count, measure = _coverage(days, points, gaps)
     return dict(
-        status="ok" if len(tail) == HISTORY else "partial" if tail else "blocked",
-        consecutive_prices=len(tail), raw_moments_20=measure(RETURNS+1, _moments),
+        status="ok" if count == HISTORY else "partial" if count else "blocked",
+        consecutive_prices=count, raw_moments_20=measure(RETURNS+1, _moments),
         range_today=measure(1, _ranges), range_mean_60=measure(HISTORY, _ranges),
         siegel_20=measure(SIEGEL, _siegel),
     )
