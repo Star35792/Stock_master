@@ -51,14 +51,19 @@ def _valid(value: Decimal | None, *, allow_zero: bool = False) -> bool:
     )
 
 
-def _multiplier(row: Observation, previous: Decimal) -> Decimal | None:
+def valid_source(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def adjustment_terms(row: Observation, previous: Decimal) -> tuple[Decimal, Decimal] | None:
+    """Return the numerator and denominator separately for exact price comparisons."""
     events = row.distributions
     if not events:
-        return Decimal(1)
+        return Decimal(1), Decimal(1)
     if len(events) != 1:
         return None
     event = events[0]
-    if not (event.source or "").strip() or (event.record_date and event.record_date >= row.day):
+    if not valid_source(event.source) or (event.record_date and event.record_date >= row.day):
         return None
     amounts = event.cash, event.bonus, event.transfer, event.rights, event.price
     if event.split is not None or any(
@@ -78,7 +83,12 @@ def _multiplier(row: Observation, previous: Decimal) -> Decimal | None:
     denominator = previous - cash + price * rights
     if bool(rights) != bool(price) or denominator <= 0:
         return None
-    return previous * (1 + bonus + transfer + rights) / denominator
+    return previous * (1 + bonus + transfer + rights), denominator
+
+
+def _multiplier(row: Observation, previous: Decimal) -> Decimal | None:
+    terms = adjustment_terms(row, previous)
+    return terms[0] / terms[1] if terms else None
 
 
 def _std(xs: list[Decimal]) -> Decimal:

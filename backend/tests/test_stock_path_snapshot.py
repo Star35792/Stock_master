@@ -209,6 +209,7 @@ def test_reference_reader_closes_before_opening_the_same_pinned_warm_release(db,
 
     monkeypatch.setattr(stock, "WarmLayerStore", Store)
     monkeypatch.setattr(stock, "checked_release", checked)
+    monkeypatch.setattr(stock, "daily_bar_layers", lambda store, tag: ["available"])
     monkeypatch.setattr(stock.duckdb, "connect", control)
     result = stock.read(DAY, [SYMBOL])
     assert result["status"] == "ok" and result["release"] == "r1"
@@ -363,6 +364,7 @@ def test_missing_declared_valuation_table_is_not_an_empty_release(tmp_path, monk
         }), encoding="utf-8")
     monkeypatch.setattr(stock, "WarmLayerStore", Store)
     monkeypatch.setattr(stock, "checked_release", lambda *args: "pinned")
+    monkeypatch.setattr(stock, "daily_bar_layers", lambda store, tag: ["available"])
     with pytest.raises(stock.InputIssue, match="missing_declared_valuation"):
         stock.read(DAY, [SYMBOL], review_archived_shares=True)
     if ancestor:

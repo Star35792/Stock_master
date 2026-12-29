@@ -5,8 +5,9 @@ import json
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from datetime import date, datetime
-from decimal import DecimalException
+from decimal import Decimal, DecimalException
 from hashlib import sha256
+from typing import NamedTuple
 
 import duckdb
 
@@ -16,7 +17,14 @@ from app.repositories.portfolio_monitoring import open_days
 from app.repositories.research_monitoring import checked_release
 from app.repositories.warm_layer import WarmLayerStore
 from app.utils.trading_session import SHANGHAI, session_settle_at
-from scripts.research.stock_path_indicators import HISTORY, Distribution, Observation, indicators
+from scripts.research.daily_bar_inventory import daily_bar_layers
+from scripts.research.stock_path_indicators import (
+    HISTORY,
+    Distribution,
+    Observation,
+    indicators,
+    valid_source,
+)
 
 VERSION = "stock_path_v1"
 MAX_SYMBOLS = 20
@@ -49,14 +57,16 @@ class Reference:
     statuses: dict
 
 
-def reference(db, as_of: date, symbols: list[str]) -> Reference:
+def reference(db, as_of: date, symbols: list[str], *, history: int = HISTORY) -> Reference:
     """Copy only a bounded reference slice, then release the control reader."""
     names = _names(symbols)
-    days = open_days(db, as_of, "SH", HISTORY)
+    if type(history) is not int or not 1 <= history <= HISTORY:
+        raise InputIssue("invalid_session_count")
+    days = open_days(db, as_of, "SH", history)
     if not days or days[-1] != as_of or days != sorted(set(days)):
         raise InputIssue("invalid_or_missing_session")
     for exchange in {s[-2:] for s in names} - {"SH"}:
-        if open_days(db, as_of, exchange, HISTORY) != days:
+        if open_days(db, as_of, exchange, history) != days:
             raise InputIssue("inconsistent_calendars")
     lives = db.execute(
         """SELECT symbol, list_date, delist_date FROM market.security
@@ -95,6 +105,19 @@ def reference(db, as_of: date, symbols: list[str]) -> Reference:
     return Reference(days, names, lifetime, dict(actions), dict(statuses))
 
 
+class StockBar(NamedTuple):
+    close: Decimal
+    volume: Decimal
+    amount: Decimal
+    turnover_pct: Decimal | None
+    quality: str
+    suspect: bool
+    suspended: bool
+    source: str
+    raw_id: int | None
+    valid_ohlc: bool
+
+
 def _observations(db, ref: Reference, *, valuation: bool) -> tuple[dict, dict]:
     # Restrict the release views on their partition keys before joining. No
     # unbounded scan of the valuation history and no control-plane daily tail.
@@ -111,7 +134,7 @@ def _observations(db, ref: Reference, *, valuation: bool) -> tuple[dict, dict]:
     ).fetchall():
         if (symbol, day) in bars or day not in ref.days:
             raise InputIssue("duplicate_or_off_calendar_bar")
-        bars[symbol, day] = fields
+        bars[symbol, day] = StockBar(*fields)
     if valuation:
         for symbol, day, *fields in db.execute(
             f"""SELECT symbol, trade_date, close, free_shares_a, source_name, observed_at
@@ -123,13 +146,13 @@ def _observations(db, ref: Reference, *, valuation: bool) -> tuple[dict, dict]:
     return bars, shares
 
 
-def _session(day: date, life, bar, valuation, actions, statuses) -> Observation:
+def session(day: date, life, bar: StockBar | None, valuation, actions, statuses) -> Observation:
     if not life or not life[0]:
         return Observation(day, blocked="unknown_lifetime")
     if day < life[0] or (life[1] and day >= life[1]):
         return Observation(day, blocked="outside_lifetime")
     states = {event[0] for event in statuses}
-    if len(states) > 1 or any(not (event[1] or "").strip() for event in statuses):
+    if len(states) > 1 or any(not valid_source(event[1]) for event in statuses):
         return Observation(day, blocked="status_conflict")
     unavailable = states & {"suspended", "unlisted", "delisted"}
     if unavailable:
@@ -139,7 +162,7 @@ def _session(day: date, life, bar, valuation, actions, statuses) -> Observation:
     if bar is None:
         return Observation(day, blocked="missing_bar")
     close, volume, amount, pct, status, suspect, suspended, source, _, valid = bar
-    if status != "trusted" or suspect is not False or not (source or "").strip() or not valid:
+    if status != "trusted" or suspect is not False or not valid_source(source) or not valid:
         return Observation(day, blocked="untrusted_bar")
     if suspended is not False:
         return Observation(day, blocked="status_conflict" if suspended else "unknown_trade_status")
@@ -150,7 +173,7 @@ def _session(day: date, life, bar, valuation, actions, statuses) -> Observation:
         issue = "missing_valuation"
     elif valuation[0] != close:
         issue = "valuation_close_mismatch"
-    elif not (valuation[2] or "").strip():
+    elif not valid_source(valuation[2]):
         issue = "missing_valuation_source"
     matched = None if issue else valuation[1]
     return Observation(day, close, volume, amount, pct, matched, tuple(actions), proxy_issue=issue)
@@ -227,7 +250,7 @@ def snapshot(
              ref.actions.get((symbol, d), ()), ref.statuses.get((symbol, d), ()))
             for d in ref.days
         ]
-        samples[symbol] = [_session(*args) for args in inputs]
+        samples[symbol] = [session(*args) for args in inputs]
         result = indicators(samples[symbol])
         metrics = [
             result["momentum_60"], result["max_daily_change_20"],
@@ -290,7 +313,11 @@ def read(
     if type(as_of) is not date or datetime.now(SHANGHAI) < session_settle_at(as_of):
         raise InputIssue("session_not_settled")
     store = WarmLayerStore()
-    tag = checked_release(store, release, "market", "daily_bar")
+    try:
+        tag = checked_release(store, release, "market", "daily_bar")
+        daily_bar_layers(store, tag)
+    except (KeyError, TypeError, ValueError, AttributeError, OSError) as exc:
+        raise InputIssue("invalid_daily_bar_inventory") from exc
     valuation = bool(store.table_globs("research", "valuation_history", tag))
     if valuation:
         checked_release(store, tag, "research", "valuation_history")
