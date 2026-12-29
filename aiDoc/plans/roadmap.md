@@ -29,7 +29,7 @@ P0 已接入东方财富免 Cookie 估值和因子批处理。P0-3 全市场自�
 - 因子框架含元数据、价量计算与命令行、横截面变换、行业中性化和统计报告。
 - [第一轮研究入口与缺口](../research/20261228-1827-playbook-guide.md)涵盖个股量价、财务、股本与指数。
 - [第二轮研究入口](../research/20261228-1943-playbook-round-two.md)含时段分析与待补数据。采集期间可[只查发布缺口](../research/20261228-1939-stock-publication-gaps.md)。
-- 第三轮研究已支持[分段波动](../research/20261228-1958-stock-peer-volatility.md)、[五分钟波动带](../research/20261228-2002-intraday-noise.md)、[股票网络](../research/20261228-2005-stock-peer-network.md)、[截面离散度](../research/20261228-2015-stock-peer-dispersion.md)、[指数趋势](../research/20261228-2020-index-trend.md)、[基金重仓](../research/20261228-2023-fund-overweight.md)、[换手变化](../research/20261228-2029-stock-peer-turnover.md)、[行业量价](../research/20261228-2036-etf-activity.md)、[展示精度](../research/20261228-2045-ratio-precision.md)
+- 第三轮研究已支持[分段波动](../research/20261228-1958-stock-peer-volatility.md)、[五分钟波动带](../research/20261228-2002-intraday-noise.md)、[股票网络](../research/20261228-2005-stock-peer-network.md)、[截面离散度](../research/20261228-2015-stock-peer-dispersion.md)、[指数趋势](../research/20261228-2020-index-trend.md)、[基金重仓](../research/20261228-2023-fund-overweight.md)、[换手变化](../research/20261228-2029-stock-peer-turnover.md)、[行业量价](../research/20261228-2036-etf-activity.md)、[展示精度](../research/20261228-2045-ratio-precision.md)、[收盘分布](../research/20261228-2051-turnover-distribution.md)
 - 财务、估值、行业、情绪、资金流、拥挤度、宏观、政策、盈利预期和复合因子首版。
 - 回测、因子选股研究入口、[配对统计](../research/20261228-1344-mixed-pair-report.md)、[全收益对照](../research/20261228-1308-mixed-index.md)、[配股弃权](../research/20261228-1329-mixed-declined-rights.md)与[阻断复验](../research/20261228-1336-mixed-rights-replay.md)、绩效归因、组合构建和下单前风控闭环。
 - 模拟盘订单、成交、账户现金和持仓推演闭环。

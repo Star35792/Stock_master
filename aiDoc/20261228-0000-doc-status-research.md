@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 186 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 187 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -197,3 +197,4 @@ note: >-
 | [`research/20261228-2029-stock-peer-turnover.md`](research/20261228-2029-stock-peer-turnover.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-2036-etf-activity.md`](research/20261228-2036-etf-activity.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-2045-ratio-precision.md`](research/20261228-2045-ratio-precision.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-2051-turnover-distribution.md`](research/20261228-2051-turnover-distribution.md) | decision | 2026-12-28 | — | — |
