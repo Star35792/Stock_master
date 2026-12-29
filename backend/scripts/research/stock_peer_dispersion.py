@@ -1,34 +1,11 @@
 """Fixed-sample cross-sectional absolute deviation and a descriptive quadratic fit."""
 
-from decimal import Decimal, localcontext
 from math import lcm
 
-from scripts.research.stock_path_indicators import CONTEXT
+from scripts.research.observation_precision import ratio24 as _ratio, value24 as _value
 from scripts.research.stock_peer_window import Study
 
 WINDOW = 60
-
-
-def _ratio(numerator, denominator):
-    # The common integer scale may have thousands of digits. Keep at least
-    # the 25 leading digits: for half-up rounding to 24, the rest cannot matter.
-    if not numerator:
-        return "0"
-    delta = denominator.bit_length() - abs(numerator).bit_length()
-    shift = 27 + delta * 30103 // 100000  # initial estimate using log10(2)
-    n = abs(numerator) * 10**max(shift, 0)
-    d = denominator * 10**max(-shift, 0)
-    while n < 10**24 * d:
-        n *= 10
-        shift += 1
-    digits = n // d
-    with localcontext(CONTEXT):
-        value = Decimal(-digits if numerator < 0 else digits).scaleb(-shift)
-        return format(value.normalize(), ".24g")
-
-
-def _value(x):
-    return _ratio(x.numerator, x.denominator)
 
 
 def _fit(x, y):

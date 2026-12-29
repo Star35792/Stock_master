@@ -4,8 +4,8 @@ from decimal import ROUND_HALF_UP, Context, Decimal, localcontext
 from fractions import Fraction
 from itertools import combinations
 
+from scripts.research.observation_precision import value24 as _value
 from scripts.research.stock_peer_window import Study, status
-from scripts.research.stock_session_returns import _value
 
 WINDOW = 20
 _CONTEXT = Context(prec=96, rounding=ROUND_HALF_UP)

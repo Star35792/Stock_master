@@ -12,6 +12,7 @@ from scripts.research import (
     stock_reference_price as rates,
     stock_session_returns as sessions,
 )
+from scripts.research.observation_precision import value24
 from scripts.research.stock_candles import _invalid
 
 VERSION = "stock_peer_turnover_v1"
@@ -62,11 +63,11 @@ def _summaries(changes, returns):
         signed = sum(sign*x for sign, x in zip(signs, values, strict=True))
         results.append(dict(
             symbol=symbol, above=signs.count(1), below=signs.count(-1), equal=signs.count(0),
-            mean_return=sessions._value(sum(values)/WINDOW),
-            signed_mean=sessions._value(signed/WINDOW),
-            last_change=sessions._value(deltas[-1]), last_sign=signs[-1],
+            mean_return=value24(sum(values)/WINDOW),
+            signed_mean=value24(signed/WINDOW),
+            last_change=value24(deltas[-1]), last_sign=signs[-1],
         ))
-    return dict(last_sample_mean_change=sessions._value(means[-1]), results=results)
+    return dict(last_sample_mean_change=value24(means[-1]), results=results)
 
 
 def _panel(days, series, turnover, component, offset, issue):

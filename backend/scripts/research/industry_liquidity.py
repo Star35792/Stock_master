@@ -1,15 +1,15 @@
 """One settled volume, turnover and price observation for the fixed Shanghai ETF basket."""
 
 from datetime import date
-from decimal import ROUND_HALF_UP, Context, Decimal, localcontext
+from decimal import Decimal
 from fractions import Fraction
 from itertools import accumulate
-from math import isqrt
 from operator import mul
 
 from scripts.ingest import industry_etf_contract as contract, industry_etf_market as market
 from scripts.research import industry_etf_signals as etf, industry_rotation as rotation
 from scripts.research.industry_participation import _display
+from scripts.research.observation_precision import rounded_root as _root
 
 VERSION = "industry_liquidity_v1"
 SHORT, TERM, LONG = 5, 11, 20
@@ -49,24 +49,6 @@ def _inputs(m, symbol, days):
     volumes[0] *= units
     levels = list(accumulate(reversed(gross), mul, initial=Fraction(1)))
     return levels, volumes, amounts
-
-
-def _root(value):
-    """Round a positive rational square root once to 36 significant digits."""
-    if not value:
-        return Decimal(0)
-    n, d = value.numerator, value.denominator
-    order = (Decimal(n).adjusted() - Decimal(d).adjusted()) // 2
-    shift = 35 - order
-    n *= 10**max(0, 2*shift)
-    d *= 10**max(0, -2*shift)
-    if n < d * 10**70:  # the quotient's leading digit was one place lower
-        n *= 100
-        shift += 1
-    below = isqrt(n // d)
-    rounded = below + (4*n >= d*(2*below+1)**2)
-    with localcontext(Context(prec=36, rounding=ROUND_HALF_UP)):
-        return Decimal(rounded).scaleb(-shift).normalize()
 
 
 def _std(values):
