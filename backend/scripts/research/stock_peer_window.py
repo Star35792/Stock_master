@@ -29,6 +29,35 @@ def _checked(candle):
     return Candle(replace(candle.row, blocked="inconsistent_prints"))
 
 
+def check_sample(ref, minimum, history):
+    if len(ref.symbols) < minimum:
+        raise market.InputIssue("too_few_peers")
+    if (any(type(s) is not str for s in ref.symbols)
+            or ref.symbols != market._names(ref.symbols)):
+        raise market.InputIssue("invalid_peer_sample")
+    if (not 1 <= len(ref.days) <= history
+            or any(type(d) is not date or d.weekday() >= 5 for d in ref.days)
+            or ref.days != sorted(set(ref.days))):
+        raise market.InputIssue("invalid_calendar")
+
+
+def run(description, read, scope, argv):
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--as-of", required=True, type=date.fromisoformat)
+    parser.add_argument("--symbol", required=True, action="append")
+    parser.add_argument("--release-tag")
+    args = parser.parse_args(argv)
+    try:
+        report = read(args.as_of, args.symbol, args.release_tag)
+    except (duckdb.Error, OSError, ValueError, DecimalException) as exc:
+        report = dict(
+            **scope(), as_of=args.as_of, status="blocked", inputs=[], panels={},
+            reason=str(exc) if isinstance(exc, market.InputIssue) else type(exc).__name__,
+        )
+    print(json.dumps(report, default=str, sort_keys=True, allow_nan=False))
+    return int(report["status"] == "blocked")
+
+
 @dataclass(frozen=True)
 class Study:
     version: str
@@ -56,15 +85,7 @@ class Study:
         return dict(**coverage, **self.analyze(dates, columns))
 
     def snapshot(self, db, ref, layers, release):
-        if len(ref.symbols) < self.minimum:
-            raise market.InputIssue("too_few_peers")
-        if (any(type(s) is not str for s in ref.symbols)
-                or ref.symbols != market._names(ref.symbols)):
-            raise market.InputIssue("invalid_peer_sample")
-        if (not 1 <= len(ref.days) <= self.window+1
-                or any(type(d) is not date or d.weekday() >= 5 for d in ref.days)
-                or ref.days != sorted(set(ref.days))):
-            raise market.InputIssue("invalid_calendar")
+        check_sample(ref, self.minimum, self.window+1)
         inputs, series = [], {}
         dates = ref.days[-self.window:]
         for proof, rows in candles.candle_windows(db, ref, layers, release, self.version):
@@ -92,17 +113,4 @@ class Study:
         )
 
     def cli(self, description, argv):
-        parser = argparse.ArgumentParser(description=description)
-        parser.add_argument("--as-of", required=True, type=date.fromisoformat)
-        parser.add_argument("--symbol", required=True, action="append")
-        parser.add_argument("--release-tag")
-        args = parser.parse_args(argv)
-        try:
-            report = self.read(args.as_of, args.symbol, args.release_tag)
-        except (duckdb.Error, OSError, ValueError, DecimalException) as exc:
-            report = dict(
-                **self.scope(), as_of=args.as_of, status="blocked", inputs=[], panels={},
-                reason=str(exc) if isinstance(exc, market.InputIssue) else type(exc).__name__,
-            )
-        print(json.dumps(report, default=str, sort_keys=True, allow_nan=False))
-        return int(report["status"] == "blocked")
+        return run(description, self.read, self.scope, argv)

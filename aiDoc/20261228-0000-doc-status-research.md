@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 183 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 184 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -194,3 +194,4 @@ note: >-
 | [`research/20261228-2015-stock-peer-dispersion.md`](research/20261228-2015-stock-peer-dispersion.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-2020-index-trend.md`](research/20261228-2020-index-trend.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-2023-fund-overweight.md`](research/20261228-2023-fund-overweight.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-2029-stock-peer-turnover.md`](research/20261228-2029-stock-peer-turnover.md) | decision | 2026-12-28 | — | — |
