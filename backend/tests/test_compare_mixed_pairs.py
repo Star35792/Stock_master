@@ -211,3 +211,80 @@ def test_invalid_data_rejected_even_outside_chosen_pair(result, bad):
         row["supplemental"] = 1
     with pytest.raises(ValueError):
         report.compare(result, "core", "old")
+
+
+def _raise_sharpe(result, rate="0.8"):
+    for window in [result["continuous"], *result["windows"]]:
+        for row in window["accounts"]:
+            if row["name"] == "core" and row["interval"] == 60:
+                row["sharpe"] = rate
+
+
+def test_three_goals_add_sharpe_without_changing_older_reports(result):
+    _raise_sharpe(result)
+    saved = deepcopy(result)
+    out = report.objectives(result, "core", "old")
+    assert saved == result and out["research_only"] and not out["automatic_promotion"]
+    assert out["required_triple"] == 11 and out["version"] == report.OBJECTIVES_VERSION
+    assert "meets_three" not in report.compare(result, "core", "old")["continuous"]
+    for w in [out["continuous"], *out["windows"]]:
+        assert w["meets_three"] and w["common_triple_offsets"] == list(p.OFFSETS)
+        for layer in w["by_settlement"]+w["common_four"]:
+            assert layer["meets_three"] and layer["median_sharpe_delta"] == D("0.3")
+    short = report.objectives(result, "core", "old", 20)["continuous"]
+    assert short["common_double"] == 20 and short["common_triple"] == 0
+    assert not short["meets_three"]
+
+
+def test_sharpe_overlap_and_threshold_use_actual_start(result):
+    _raise_sharpe(result)
+    for j, i in enumerate(p.OFFSETS[:9]):
+        _pick(result, i, stress=bool(j % 2), extra=j > 3)["sharpe"] = "0.50"
+    assert report.objectives(result, "core", "old")["continuous"]["meets_three"]
+    _pick(result, 27, stress=True, extra=True)["sharpe"] = "-0.1"
+    bad = report.objectives(result, "core", "old")["continuous"]
+    assert all(x["meets_three"] for x in bad["by_settlement"])
+    assert bad["common_triple"] == 10 and not bad["meets_three"]
+    assert bad["common_triple_offsets"] == list(p.OFFSETS[10:])
+
+
+def test_undefined_sharpe_block_and_tail_remain_visible(result):
+    _raise_sharpe(result)
+    _block(_pick(result, 3, stress=True))
+    _value(_pick(result, 6, name="old"), "0", "0")
+    tail = _pick(result, 9)
+    _value(tail, "0.3", "-0.31")
+    tail["sharpe"] = "1"
+    result["continuous"]["accounts"].reverse()
+    w = report.objectives(result, "core", "old")["continuous"]
+    a, b, c, _ = w["by_settlement"]
+    assert a["paired"] == b["paired"] == 19 and c["paired"] == 20
+    assert a["sharpe_paired"] == 18 and b["sharpe_paired"] == 19
+    assert a["median_sharpe_delta"] == D("0.3") and a["triple"] == 17
+    assert w["common_triple"] == 17 and not a["tail_ok"] and not w["meets_three"]
+
+
+def test_triple_diff_is_paired_exact_and_includes_nonwinners(result):
+    with localcontext(prec=6):
+        for j, i in enumerate(p.OFFSETS):
+            a, b = _pick(result, i), _pick(result, i, name="old")
+            a["sharpe"], b["sharpe"] = (
+                ("2", "4") if j < 6 else ("5", "0") if j < 12
+                else ("1.000000000000000000000000001", "1")
+            )
+        layer = report.objectives(result, "core", "old")["continuous"]["by_settlement"][0]
+    assert layer["median_sharpe"]-layer["baseline_median_sharpe"] == 1
+    assert layer["median_sharpe_delta"] == D("1e-27")
+    assert layer["better_sharpe"] == layer["triple"] == 14
+
+
+def test_undefined_or_absent_pairs_cannot_pass(result):
+    for i in p.OFFSETS:
+        _value(_pick(result, i), "0", "0")
+        _block(_pick(result, i, extra=True))
+    w = report.objectives(result, "core", "old")["continuous"]
+    a, _, c, _ = w["by_settlement"]
+    assert a["paired"] == 20 and c["paired"] == 0
+    for layer in (a, c):
+        assert layer["median_sharpe_delta"] is None and layer["triple"] == 0
+    assert not w["meets_three"]

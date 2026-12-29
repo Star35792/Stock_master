@@ -180,3 +180,77 @@ def compare(result, name, baseline, interval=60):
         required_double=pairs.REQUIRED, clock_sha256=CLOCK,
         continuous=records[0][1], windows=[r for _, r in records[1:]],
     )
+
+
+OBJECTIVES_VERSION = "mixed_three_objectives_v1"
+
+
+def _sharpe(layer, ratios):
+    """Compare Sharpe only where defined, including starts that do not win on return."""
+    key = layer["supplemental"], layer["stress"]
+    pairs_by_offset = {i: ratios[(*key, i)] for i in layer["offsets"]}
+    valid = {i: v for i, v in pairs_by_offset.items() if None not in v}
+    diffs = {i: x-y for i, (x, y) in valid.items()}
+    wins = [i for i in layer["double_offsets"] if i in diffs and diffs[i] > 0]
+    middle = pairs._median(list(diffs.values()))
+    return dict(
+        sharpe_paired=len(valid), sharpe_offsets=list(valid),
+        median_sharpe=pairs._median([x for x, _ in valid.values()]),
+        baseline_median_sharpe=pairs._median([y for _, y in valid.values()]),
+        median_sharpe_delta=middle, better_sharpe=sum(v > 0 for v in diffs.values()),
+        triple_offsets=wins, triple=len(wins),
+        meets_three=(
+            layer["meets_thresholds"] and len(wins) >= pairs.REQUIRED
+            and middle is not None and middle > 0
+        ),
+    )
+
+
+def _objectives(window, summary, name, baseline, interval):
+    left, right = {}, {}
+    for row in window["accounts"]:
+        if row["name"] not in (name, baseline) or row["interval"] != interval or "blocked" in row:
+            continue
+        side = left if row["name"] == name else right
+        value = row["sharpe"]
+        side[row["supplemental"], row["stress"], row["offset"]] = (
+            None if value is None else pairs._number(value)
+        )
+    ratios = {k: (left[k], right[k]) for k in left.keys() & right.keys()}
+    for layers in (summary["by_settlement"], summary["common_four"]):
+        for layer in layers:
+            layer.update(_sharpe(layer, ratios))
+    common = set.intersection(*(set(x["triple_offsets"]) for x in summary["by_settlement"]))
+    if common != set.intersection(*(set(x["triple_offsets"]) for x in summary["common_four"])):
+        raise ValueError("inconsistent common starts for three objectives")
+    summary.update(
+        common_triple_offsets=sorted(common), common_triple=len(common),
+        meets_three=(
+            len(common) >= pairs.REQUIRED
+            and all(x["meets_three"] for x in summary["by_settlement"])
+        ),
+    )
+
+
+def objectives(result, name, baseline, interval=60):
+    """Add the three-objective diagnostic to a *new* report, preserving compare() v1.
+
+    Use both fee schedules' common offsets within each settlement for the point
+    estimates and tail. Count only the intersection of strict improvements across
+    all four settings against the original 20 planned starts. Never promote.
+    """
+    report = compare(result, name, baseline, interval)
+    try:
+        with localcontext(prec=256) as ctx:
+            ctx.traps[Inexact] = True
+            for window, summary in zip(
+                [result["continuous"], *result["windows"]],
+                [report["continuous"], *report["windows"]], strict=True,
+            ):
+                _objectives(window, summary, name, baseline, interval)
+    except (DecimalException, KeyError, TypeError) as exc:
+        raise ValueError("incomplete or inexact three-objective comparison") from exc
+    report.update(
+        version=OBJECTIVES_VERSION, pairs_report=VERSION, required_triple=pairs.REQUIRED,
+    )
+    return report
