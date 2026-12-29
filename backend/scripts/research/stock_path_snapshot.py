@@ -147,6 +147,18 @@ def _observations(db, ref: Reference, *, valuation: bool) -> tuple[dict, dict]:
     return bars, shares
 
 
+def published_bar_issue(bar: StockBar) -> str | None:
+    """Only the bar's own fields. No exchange, lifetime or event assertions."""
+    if (bar.quality != "trusted" or bar.suspect is not False
+            or not valid_source(bar.source) or not bar.valid_ohlc):
+        return "untrusted_bar"
+    if bar.suspended is not False:
+        return "status_conflict" if bar.suspended else "unknown_trade_status"
+    if bar.volume == 0 or bar.amount == 0:
+        return "no_trades"
+    return None
+
+
 def session(day: date, life, bar: StockBar | None, valuation, actions, statuses) -> Observation:
     if not life or not life[0]:
         return Observation(day, blocked="unknown_lifetime")
@@ -162,13 +174,10 @@ def session(day: date, life, bar: StockBar | None, valuation, actions, statuses)
         return Observation(day, blocked=unavailable.pop())
     if bar is None:
         return Observation(day, blocked="missing_bar")
-    close, volume, amount, pct, status, suspect, suspended, source, _, valid = bar
-    if status != "trusted" or suspect is not False or not valid_source(source) or not valid:
-        return Observation(day, blocked="untrusted_bar")
-    if suspended is not False:
-        return Observation(day, blocked="status_conflict" if suspended else "unknown_trade_status")
-    if volume == 0 or amount == 0:
-        return Observation(day, blocked="no_trades")
+    problem = published_bar_issue(bar)
+    if problem:
+        return Observation(day, blocked=problem)
+    close, volume, amount, pct = bar[:4]
     issue = None
     if not valuation:
         issue = "missing_valuation"

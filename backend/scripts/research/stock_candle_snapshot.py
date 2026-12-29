@@ -66,17 +66,35 @@ def _prices(db, ref, layers, *, include_turnover=False):
     return bars
 
 
-def _row(day, life, quotes, actions, statuses, ids):
+def quote_issue(quotes, ids):
+    """Validate the winning quotes and their IDs independently of the trading calendar."""
     if len(quotes) > 1:
-        return Candle(Observation(day, blocked="duplicate_bar"))
+        return "duplicate_bar"
+    if not quotes:
+        return None
+    quote, = quotes
+    if quote.kind != "stock":
+        return "wrong_security_type"
+    key = quote.bar.raw_id
+    if key is not None and (type(key) is not int or key <= 0 or ids[key] != 1):
+        return "invalid_or_reused_raw_id"
+    return None
+
+
+def winning_ids(bars):
+    return Counter(
+        q.bar.raw_id for _, quotes in bars.values() for q in quotes
+        if type(q.bar.raw_id) is int and q.bar.raw_id > 0
+    )
+
+
+def _row(day, life, quotes, actions, statuses, ids):
+    problem = quote_issue(quotes, ids)
+    if problem:
+        return Candle(Observation(day, blocked=problem))
     if not quotes:
         return Candle(market.session(day, life, None, None, actions, statuses))
     quote, = quotes
-    if quote.kind != "stock":
-        return Candle(Observation(day, blocked="wrong_security_type"))
-    key = quote.bar.raw_id
-    if key is not None and (type(key) is not int or key <= 0 or ids[key] != 1):
-        return Candle(Observation(day, blocked="invalid_or_reused_raw_id"))
     obs = market.session(day, life, quote.bar, None, actions, statuses)
     return Candle(obs, quote.open, quote.high, quote.low)
 
@@ -84,10 +102,7 @@ def _row(day, life, quotes, actions, statuses, ids):
 def candle_windows(db, ref, layers, release: str, version: str, *, include_turnover=False):
     """Yield evidence and bars together so all consumers count the same winning raw IDs."""
     bars = _prices(db, ref, layers, include_turnover=include_turnover)
-    ids = Counter(
-        q.bar.raw_id for _, quotes in bars.values() for q in quotes
-        if type(q.bar.raw_id) is int and q.bar.raw_id > 0
-    )
+    ids = winning_ids(bars)
     for symbol in ref.symbols:
         life = ref.lifetimes.get(symbol)
         evidence, rows, absent = [], [], []
