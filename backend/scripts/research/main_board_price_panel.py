@@ -4,7 +4,9 @@ from collections import Counter
 from datetime import date
 from decimal import Decimal as D
 from fractions import Fraction
+from functools import partial
 from itertools import groupby
+from types import MappingProxyType
 from typing import NamedTuple
 
 import duckdb
@@ -39,10 +41,25 @@ class Stock(NamedTuple):
     z: D | None
 
 
-def _sections(con, days):
+class SelectionInputs(NamedTuple):
+    close: D
+    annual_cash: tuple[D, D, D] | None
+    volume_stability_20: D | None
+
+
+class HoldingInputs(NamedTuple):
+    """Evidence for the prior watch list. No entry qualification or rank is implied."""
+
+    close: D | None
+    annual_cash: tuple[D, D, D] | None
+    industry: str
+
+
+def _sections(con, days, *, selection_inputs=False):
     # Columns through b.close reproduce the archived section hash, including excluded names.
     # panel uses chained ex-date adjustments. Only the yield denominator uses the raw close.
-    cursor = con.execute("""
+    extra = ",volume_stability_20" if selection_inputs else ""
+    cursor = con.execute(f"""
         WITH status AS (
             SELECT symbol,trade_date,
                 bool_and(coalesce(status='normal' AND length(trim(source_name))>0
@@ -55,7 +72,7 @@ def _sections(con, days):
                      THEN max(ret_1d) OVER w20 END AS max_gain,
                 momentum_20,
                 CASE WHEN lag(seq,80) OVER ordered=seq-80 AND count(ret_1d) OVER w80=80
-                     THEN lag(momentum_60,20) OVER ordered END AS lagged_60
+                     THEN lag(momentum_60,20) OVER ordered END AS lagged_60{extra}
             FROM panel WHERE trade_date<=?
             WINDOW ordered AS (PARTITION BY symbol ORDER BY seq),
                    w20 AS (ordered ROWS BETWEEN 19 PRECEDING AND CURRENT ROW),
@@ -63,6 +80,7 @@ def _sections(con, days):
         )
         SELECT p.trade_date,p.symbol,p.liquidity_20,p.volatility_20,p.momentum_60,
                s.normal,b.special_treatment_status,p.max_gain,b.close,p.momentum_20,p.lagged_60
+               {extra}
         FROM observations p LEFT JOIN status s USING (symbol,trade_date)
         JOIN market.daily_bar b USING (symbol,trade_date)
         WHERE p.trade_date BETWEEN ? AND ? AND b.adjust_type='none'
@@ -131,7 +149,29 @@ def _coverage(values):
     )
 
 
-def _panel(con, days, universe, tape, first, observe):
+def _annual_cash(income, symbol):
+    if symbol not in income.cash:
+        return None
+    return tuple(income.annual[y][symbol] for y in range(income.year-3, income.year))
+
+
+def _supplement(income, rows, eligible):
+    """Take a detached snapshot after as_of. Never expose pending or current-year sums."""
+    return MappingProxyType({
+        s: SelectionInputs(row[7], _annual_cash(income, s), row[10])
+        for row in rows if (s := row[0]) in eligible
+    })
+
+
+def _holding_inputs(income, rows, labels, tracked):
+    """Use today's raw quote and historical label even after loss of buy eligibility."""
+    return MappingProxyType({
+        s: HoldingInputs(row[7], _annual_cash(income, s), labels.get(s, original.UNKNOWN))
+        for row in rows if (s := row[0]) in tracked
+    })
+
+
+def _panel(con, days, universe, tape, first, observe, *, selection_inputs=False, tracked=None):
     """Rebuild the entire original segment. Stream only the requested common dates."""
     starts, stops, industries_hash = original._industries(con, days)
     events, actions_hash = original._dividends(con, days, universe)
@@ -139,7 +179,8 @@ def _panel(con, days, universe, tape, first, observe):
     labels, dropped, coverage = {}, Counter(), Counter()
     evidence, observations, previous, streamed = [], [], [], []
     rated = 0
-    for i, (expected, (day, rows)) in enumerate(zip(days, _sections(con, days), strict=True)):
+    sections = _sections(con, days, selection_inputs=selection_inputs)
+    for i, (expected, (day, rows)) in enumerate(zip(days, sections, strict=True)):
         if expected != day:
             raise ValueError("panel calendar differs from the frozen segment")
         for symbol in stops[i]:
@@ -159,13 +200,23 @@ def _panel(con, days, universe, tape, first, observe):
         dropped.update(exclusions)
         rated += n
         expanded = tuple(_expand(
-            *captured[0], {r[0]: r[6:] for r in rows}, labels, income.as_of(day),
+            *captured[0], {r[0]: r[6:10] for r in rows}, labels, income.as_of(day),
         ))
         _match(tape[day], selected, expanded)
         if day >= first:
             coverage.update(_coverage(expanded))
             streamed.append((day, digest(expanded)))
-            observe(day, expanded)
+            if selection_inputs:
+                # Existing positions can lose buy eligibility. Use the full price panel
+                # for held-stock observations, without putting them back in the buy pool.
+                trends = {r[0]: (r[8], r[3]) for r in rows}
+                if len(trends) != len(rows):
+                    raise ValueError("duplicate stock trend observation")
+                extra = () if tracked is None else (_holding_inputs(income, rows, labels, tracked),)
+                observe(day, expanded, _supplement(income, rows, captured[0][0]),
+                        MappingProxyType(trends), *extra)
+            else:
+                observe(day, expanded)
     sources = dict(
         calendar=digest(days), catalog=universe.sha256, previous=digest(previous),
         actions=actions_hash, industries=industries_hash, sections=digest(observations),
@@ -177,7 +228,7 @@ def _panel(con, days, universe, tape, first, observe):
     )
 
 
-def _segment(h, label, first, observe):
+def _segment(h, label, first, observe, *, selection_inputs=False, tracked=None):
     period = ref.PERIODS[label]
     lo = h.days.index(period.start)
     days = h.days[lo:lo+period.sessions]
@@ -196,7 +247,10 @@ def _segment(h, label, first, observe):
             raise ValueError("changed stock catalog, segment calendar or source")
         scope.verify_days(con, days)
         ref.build_history(con, break_ambiguous_actions=True)
-        result = _panel(con, days, universe, h.tape, first, observe)
+        result = _panel(
+            con, days, universe, h.tape, first, observe, selection_inputs=selection_inputs,
+            tracked=tracked,
+        )
         if (
             expected["factor_version"] != ref.VERSION or expected["version"] != original.VERSION
             or any(result[k] != expected[k] for k in (
@@ -220,32 +274,40 @@ def _check(h):
         raise ValueError("expected the original verified mixed-account history")
 
 
-def stream(h, observe, *, progress=None) -> dict:
+def stream(h, observe, *, progress=None, selection_inputs=False, tracked=None) -> dict:
     """Call observe(day, tuple[Stock,...]) in order. Publish nothing until this returns.
 
     h is the previously verified mixed_account_market.History. Only a compact shortlist
-    should outlive the callback. No account, raw source or file output belongs here.
+    should outlive the callback. With selection_inputs=True, a third argument maps
+    admitted stocks to today's raw close, three closed years' cash (oldest first)
+    and trailing volume stability, if available. A fourth argument gives all observed
+    stocks' 20/60-session momentum, including those outside buy eligibility. When the
+    caller supplies a tracked set, a fifth argument maps its previously selected names
+    with today's quotes to HoldingInputs. Update the set only after observing a close.
+    The original Stock and source digests are unchanged. No account or file output belongs here.
     """
     _check(h)
     h.verify_derived()
     days = h.days[-venue.SAMPLE:]
     reports, coverage = {}, Counter()
+    segment = (partial(_segment, selection_inputs=True, tracked=tracked)
+               if selection_inputs else _segment)
     n = 0
     for label in ranks.study.PERIODS:
         period = ref.PERIODS[label]
         if period.end < days[0]:
             continue
 
-        def emit(day, values, name=label, last=period.end):
+        def emit(day, values, *extra, name=label, last=period.end):
             nonlocal n
             if n == len(days) or days[n] != day:
                 raise ValueError("missing or repeated observation day")
-            observe(day, values)
+            observe(day, values, *extra)
             n += 1
             if progress is not None and (n % 60 == 0 or day == last):
                 progress(name, n, day)
 
-        reports[label] = _segment(h, label, days[0], emit)
+        reports[label] = segment(h, label, days[0], emit)
         coverage.update(reports[label]["coverage"])
     if n != len(days):
         raise ValueError("incomplete panel")
