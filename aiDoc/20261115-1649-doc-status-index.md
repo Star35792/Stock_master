@@ -14,7 +14,7 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（41 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（157 份）
 
-## 一次性快照 `status: snapshot`（111 份）
+## 一次性快照 `status: snapshot`（112 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -129,6 +129,7 @@ note: >-
 | [`research/20261228-1353-mixed-followup-execution.md`](research/20261228-1353-mixed-followup-execution.md) | evidence | 2026-12-28 | — | 记录配股情景实际复验和后续实验的控制方法。弃权是统一的研究假设，原严格档与补充档均保持不变。 |
 | [`research/20261228-1401-mixed-conditional-and-selection-results.md`](research/20261228-1401-mixed-conditional-and-selection-results.md) | evidence | 2026-12-28 | — | 主检验未通过。区分条件单触发与成交，报告两种退出、七种选股、配对分母和费用压力。 |
 | [`research/20261228-1402-mixed-breadth-plan.md`](research/20261228-1402-mixed-breadth-plan.md) | plan | 2026-12-28 | — | 使用已观察过的历史，检验等规则的股票排名与行业 ETF 预算。保留原门槛和失败账户。 |
+| [`research/20261228-1408-mixed-breadth-controls.md`](research/20261228-1408-mixed-breadth-controls.md) | decision | 2026-12-28 | — | 宽度仅使用当日完整可观测集合。另列公告约束的配股弃权复核，不能替换预设严格结算。 |
 
 ## 部分被取代 `status: partially_superseded`（45 份）
 
@@ -186,7 +187,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 355 份带时间戳文档，不含自动生成的索引页。
+合计 356 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
