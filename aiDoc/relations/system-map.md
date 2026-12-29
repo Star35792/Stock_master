@@ -34,6 +34,7 @@
 - 手工记账的真实持仓账本存独立 SQLite `backend/data/positions.db`（`positions` 域，2026-10-23 决策，见 [ADR](20261023-1925-position-ledger-sqlite.md)）；账本持仓的估值价格仍取 DuckDB `market` 可信层，持仓与盈亏由流水重放推导、不落库。
 - strategy 回测产物（`backtest_run`、`backtest_trade`、`backtest_equity`、`backtest_position`、`backtest_performance`、`training_artifact`，以及外部连接器观测快照 `external_observation`，共 7 表）自 2026-10-24 起存独立 `backend/data/research.duckdb`：研究脚本持 `backend/data/research_write.lock` 写产物，API/维护进程写主库，两域不再竞争同一把文件级写锁（见 [ADR](20261024-1427-research-database-split.md)）；行情/因子/日历读路径不变。维护/研究脚本写任一库前走 `app/utils/duckdb_write_lock.py` 对应域锁。
 - `raw` 保存来源、批次、原始 payload 和异常数据。
+- [股本归档核对](../research/20261228-1745-archived-shares.md)由采集侧校验原件与温层日线，内存中只交付目标证券的研究观察和回执。附加输出与已发布基线分列，不写 `market`、温层或账户。
 - HiThink API 的 14 日回看及公司行为 dump 重跑只追加同源同键的新内容版本；相同内容只留一份 raw 行，批次仍记录本轮观测和跳过数量。`market.daily_bar` 对值与选中 raw ID 均未变化的行不重写，避免重复同步持续制造主库空闲块。历史重复行尚未按此规则回收。
 - `market` 是可信消费层。
 - `factor` 保存可复现的因子定义、运行和值。

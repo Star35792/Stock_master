@@ -330,6 +330,8 @@ API 启动后的日线维护由 `scheduler/auto_data_sync.py` 的后台线程执
 
 该表的全部行 `pit_verified=false`：它们是今天对历史日期的观测，不是当时可知的证据。字段级判定为 `close` / `pe_ttm` / `ps_ttm` / 股本市值类为真 PIT，`pb_mrq` 按报告期末切换、最多前视 120 天因而**不可**作为可交易证据。消费路径是 `WarmResearchReadRepository.list_valuation_history` → `scripts/factors/compute_value_factor_ic.py` → `factor.factor_profile`；ORM 孪生 `app/repositories/research_valuation.py` 读控制面 `market.valuation_snapshot`，两处刻意的不等价（`pb_mrq` 报 `None`、`pit_verified` 报 `true`）由测试固定。**ST 历史时点仍不可得**——供应商历史行的证券简称是**当前值**（2018 与 2026 变化数均为 0），字段因此直接不取；该结论只约束证券简称本身。**行业时点已补齐（2026-11-11）**：同一「历史行只有当前值」的缺陷曾把行业也判为不可得，那只否证「用东财 `BOARD_NAME` 反推」这条路；现由 `market.security_industry_history` 的申万时点区间修复，行业因子读数按生效区间回推、缺区间显式回退当前标签（行业族与财务族把回退标的写入运行元数据，估值行业内分位与截面中性化路径只回退不记录），详见 `20261111-1810-industry-point-in-time-history.md`。详见 `aiDoc/data/20261026-valuation-history-backfill.md`。
 
+**归档股本只读核验**。显式开启 `--review-archived-shares` 后，[采集侧](../../backend/scripts/ingest/eastmoney/valuation_share_evidence.py)独立查验既有单日证据，要求整日未发布、交集收盘完全相等且双向覆盖均达到 95%。[研究侧](../research/20261228-1745-archived-shares.md)仅接收受限股本观察与核验摘要，单列换手代理，不替代已发布结果。晚到观察保持 `pit_verified=false`，无写入和自动晋级路径。
+
 ### A 股公司行为日期补证据边界（2026-10-27）
 
 同花顺调整事件已提供 A 股除权除息日、每股现金分红与送股比例；此处补采同一事件的登记日和派息日。

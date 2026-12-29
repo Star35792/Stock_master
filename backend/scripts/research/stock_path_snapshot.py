@@ -3,7 +3,7 @@
 import argparse
 import json
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import DecimalException
 from hashlib import sha256
@@ -156,9 +156,70 @@ def _session(day: date, life, bar, valuation, actions, statuses) -> Observation:
     return Observation(day, close, volume, amount, pct, matched, tuple(actions), proxy_issue=issue)
 
 
-def snapshot(db, ref: Reference, *, release: str, valuation: bool) -> dict:
+def _archived_review(db, ref, valuation, shares, samples, results) -> dict:
+    from scripts.ingest.eastmoney import valuation_share_evidence as evidence
+
+    days = sorted({d for item in results for d in item["gaps"].get("missing_valuation", [])})
+    report = dict(
+        version=evidence.VERSION, research_only=True, pit_verified=False,
+        execution_eligible=False, published=False, results=[],
+    )
+    try:
+        checked = evidence.review(db, days, ref.symbols, valuation=valuation)
+    except (duckdb.Error, evidence.Rejected):
+        return dict(report, reason="review_unavailable", unreviewed_dates=days)
+    report["receipts"] = checked.receipts
+    report["unreviewed_dates"] = [
+        r["trade_date"] for r in checked.receipts if r.get("reason") == "outside_review_limit"
+    ]
+    report["missing_archive"] = [
+        row["trade_date"] for row in checked.receipts if row["status"] == "missing_archive"
+    ]
+    for original in results:
+        symbol = original["symbol"]
+        missing = set(original["gaps"].get("missing_valuation", []))
+        if not missing:
+            continue
+        if any(s == symbol and value[2] != evidence.SOURCE for (s, _), value in shares.items()):
+            report["results"].append(dict(symbol=symbol, reason="different_published_source"))
+            continue
+        used, rows = [], []
+        for row in samples[symbol]:
+            share = checked.shares.get((symbol, row.day))
+            if share and row.day in missing and share.close == row.close:
+                used.append(row.day)
+                row = replace(row, matched_shares=share.free_shares_a, proxy_issue=None)
+            rows.append(row)
+        extra = indicators(rows)
+        problems = {}
+        for issue in ("volume_above_matched_shares", "invalid_share_count"):
+            for day in set(extra["gaps"].get(issue, ())) & missing:
+                problems[day] = issue
+        for record in checked.receipts:
+            day = record["trade_date"]
+            if day in missing and day not in used:
+                reason = record.get("reason", record["status"])
+                problems[day] = "no_matching_share" if reason == "reviewed" else reason
+        proof = [r for r in checked.receipts if r["trade_date"] in used]
+        report["results"].append(dict(
+            symbol=symbol, inputs_sha256=_digest([
+                evidence.VERSION, original["inputs_sha256"], proof,
+            ]),
+            reviewed_dates=sorted(missing - problems.keys()),
+            unresolved_dates=sorted(problems),
+            issues=[dict(trade_date=d, reason=problems[d]) for d in sorted(problems)],
+            contiguous_sessions=extra["contiguous_sessions"]["turnover_proxy"],
+            turnover_proxy_std_60=extra["turnover_std_60"]["turnover_proxy"],
+            turnover_proxy_convergence_120=extra["convergence_120"]["turnover_proxy"],
+        ))
+    return report
+
+
+def snapshot(
+    db, ref: Reference, *, release: str, valuation: bool, review_archived_shares: bool = False,
+) -> dict:
     bars, shares = _observations(db, ref, valuation=valuation)
-    results = []
+    results, samples = [], {}
     for symbol in ref.symbols:
         life = ref.lifetimes.get(symbol)
         inputs = [
@@ -166,7 +227,8 @@ def snapshot(db, ref: Reference, *, release: str, valuation: bool) -> dict:
              ref.actions.get((symbol, d), ()), ref.statuses.get((symbol, d), ()))
             for d in ref.days
         ]
-        result = indicators([_session(*args) for args in inputs])
+        samples[symbol] = [_session(*args) for args in inputs]
+        result = indicators(samples[symbol])
         metrics = [
             result["momentum_60"], result["max_daily_change_20"],
             *result["convergence_120"].values(),
@@ -179,7 +241,7 @@ def snapshot(db, ref: Reference, *, release: str, valuation: bool) -> dict:
             **result,
         ))
     states = {r["status"] for r in results}
-    return dict(
+    report = dict(
         version=VERSION, research_only=True, pit_verified=False, tradability_verified=False,
         status=states.pop() if len(states) == 1 else "partial",
         release=release, as_of=ref.days[-1], start=ref.days[0],
@@ -188,9 +250,43 @@ def snapshot(db, ref: Reference, *, release: str, valuation: bool) -> dict:
         turnover_proxy="volume / matched research.valuation_history.free_shares_a",
         valuation_available=valuation, results=results,
     )
+    if review_archived_shares:
+        report["archived_review"] = _archived_review(db, ref, valuation, shares, samples, results)
+    return report
 
 
-def read(as_of: date, symbols: list[str], release: str | None = None) -> dict:
+def _check_valuation_chain(store, tag: str) -> None:
+    """Check legacy declarations too. A missing recent delta can hide behind an older one."""
+    chain = list(store.release_lineage(tag))
+    if store.base_release_tag and store.base_release_tag not in chain:
+        chain.append(store.base_release_tag)
+    for parent in chain:
+        folder = store.release_path(parent)
+        summary = json.loads((folder / "export_summary.json").read_text("utf-8"))
+        if "checkpoint" in summary:
+            # table_globs already checked the inventory of every indexed layer.
+            layers = summary["checkpoint"]["tables"].get("research.valuation_history", [])
+            if layers and store.table_mode_for(
+                layers[-1]["tag"], "research", "valuation_history",
+            ) == "snapshot":
+                break
+            continue
+        for item in summary.get("tables", []):
+            if (
+                isinstance(item, dict) and item.get("schema") == "research"
+                and item.get("table") == "valuation_history"
+            ):
+                path = folder / "research" / "valuation_history"
+                if not any(path.rglob("*.parquet")):
+                    raise InputIssue("missing_declared_valuation")
+                if item.get("mode") == "snapshot":
+                    return
+
+
+def read(
+    as_of: date, symbols: list[str], release: str | None = None, *,
+    review_archived_shares: bool = False,
+) -> dict:
     if type(as_of) is not date or datetime.now(SHANGHAI) < session_settle_at(as_of):
         raise InputIssue("session_not_settled")
     store = WarmLayerStore()
@@ -198,6 +294,8 @@ def read(as_of: date, symbols: list[str], release: str | None = None) -> dict:
     valuation = bool(store.table_globs("research", "valuation_history", tag))
     if valuation:
         checked_release(store, tag, "research", "valuation_history")
+    if review_archived_shares:
+        _check_valuation_chain(store, tag)
     limits = {"threads": 1, "memory_limit": "256MB", "max_temp_directory_size": "0B"}
     with duckdb.connect(str(settings.metadata_db_path), read_only=True, config=limits) as control:
         control.execute("BEGIN TRANSACTION")
@@ -205,7 +303,10 @@ def read(as_of: date, symbols: list[str], release: str | None = None) -> dict:
         control.execute("COMMIT")
     with store.connect(release_tag=tag, attach_control=False) as db:
         db.execute("SET memory_limit='768MB'; SET max_temp_directory_size='0B'")
-        return snapshot(db, ref, release=tag, valuation=valuation)
+        return snapshot(
+            db, ref, release=tag, valuation=valuation,
+            review_archived_shares=review_archived_shares,
+        )
 
 
 def main(argv=None) -> int:
@@ -213,13 +314,19 @@ def main(argv=None) -> int:
     parser.add_argument("--as-of", required=True, type=date.fromisoformat)
     parser.add_argument("--symbol", required=True, action="append")
     parser.add_argument("--release-tag")
+    parser.add_argument(
+        "--review-archived-shares", action="store_true",
+        help="Compare a separate proxy from reviewed local evidence. Never publish or fetch.",
+    )
     args = parser.parse_args(argv)
     try:
         names = _names(args.symbol)
     except ValueError:
         parser.error(f"expected 1..{MAX_SYMBOLS} distinct A-share symbols")
     try:
-        result = read(args.as_of, names, args.release_tag)
+        result = read(
+            args.as_of, names, args.release_tag, review_archived_shares=args.review_archived_shares,
+        )
     except (duckdb.Error, OSError, ValueError, DecimalException) as exc:
         result = dict(
             version=VERSION, as_of=args.as_of, research_only=True, status="blocked",

@@ -2,10 +2,12 @@
 
 import json
 from datetime import date, timedelta
+from decimal import Decimal
 
 import duckdb
 import pytest
 
+from scripts.ingest.eastmoney import valuation_share_evidence as archive
 from scripts.research import stock_path_snapshot as stock
 
 SYMBOL = "600000.SH"
@@ -27,7 +29,7 @@ def db():
             CREATE TABLE market.daily_bar AS
               SELECT symbol,security_type,trade_date,'none' adjust_type,
                      10.0 AS open, 10.0 high, 10.0 low, 10.0 AS close,
-                     50.0 volume, 500.0 amount, 2.0 turnover_rate,
+                     50.0::DECIMAL(24,4) volume, 500.0 amount, 2.0 turnover_rate,
                      'trusted' quality_status, false is_suspect, false is_suspended,
                      'supplier' source_name, 1 selected_raw_id
               FROM market.security CROSS JOIN market.trading_calendar;
@@ -160,7 +162,8 @@ def test_cli_and_validation_never_fetch_or_write(db, monkeypatch, capsys):
     assert stock.main(["--as-of", "2099-01-01", "--symbol", SYMBOL]) == 1
     assert json.loads(capsys.readouterr().out)["reason"] == "session_not_settled"
 
-    def read(day, symbols, release):
+    def read(day, symbols, release, *, review_archived_shares):
+        assert not review_archived_shares
         assert day == DAY and symbols == [SYMBOL] and release == "pinned"
         return report(db)
 
@@ -210,3 +213,160 @@ def test_reference_reader_closes_before_opening_the_same_pinned_warm_release(db,
     result = stock.read(DAY, [SYMBOL])
     assert result["status"] == "ok" and result["release"] == "r1"
     assert checks == [(None, "market", "daily_bar"), ("r1", "research", "valuation_history")]
+
+
+def _review(db, monkeypatch, fetch):
+    db.execute("UPDATE research.valuation_history SET source_name='eastmoney'")
+    monkeypatch.setattr(archive, "_archive", fetch)
+    published = report(db)
+    ref = stock.reference(db, DAY, [SYMBOL])
+    result = stock.snapshot(
+        db, ref, release="pinned", valuation=True, review_archived_shares=True,
+    )
+    extra = result.pop("archived_review")
+    assert result == published
+    assert extra["research_only"] and not extra["pit_verified"]
+    assert not extra["published"] and not extra["execution_eligible"]
+    return extra
+
+
+def _packet(d):
+    entry = archive.Share(Decimal(10), Decimal(5000), "eastmoney", "2025-12-01")
+    return (1, 2, {SYMBOL: entry}, "a"*64)
+
+
+def test_supplement_is_separate_and_never_revives_native_or_published_results(db, monkeypatch):
+    db.execute("DELETE FROM research.valuation_history WHERE trade_date=?", [DAY])
+    db.execute("UPDATE market.daily_bar SET turnover_rate=NULL")
+    calls = []
+
+    def fetch(day):
+        calls.append(day)
+        return _packet(day)
+
+    extra = _review(db, monkeypatch, fetch)
+    assert calls == [DAY]
+    row, = extra["results"]
+    assert row["contiguous_sessions"] == 120
+    assert row["reviewed_dates"] == [DAY] and not row["unresolved_dates"]
+    assert row["turnover_proxy_std_60"] == row["turnover_proxy_convergence_120"] == 0
+    assert not any("native" in key for key in row)
+    original, = report(db)["results"]
+    assert original["turnover_std_60"] == {"native_turnover": None, "turnover_proxy": None}
+    assert original["gaps"]["missing_valuation"] == [DAY]
+
+
+def test_one_other_stock_published_for_day_prevents_any_archive_overlay(db, monkeypatch):
+    db.execute("UPDATE research.valuation_history SET symbol='600001.SH' WHERE trade_date=?", [DAY])
+    extra = _review(db, monkeypatch, lambda _: pytest.fail("must not inspect published day"))
+    assert extra["receipts"][0]["reason"] == "already_published_day"
+    assert extra["results"][0]["unresolved_dates"] == [DAY]
+
+
+def test_absent_evidence_conflict_and_busy_ledger_are_separate(db, monkeypatch):
+    db.execute(
+        "DELETE FROM research.valuation_history WHERE trade_date>=?", [DAY-timedelta(days=3)],
+    )
+
+    def fetch(d):
+        if d == DAY - timedelta(days=3):
+            return None
+        if d == DAY - timedelta(days=2):
+            raise archive.Rejected("incomplete_or_ambiguous_receipt")
+        if d == DAY - timedelta(days=1):
+            raise duckdb.IOException("do not expose this path")
+        pytest.fail("do not keep retrying database locks")
+
+    extra = _review(db, monkeypatch, fetch)
+    assert extra["missing_archive"] == [DAY-timedelta(days=3)]
+    assert [r.get("reason") for r in extra["receipts"]] == [
+        None, "incomplete_or_ambiguous_receipt", "archive_read_unavailable",
+        "archive_read_unavailable",
+    ]
+    assert len(extra["results"][0]["unresolved_dates"]) == 4
+    assert extra["results"][0]["turnover_proxy_std_60"] is None
+
+
+def test_age_and_source_boundaries_are_visible(db, monkeypatch):
+    db.execute("DELETE FROM research.valuation_history WHERE trade_date<=?", [DAY])
+    extra = _review(db, monkeypatch, _packet)
+    row, = extra["results"]
+    assert len(extra["unreviewed_dates"]) == len(row["unresolved_dates"]) == 80
+    assert row["contiguous_sessions"] == len(row["reviewed_dates"]) == 40
+    assert len(extra["receipts"]) == 120
+    db.execute("""
+        INSERT INTO research.valuation_history VALUES
+        ('600000.SH','2025-04-30',10.0,5000.0,'another_source','2026-01-01')
+    """)
+    result = stock.snapshot(
+        db, stock.reference(db, DAY, [SYMBOL]), release="pinned", valuation=True,
+        review_archived_shares=True,
+    )
+    assert result["archived_review"]["results"][0]["reason"] == "different_published_source"
+
+
+def test_reconcile_bad_universe_and_overvolume_without_losing_another_valid_day(db, monkeypatch):
+    start = DAY - timedelta(days=2)
+    db.execute("DELETE FROM research.valuation_history WHERE trade_date>=?", [start])
+    db.execute("""
+        INSERT INTO market.daily_bar
+        SELECT * REPLACE('600001.SH' AS symbol, 0 AS close)
+        FROM market.daily_bar WHERE trade_date=?
+    """, [start])
+    db.execute("UPDATE market.daily_bar SET volume=6000 WHERE trade_date=?", [start+timedelta(1)])
+    extra = _review(db, monkeypatch, _packet)
+    row, = extra["results"]
+    assert row["reviewed_dates"] == [DAY] and row["contiguous_sessions"] == 1
+    assert row["issues"] == [
+        dict(trade_date=start, reason="invalid_trusted_universe"),
+        dict(trade_date=start+timedelta(1), reason="volume_above_matched_shares"),
+    ]
+
+
+def test_published_partial_days_do_not_consume_the_archive_review_budget(db, monkeypatch):
+    eligible = DAY - timedelta(days=40)
+    db.execute("DELETE FROM research.valuation_history WHERE trade_date=?", [eligible])
+    db.execute("UPDATE research.valuation_history SET symbol='600001.SH' WHERE trade_date>?",
+               [eligible])
+    extra = _review(db, monkeypatch, _packet)
+    assert extra["unreviewed_dates"] == []
+    assert extra["results"][0]["reviewed_dates"] == [eligible]
+    assert len(extra["results"][0]["unresolved_dates"]) == 40
+
+
+@pytest.mark.parametrize("ancestor", [False, True])
+def test_missing_declared_valuation_table_is_not_an_empty_release(tmp_path, monkeypatch, ancestor):
+    class Store:
+        base_release_tag = None
+
+        def table_globs(self, *args):
+            return [tmp_path / "older"] if ancestor else []
+
+        def release_lineage(self, tag):
+            return ["pinned", "older"] if ancestor else ["pinned"]
+
+        def release_path(self, tag):
+            return tmp_path if tag == "pinned" else tmp_path / "older"
+
+    (tmp_path / "export_summary.json").write_text(json.dumps({
+        "tables": [{"schema": "research", "table": "valuation_history"}],
+    }), encoding="utf-8")
+    if ancestor:
+        older = tmp_path / "older"
+        path = older / "research" / "valuation_history"
+        path.mkdir(parents=True)
+        with duckdb.connect(":memory:") as con:
+            con.execute("COPY (SELECT DATE '2025-04-30' AS trade_date) TO ? (FORMAT PARQUET)",
+                        [str(path / "old.parquet")])
+        (older / "export_summary.json").write_text(json.dumps({
+            "tables": [{"schema": "research", "table": "valuation_history", "mode": "snapshot"}],
+        }), encoding="utf-8")
+    monkeypatch.setattr(stock, "WarmLayerStore", Store)
+    monkeypatch.setattr(stock, "checked_release", lambda *args: "pinned")
+    with pytest.raises(stock.InputIssue, match="missing_declared_valuation"):
+        stock.read(DAY, [SYMBOL], review_archived_shares=True)
+    if ancestor:
+        # An older declaration hidden behind a valid snapshot no longer counts.
+        instance = Store()
+        instance.release_lineage = lambda tag: ["older", "pinned"]
+        stock._check_valuation_chain(instance, "older")
