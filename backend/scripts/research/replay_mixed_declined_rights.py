@@ -39,9 +39,10 @@ def _contract(result, h, distribution):
     return expected
 
 
-def _targets(result, days, *, names=None, expected=None):
+def _targets(result, days, *, names=None, expected=None, actions=None):
+    actions = issuer.ACTIONS if actions is None else actions
     by_reason = {
-        f"unsupported held action for {s} on {d}": (s, d) for s, d in issuer.ACTIONS
+        f"unsupported held action for {s} on {d}": (s, d) for s, d in actions
     }
     grid = first.settings(first.ranks.NAMES if names is None else names)
     spans = [days, *(days[i:i+first.BLOCK] for i in range(0, len(days), first.BLOCK))]
@@ -94,13 +95,13 @@ def _prefix(book):
 
 
 class _Path:
-    def __init__(self, h, proofs, days, setup, key, row, *, book_class=None):
+    def __init__(self, h, proofs, days, setup, key, row, *, book_class=None, ledger_class=None):
         self.days, self.key, self.original = days, key, row.copy()
         self.age = row["completed_closes"]
         make = first.ledger.Book if book_class is None else book_class
         self.control = make(setup, h.funds)
         self.book = make(setup, h.funds)
-        self.book.stocks = rights.Ledger(proofs)
+        self.book.stocks = (rights.Ledger if ledger_class is None else ledger_class)(proofs)
         self.prefix = None
 
     def required(self):
@@ -154,13 +155,15 @@ class _Path:
 
 def _replay(
     h, groups, distribution, proofs, prior_batches, progress, *,
-    names=None, book_class=None, extra_stocks=None, queues=None,
+    names=None, book_class=None, extra_stocks=None, queues=None, ledger_class=None,
 ):
     if (extra_stocks is None) != (queues is None):
         raise ValueError("incomplete stock panel or decision rule")
     names = first.ranks.NAMES if names is None else names
     days = h.days[-venue.SAMPLE:]
-    paths = [[_Path(h, proofs, *args, book_class=book_class) for args in group] for group in groups]
+    paths = [[
+        _Path(h, proofs, *args, book_class=book_class, ledger_class=ledger_class) for args in group
+    ] for group in groups]
     i, batches = 0, []
 
     def active():

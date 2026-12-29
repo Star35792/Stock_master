@@ -7,7 +7,7 @@ note: >-
 ---
 # 一次性快照 · 回测、实验和清单
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 116 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 117 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -127,3 +127,4 @@ note: >-
 | [`research/20261228-1407-matched-etf-budget-replay.md`](research/20261228-1407-matched-etf-budget-replay.md) | decision | 2026-12-28 | — | 同一收盘目标下两种 ETF 分配的执行与自查。本文记录实现和合成验证，历史比较另行留证。 |
 | [`research/20261228-1408-mixed-breadth-controls.md`](research/20261228-1408-mixed-breadth-controls.md) | decision | 2026-12-28 | — | 宽度仅使用当日完整可观测集合。另列公告约束的配股弃权复核，不能替换预设严格结算。 |
 | [`research/20261228-1416-mixed-budget-breadth-results.md`](research/20261228-1416-mixed-budget-breadth-results.md) | evidence | 2026-12-28 | — | 等预算分配未通过。行业宽度有助于部分时期，配股实证延续 359 个账户，原始和派生口径分开。 |
+| [`research/20261228-1422-mixed-selection-rights.md`](research/20261228-1422-mixed-selection-rights.md) | evidence | 2026-12-28 | — | 第三轮主板选股原档中 244 条严格账户因配股中断。单列六次配股全部放弃的事后重放。 |
