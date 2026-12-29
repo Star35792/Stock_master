@@ -68,7 +68,7 @@
 | 策略自演进（训练窗自动选参、rolling 选参策略） | [训练窗自动选参计划](plans/20261024-1522-training-window-selection-plan.md) | `aiDoc/plans/roadmap.md` V4.1、[首次实跑证据](research/20261024-1706-training-window-selection-first-run.md) |
 | 长期事实、偏好、踩坑 | `aiDoc/memory/README.md` | 通常不需要读正式文档 |
 | 某份时间戳文档现在是否还作数、谁取代了谁 | [文档状态索引](20261115-1649-doc-status-index.md) | 该文档头部的 YAML frontmatter（状态真源） |
-| 自主推进小组、多角色协作 | `aiDoc/relations/20260722-1519-autonomous-agent-team.md` | 根 `AGENTS.md` 的「长期协作团队」、`aiDoc/plans/decision-review-protocol.md` |
+| 专家团队、量化研究职责与验收 | [根协作规则](../AGENTS.md#长期协作团队) | [决策评审](plans/decision-review-protocol.md) · [历史小组](relations/20260722-1519-autonomous-agent-team.md) |
 
 ## 更新原则
 

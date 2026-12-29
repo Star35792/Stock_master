@@ -7,7 +7,7 @@ note: >-
 ---
 # 一次性快照 · 回测、实验和清单
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 122 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 150 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -31,6 +31,8 @@ note: >-
 | [`data/20261228-1404-sz-grants.md`](data/20261228-1404-sz-grants.md) | evidence | 2026-12-28 | — | 佛燃能源和金富科技两份实施公告已做内存演练。按普通流通股登记余额估算零碎股上下界及深圳代派现金，未确认个人到账。 |
 | [`data/20261228-1413-mixed-rights-evidence.md`](data/20261228-1413-mixed-rights-evidence.md) | evidence | 2026-12-28 | — | 为第三轮的三项严格结算中断补充配股条款。此处记录原件内存演练和只读核对，不表示已写主库。 |
 | [`data/20261228-1439-fixed-sell-evidence.md`](data/20261228-1439-fixed-sell-evidence.md) | evidence | 2026-12-28 | — | 四份事后原件只核对跨五分钟时序。伊利最高价、两股成交额与日线存在差异，不回写行情或账户。 |
+| [`data/20261228-1816-annual-report-gaps.md`](data/20261228-1816-annual-report-gaps.md) | evidence | 2026-12-28 | — | — |
+| [`data/20261228-1958-annual-financial-verification.md`](data/20261228-1958-annual-financial-verification.md) | evidence | 2026-12-28 | — | — |
 | [`modules/20261227-2359-schema-v1-table-contracts.md`](modules/20261227-2359-schema-v1-table-contracts.md) | plan | 2026-12-27 | — | 保留 V1 初始设计，用于核查字段与约束沿革。 |
 | [`plans/20261118-1435-frontend-backend-capability-gap-analysis.md`](plans/20261118-1435-frontend-backend-capability-gap-analysis.md) | analysis | 2026-11-18 | — | — |
 | [`plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md`](plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md) | plan | 2026-12-18 | — | PBO（回测过拟合概率）诊断脚本的详细落地方案，已实施并验证。 实现：`app/services/backtest_overfit.py`（CSCV-PBO + block bootstrap 纯函数）、 `scripts/factors/backtest_overfit_probability.py`（CLI 只读入口）、 `tests/test_backtest_overfit.py`（9 项单测）。冒烟：volume_stability_20 版本间 PBO=0、difference 模式 p=0.4689 不显著，均只读不写库。 |
@@ -133,3 +135,29 @@ note: >-
 | [`research/20261228-1439-scoped-fixed-sells-plan.md`](research/20261228-1439-scoped-fixed-sells-plan.md) | plan | 2026-12-28 | — | 固定 8% 仅用于可比性，分拆股基触价影响，收盘代理可能遗漏盘中回升。 |
 | [`research/20261228-1440-mixed-drawdown-diagnostics.md`](research/20261228-1440-mixed-drawdown-diagnostics.md) | analysis | 2026-12-28 | — | 第四轮三组同时可比起点与逐笔净额复核。控制回撤须分清哪一段由股票或基金造成，不能仅看单一行业。 |
 | [`research/20261228-1459-scoped-fixed-sells-results.md`](research/20261228-1459-scoped-fixed-sells-results.md) | evidence | 2026-12-28 | — | 价格触发与成交分离，六种监控组合均未通过。按同一起点对照，另列配股情景，保留承继中断。 |
+| [`research/20261228-1630-pure-stock-plan.md`](research/20261228-1630-pure-stock-plan.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-1632-pure-stock-controls.md`](research/20261228-1632-pure-stock-controls.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-1652-pure-stock-signals.md`](research/20261228-1652-pure-stock-signals.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-1710-pure-stock-reinvestment.md`](research/20261228-1710-pure-stock-reinvestment.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-1723-pure-stock-disclosures.md`](research/20261228-1723-pure-stock-disclosures.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-1828-pure-stock-industry-control.md`](research/20261228-1828-pure-stock-industry-control.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-1842-bank-stock-quality.md`](research/20261228-1842-bank-stock-quality.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-1905-stock-annual-peer-selection.md`](research/20261228-1905-stock-annual-peer-selection.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-1908-pure-stock-results.md`](research/20261228-1908-pure-stock-results.md) | evidence | 2026-12-28 | — | — |
+| [`research/20261228-1953-pure-exit-counterfactual.md`](research/20261228-1953-pure-exit-counterfactual.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-2006-pure-entry-counterfactual.md`](research/20261228-2006-pure-entry-counterfactual.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-2047-annual-disclosure-increment.md`](research/20261228-2047-annual-disclosure-increment.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-2049-annual-version-screen.md`](research/20261228-2049-annual-version-screen.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-2100-bank-stock-results.md`](research/20261228-2100-bank-stock-results.md) | evidence | 2026-12-28 | — | — |
+| [`research/20261228-2107-pure-stock-transition.md`](research/20261228-2107-pure-stock-transition.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-2119-pure-entry-portfolio.md`](research/20261228-2119-pure-entry-portfolio.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-2121-ordinary-stock-results.md`](research/20261228-2121-ordinary-stock-results.md) | evidence | 2026-12-28 | — | — |
+| [`research/20261228-2123-stock-event-results.md`](research/20261228-2123-stock-event-results.md) | evidence | 2026-12-28 | — | — |
+| [`research/20261228-2135-annual-cash-proposal-scope.md`](research/20261228-2135-annual-cash-proposal-scope.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-2145-stock-transition-results.md`](research/20261228-2145-stock-transition-results.md) | evidence | 2026-12-28 | — | — |
+| [`research/20261228-2151-pure-entry-jinke.md`](research/20261228-2151-pure-entry-jinke.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-2205-pure-stock-proposal-switch.md`](research/20261228-2205-pure-stock-proposal-switch.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-2210-pure-stock-peer-switch.md`](research/20261228-2210-pure-stock-peer-switch.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-2216-stock-entry-results.md`](research/20261228-2216-stock-entry-results.md) | evidence | 2026-12-28 | — | — |
+| [`research/20261228-2222-pure-stock-peer-staggered.md`](research/20261228-2222-pure-stock-peer-staggered.md) | plan | 2026-12-28 | — | — |
+| [`research/20261228-2223-pure-stock-quarterly-scope.md`](research/20261228-2223-pure-stock-quarterly-scope.md) | plan | 2026-12-28 | — | — |
