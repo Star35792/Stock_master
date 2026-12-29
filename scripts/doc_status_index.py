@@ -1,7 +1,7 @@
 """Generate and verify the aiDoc timestamped-document status index.
 
 Status truth lives in each document's own YAML frontmatter; this script only
-aggregates it into the status index and its current-document pages. Run with
+aggregates it into the status index and its linked pages. Run with
 ``--check`` to fail on any index drift or invalid timestamped document.
 
 Standard library only, and must work from any current working directory.
@@ -20,7 +20,8 @@ INDEX_NAME = "20261115-1649-doc-status-index.md"
 INDEX_PATH = AIDOC / INDEX_NAME
 CURRENT_PATH = AIDOC / "20261228-0000-doc-status-current.md"
 RESEARCH_PATH = AIDOC / "20261228-0000-doc-status-research.md"
-INDEX_PATHS = (INDEX_PATH, CURRENT_PATH, RESEARCH_PATH)
+SNAPSHOT_PATH = AIDOC / "20261228-1417-doc-status-snapshots.md"
+INDEX_PATHS = (INDEX_PATH, CURRENT_PATH, RESEARCH_PATH, SNAPSHOT_PATH)
 
 DOC_TYPES = ("decision", "plan", "evidence", "analysis", "config", "index")
 STATUSES = ("current", "snapshot", "partially_superseded", "withdrawn")
@@ -177,14 +178,21 @@ def render(entries: list[DocEntry]) -> dict[Path, str]:
         bucket = [e for e in entries if e.status == status]
         out.append(f"## {STATUS_LABEL[status]} `status: {status}`（{len(bucket)} 份）")
         out.append("")
-        if status != "current":
+        if status == "current":
+            sections = (
+                (CURRENT_PATH, "现行文档 · 数据、规划及其他主题", False),
+                (RESEARCH_PATH, "现行文档 · 研究", True),
+            )
+        elif status == "snapshot":
+            sections = ((SNAPSHOT_PATH, "一次性快照 · 回测、实验和清单", None),)
+        else:
             out += render_table(bucket)
             continue
-        for path, title, research in (
-            (CURRENT_PATH, "现行文档 · 数据、规划及其他主题", False),
-            (RESEARCH_PATH, "现行文档 · 研究", True),
-        ):
-            group = [entry for entry in bucket if entry.rel.startswith("research/") == research]
+        for path, title, research in sections:
+            group = [
+                entry for entry in bucket
+                if research is None or entry.rel.startswith("research/") == research
+            ]
             out.append(f"- [{title}]({path.name})（{len(group)} 份）")
             page = index_header(title, as_of)
             page += [f"返回[文档状态索引]({INDEX_NAME})。本页共 {len(group)} 份。", ""]

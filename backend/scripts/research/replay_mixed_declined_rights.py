@@ -39,11 +39,11 @@ def _contract(result, h, distribution):
     return expected
 
 
-def _targets(result, days):
+def _targets(result, days, *, names=None, expected=None):
     by_reason = {
         f"unsupported held action for {s} on {d}": (s, d) for s, d in issuer.ACTIONS
     }
-    grid = first.settings(first.ranks.NAMES)
+    grid = first.settings(first.ranks.NAMES if names is None else names)
     spans = [days, *(days[i:i+first.BLOCK] for i in range(0, len(days), first.BLOCK))]
     groups, counts = [], Counter()
     windows = [result["continuous"], *result["windows"]]
@@ -72,7 +72,7 @@ def _targets(result, days):
             counts[w, key[0]] += 1
             selected.append((ds, setup, key, row))
         groups.append(selected)
-    if counts != EXPECTED:
+    if counts != (EXPECTED if expected is None else expected):
         raise ValueError("unexpected set of affected accounts")
     return groups
 
@@ -94,11 +94,12 @@ def _prefix(book):
 
 
 class _Path:
-    def __init__(self, h, proofs, days, setup, key, row):
+    def __init__(self, h, proofs, days, setup, key, row, *, book_class=None):
         self.days, self.key, self.original = days, key, row.copy()
         self.age = row["completed_closes"]
-        self.control = first.ledger.Book(setup, h.funds)
-        self.book = first.ledger.Book(setup, h.funds)
+        make = first.ledger.Book if book_class is None else book_class
+        self.control = make(setup, h.funds)
+        self.book = make(setup, h.funds)
         self.book.stocks = rights.Ledger(proofs)
         self.prefix = None
 
@@ -151,9 +152,15 @@ class _Path:
         )
 
 
-def _replay(h, groups, distribution, proofs, prior_batches, progress):
+def _replay(
+    h, groups, distribution, proofs, prior_batches, progress, *,
+    names=None, book_class=None, extra_stocks=None, queues=None,
+):
+    if (extra_stocks is None) != (queues is None):
+        raise ValueError("incomplete stock panel or decision rule")
+    names = first.ranks.NAMES if names is None else names
     days = h.days[-venue.SAMPLE:]
-    paths = [[_Path(h, proofs, *args) for args in group] for group in groups]
+    paths = [[_Path(h, proofs, *args, book_class=book_class) for args in group] for group in groups]
     i, batches = 0, []
 
     def active():
@@ -162,7 +169,8 @@ def _replay(h, groups, distribution, proofs, prior_batches, progress):
     def required():
         return set().union(*(p.required() for p in active()))
 
-    source = venue.batches(h, required, start=days[0], distribution=distribution)
+    options = {} if extra_stocks is None else {"extra_stocks": extra_stocks}
+    source = venue.batches(h, required, start=days[0], distribution=distribution, **options)
     for batch, prior in zip(source, prior_batches, strict=True):
         proof = batch.proof
         if (
@@ -176,8 +184,12 @@ def _replay(h, groups, distribution, proofs, prior_batches, progress):
         batches.append(proof)
         for day in batch.days:
             market = batch.day(day)
-            candidates = first.ranks.queues(*h.tape[day], h.panel[day])
-            if tuple(candidates) != first.ranks.NAMES or market.day != day:
+            if extra_stocks is None:
+                candidates = first.ranks.queues(*h.tape[day], h.panel[day])
+            else:
+                extra = first._eligible(market, extra_stocks[day])
+                candidates = queues(*h.tape[day], h.panel[day], extra)
+            if tuple(candidates) != names or market.day != day:
                 raise ValueError("misaligned decision day or candidate queues")
             for p in active():
                 p.step(market, candidates)
