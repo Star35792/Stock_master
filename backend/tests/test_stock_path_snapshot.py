@@ -221,10 +221,6 @@ def test_reference_reader_closes_before_opening_the_same_pinned_warm_release(db,
     checks = []
 
     class Store:
-        def table_globs(self, schema, table, tag):
-            assert (schema, table, tag) == ("research", "valuation_history", "r1")
-            return ["available"]
-
         def connect(self, *, release_tag, attach_control):
             assert release_tag == "r1" and not attach_control
             with pytest.raises(duckdb.ConnectionException):
@@ -241,6 +237,7 @@ def test_reference_reader_closes_before_opening_the_same_pinned_warm_release(db,
 
     monkeypatch.setattr(stock, "WarmLayerStore", Store)
     monkeypatch.setattr(stock, "checked_release", checked)
+    monkeypatch.setattr(stock, "valuation_layers", lambda store, tag: ["available"])
     monkeypatch.setattr(stock, "daily_bar_layers", lambda store, tag: ["available"])
     monkeypatch.setattr(stock.duckdb, "connect", control)
     result = stock.read(DAY, [SYMBOL])
@@ -429,7 +426,7 @@ def test_missing_declared_valuation_table_is_not_an_empty_release(tmp_path, monk
         base_release_tag = None
 
         def table_globs(self, *args):
-            return [tmp_path / "older"] if ancestor else []
+            return [tmp_path / "older" / "research" / "valuation_history"] if ancestor else []
 
         def release_lineage(self, tag):
             return ["pinned", "older"] if ancestor else ["pinned"]
@@ -438,6 +435,7 @@ def test_missing_declared_valuation_table_is_not_an_empty_release(tmp_path, monk
             return tmp_path if tag == "pinned" else tmp_path / "older"
 
     (tmp_path / "export_summary.json").write_text(json.dumps({
+        "release_tag": "pinned", "all_ok": True,
         "tables": [{"schema": "research", "table": "valuation_history"}],
     }), encoding="utf-8")
     if ancestor:
@@ -446,9 +444,11 @@ def test_missing_declared_valuation_table_is_not_an_empty_release(tmp_path, monk
         path.mkdir(parents=True)
         with duckdb.connect(":memory:") as con:
             con.execute("COPY (SELECT DATE '2025-04-30' AS trade_date) TO ? (FORMAT PARQUET)",
-                        [str(path / "old.parquet")])
+                        [str(path / "data_0.parquet")])
         (older / "export_summary.json").write_text(json.dumps({
-            "tables": [{"schema": "research", "table": "valuation_history", "mode": "snapshot"}],
+            "release_tag": "older", "all_ok": True,
+            "tables": [{"schema": "research", "table": "valuation_history", "mode": "snapshot",
+                        "row_count": 1, "min_date": "2025-04-30", "max_date": "2025-04-30"}],
         }), encoding="utf-8")
     monkeypatch.setattr(stock, "WarmLayerStore", Store)
     monkeypatch.setattr(stock, "checked_release", lambda *args: "pinned")

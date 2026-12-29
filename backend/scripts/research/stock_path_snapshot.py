@@ -25,6 +25,7 @@ from scripts.research.stock_path_indicators import (
     indicators,
     valid_source,
 )
+from scripts.research.valuation_inventory import MissingDeclaredValuation, valuation_layers
 
 VERSION = "stock_path_v1"
 MAX_SYMBOLS = 20
@@ -308,32 +309,17 @@ def snapshot(
     return report
 
 
-def _check_valuation_chain(store, tag: str) -> None:
-    """Check legacy declarations too. A missing recent delta can hide behind an older one."""
-    chain = list(store.release_lineage(tag))
-    if store.base_release_tag and store.base_release_tag not in chain:
-        chain.append(store.base_release_tag)
-    for parent in chain:
-        folder = store.release_path(parent)
-        summary = json.loads((folder / "export_summary.json").read_text("utf-8"))
-        if "checkpoint" in summary:
-            # table_globs already checked the inventory of every indexed layer.
-            layers = summary["checkpoint"]["tables"].get("research.valuation_history", [])
-            if layers and store.table_mode_for(
-                layers[-1]["tag"], "research", "valuation_history",
-            ) == "snapshot":
-                break
-            continue
-        for item in summary.get("tables", []):
-            if (
-                isinstance(item, dict) and item.get("schema") == "research"
-                and item.get("table") == "valuation_history"
-            ):
-                path = folder / "research" / "valuation_history"
-                if not any(path.rglob("*.parquet")):
-                    raise InputIssue("missing_declared_valuation")
-                if item.get("mode") == "snapshot":
-                    return
+def _check_valuation_chain(store, tag: str):
+    """Check both ordinary and archived-share reads before asking for raw evidence."""
+    try:
+        layers = valuation_layers(store, tag)
+        if layers:
+            checked_release(store, tag, "research", "valuation_history")
+        return layers
+    except MissingDeclaredValuation as exc:
+        raise InputIssue("missing_declared_valuation") from exc
+    except (duckdb.Error, KeyError, TypeError, ValueError, AttributeError, OSError) as exc:
+        raise InputIssue("invalid_valuation_inventory") from exc
 
 
 def read(
@@ -350,11 +336,7 @@ def read(
         daily_bar_layers(store, tag)
     except (KeyError, TypeError, ValueError, AttributeError, OSError) as exc:
         raise InputIssue("invalid_daily_bar_inventory") from exc
-    valuation = bool(store.table_globs("research", "valuation_history", tag))
-    if valuation:
-        checked_release(store, tag, "research", "valuation_history")
-    if review_archived_shares:
-        _check_valuation_chain(store, tag)
+    valuation = bool(_check_valuation_chain(store, tag))
     limits = {"threads": 1, "memory_limit": "256MB", "max_temp_directory_size": "0B"}
     with duckdb.connect(str(settings.metadata_db_path), read_only=True, config=limits) as control:
         control.execute("BEGIN TRANSACTION")

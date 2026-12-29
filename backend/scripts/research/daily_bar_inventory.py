@@ -6,32 +6,33 @@ from pathlib import Path
 from app.repositories.warm_layer import WarmLayerStore, partition_inventory
 
 
-def _inventory(folder: Path) -> None:
+def manifest_inventory(folder: Path, schema: str, table: str) -> dict:
     """Compare relative file names and sizes. This is not a content hash audit."""
     manifest = folder / "manifest.json"
     if folder.resolve() != folder or manifest.resolve() != manifest:
-        raise ValueError("external_daily_bar_inventory")
+        raise ValueError(f"external_{table}_inventory")
     payload = json.loads(manifest.read_text("utf-8"))
-    if (not isinstance(payload, dict) or payload.get("schema") != "market"
-            or payload.get("table") != "daily_bar" or not isinstance(payload.get("files"), list)):
-        raise ValueError("invalid_daily_bar_manifest")
+    if (not isinstance(payload, dict) or payload.get("schema") != schema
+            or payload.get("table") != table or not isinstance(payload.get("files"), list)):
+        raise ValueError(f"invalid_{table}_manifest")
     expected = {}
     for item in payload["files"]:
         key = item.get("path") if isinstance(item, dict) else None
         parts = key.replace("\\", "/").split("/") if isinstance(key, str) else []
         # Some combined releases retain the exporter tag as the first component.
-        if (len(parts) < 4 or parts[1:3] != ["market", "daily_bar"]
+        if (len(parts) < 4 or parts[1:3] != [schema, table]
                 or any(p in ("", ".", "..") for p in parts)):
-            raise ValueError("invalid_daily_bar_entry")
+            raise ValueError(f"invalid_{table}_entry")
         name = "/".join(parts[3:])
         if name in expected or type(item.get("size")) is not int or item["size"] <= 0:
-            raise ValueError("invalid_daily_bar_file")
+            raise ValueError(f"invalid_{table}_file")
         expected[name] = item["size"]
     observed = partition_inventory(folder)
     if not observed or observed != sorted(expected.items()):
-        raise ValueError("incomplete_daily_bar_inventory")
+        raise ValueError(f"incomplete_{table}_inventory")
     if any((folder / name).resolve() != folder / name for name, _ in observed):
-        raise ValueError("external_daily_bar_partition")
+        raise ValueError(f"external_{table}_partition")
+    return payload
 
 
 def daily_bar_layers(store: WarmLayerStore, tag: str) -> list[Path]:
@@ -74,7 +75,7 @@ def daily_bar_layers(store: WarmLayerStore, tag: str) -> list[Path]:
             raise ValueError("ambiguous_daily_bar_declaration")
         folder = path / "market" / "daily_bar"
         if folder not in expected:
-            _inventory(folder)
+            manifest_inventory(folder, "market", "daily_bar")
             expected.append(folder)
         if entries[0].get("mode") == "snapshot":
             break
