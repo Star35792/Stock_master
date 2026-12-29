@@ -200,7 +200,7 @@ def _audit_symbol(symbol, first, sources):
     batches = {s: set() for s in sources}
     for year in range(first, first + 3):
         disclosures = {s: {} for s in sources}
-        for kind, fields in quality.requirements(year == first).items():
+        for kind, fields in quality.requirements(year == first, revenue_history=True).items():
             seen = {}
             key = {"year": year, "statement": kind}
             for source, history in sources.items():
@@ -246,7 +246,7 @@ def _audit_symbol(symbol, first, sources):
         status = "conflict"
     elif score is not None:
         status = "score_matched"
-    elif not any(detail.values()):
+    elif not quality.has_diagnostic(detail):
         status = "blocked"
     return dict(
         status=status,
@@ -298,6 +298,14 @@ def audit(db, *, as_of: date, symbols: Iterable[str]) -> dict:
             source=quality.PRIMARY, statement="balance", ratio="total_debt/assets_total",
             ratio_unit="fraction", change_from_prior_year_pp_unit="percentage_points",
             included_in_five_point_score=False,
+        ),
+        annual_revenue_definition=dict(
+            source=quality.PRIMARY, statement="income", field=quality.SALES,
+            period="annual", observations=3, annual_intervals=2, rate_unit="fraction",
+            positive_base_required=True, display_decimal_places=8,
+            growth="current/prior-1", roe="net_profit/average_total_equity",
+            normalized_ols_slope_per_year="ols_slope_with_intercept(t=0,1,2)/mean_revenue",
+            cagr="sqrt(last/first)-1", included_in_five_point_score=False,
         ),
         current_liabilities_keys=quality.SHORT_KEYS,
         non_current_liabilities_fallback=f"total_debt-{quality.SHORT} on the same balance sheet",

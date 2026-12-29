@@ -121,6 +121,140 @@ def test_primary_only_uses_percentage_points_and_does_not_publish_score(db):
     assert data["cash_coverage"]["status"] == "nonpositive_profit"
 
 
+def test_revenue_uses_annual_net_profit_roe_and_two_distinct_growth_definitions(db):
+    _insert(db, _history())
+    with localcontext(prec=4) as ctx:
+        ctx.traps[Inexact] = True
+        data = _observe(db)["primary_diagnostics"]
+        assert ctx.traps[Inexact]
+    history = data["annual_revenue"]
+    assert history["comparisons"] == [
+        dict(prior_year=2023, year=2024, roe=data["previous"]["roe"], growth="0.00000000",
+             growth_blockers=[]),
+        dict(prior_year=2024, year=2025, roe=data["latest"]["roe"], growth="1.00000000",
+             growth_blockers=[]),
+    ]
+    # 250, 250, 500: fitted slope 125, arithmetic mean 1000/3, CAGR sqrt(2)-1.
+    assert history["normalized_ols_slope_per_year"] == "0.37500000"
+    assert history["cagr"] == "0.41421356" and not history["trend_blockers"]
+
+
+@pytest.mark.parametrize("sales,changes,slope,cagr", [
+    ((100, 120, 144), ("0.20000000", "0.20000000"), "0.18131868", "0.20000000"),
+    ((100, 200, 144), ("1.00000000", "-0.28000000"), "0.14864865", "0.20000000"),
+    ((144, 120, 100), ("-0.16666667", "-0.16666667"), "-0.18131868", "-0.16666667"),
+    ((100, 100, 100), ("0.00000000", "0.00000000"), "0.00000000", "0.00000000"),
+    ((100, 0, 144), ("-1.00000000", None), "0.27049180", "0.20000000"),
+    ((100, 100, 0), ("0.00000000", "-1.00000000"), "-0.75000000", "-1.00000000"),
+])
+def test_revenue_does_not_require_unrelated_statements_or_positive_profit(
+    db, sales, changes, slope, cagr,
+):
+    _insert(db, [_record(y, "income", {q.SALES: v}) for y, v in enumerate(sales, 2023)])
+    row = _observe(db)
+    assert row["status"] == "unconfirmed"
+    data = row["primary_diagnostics"]["annual_revenue"]
+    assert tuple(r["growth"] for r in data["comparisons"]) == changes
+    assert all(r["roe"] is None for r in data["comparisons"])
+    assert data["normalized_ols_slope_per_year"] == slope and data["cagr"] == cagr
+    if not sales[1]:
+        assert data["comparisons"][1]["growth_blockers"] == [
+            dict(year=2024, reason="nonpositive_base_revenue")
+        ]
+
+
+@pytest.mark.parametrize("direction,rounded", [(1, "0.00000001"), (-1, "-0.00000001")])
+def test_adjacent_growth_and_cagr_round_exact_half_steps_only_at_display(db, direction, rounded):
+    # Each step changes by exactly +/-5e-9. Float conversion would lose the last fen.
+    base = 200_000_000
+    amounts = (base**2, base * (base + direction), (base + direction)**2)
+    _insert(db, [
+        _record(y, "income", {q.SALES: f"{fen // 100}.{fen % 100:02}"})
+        for y, fen in enumerate(amounts, 2023)
+    ])
+    revenue = _observe(db)["primary_diagnostics"]["annual_revenue"]
+    assert [pair["growth"] for pair in revenue["comparisons"]] == [rounded, rounded]
+    assert revenue["cagr"] == rounded
+
+
+@pytest.mark.parametrize("value,reason", [
+    (None, "missing_operating_income"), ("0.001", "fractional_fen"),
+    (-250, "negative_sales"), (0, "nonpositive_base_revenue"),
+])
+def test_opening_revenue_is_diagnostic_only_and_never_substituted(db, value, reason):
+    rows = _history()
+    rows[0] = _payload(rows[0], operating_income=250)
+    rows[1] = _payload(rows[1], operating_income=value, total_revenue=250)
+    _insert(db, rows)
+    row = _observe(db)
+    history = row["primary_diagnostics"]["annual_revenue"]
+    early, late = history["comparisons"]
+    assert early["growth"] is None and early["roe"] == "-0.05000000"
+    assert early["growth_blockers"] == history["trend_blockers"]
+    assert history["trend_blockers"][0]["year"] == 2023
+    assert late["growth"] == "1.00000000" and late["roe"] == "0.10000000"
+    assert history["normalized_ols_slope_per_year"] is history["cagr"] is None
+    if value == 0:
+        assert history["trend_blockers"][0]["reason"] == reason
+    else:
+        gap, = (g for g in row["gaps"] if g["source"] == q.PRIMARY)
+        assert gap["fields"] == {q.SALES: reason}
+    assert q.SALES not in q.requirements(opening=True)["income"]
+    peer = _history(peer=True)
+    peer[1] = _payload(peer[1], operating_income=None)
+    assert _observe(db, peer)["five_point_score"]["points"] == 5
+
+
+@pytest.mark.parametrize("middle", ["missing", "negative", "duplicate", "bad_hash", "unknown"])
+def test_bad_middle_statement_never_bridges_opening_and_final_revenue(db, middle):
+    a, b, c = _history()[1::3]
+    invalid = {
+        "missing": [], "negative": [_payload(b, operating_income=-1)],
+        "duplicate": [b, b], "unknown": [b._replace(fiscal_year=None)],
+        "bad_hash": [b._replace(row_hash="bad")],
+    }[middle]
+    _insert(db, [a, *invalid, c])
+    row = _observe(db)
+    assert row["status"] == "blocked"
+    sales = row["primary_diagnostics"]["annual_revenue"]
+    assert sales["normalized_ols_slope_per_year"] is sales["cagr"] is None
+    assert all(r["growth"] is None for r in sales["comparisons"])
+    assert sales["trend_blockers"] == [
+        dict(year=2024, reason="missing_or_invalid_operating_income")
+    ]
+    assert all(r["growth_blockers"] == sales["trend_blockers"] for r in sales["comparisons"])
+
+
+def test_opening_revenue_uses_visible_revision_and_conflicting_evidence_is_not_published(db):
+    rows = _history()
+    _insert(db, rows)
+    original = _observe(db)
+    newer = _payload(rows[1], operating_income=500)._replace(
+        revision_no=2, created_at=CUTOFF, updated_at=CUTOFF,
+    )
+    _insert(db, [newer])
+    assert _observe(db) == original
+    when = CUTOFF - timedelta(seconds=1)
+    db.execute("""
+        UPDATE fundamental.financial_statement_revision SET created_at=?, updated_at=?
+        WHERE revision_no=2
+    """, [when, when])
+    revised = _observe(db)
+    history = revised["primary_diagnostics"]["annual_revenue"]
+    assert history["comparisons"][0]["growth"] == "-0.50000000"
+    assert history["normalized_ols_slope_per_year"] == history["cagr"] == "0.00000000"
+    assert revised["evidence"][1]["row_hash"] == newer.row_hash
+    conflict = _observe(db, _history(peer=True))
+    assert conflict["status"] == "conflict" and conflict["primary_diagnostics"] is None
+    assert conflict["conflicts"] == [dict(year=2023, field=q.SALES, reason="amount_mismatch")]
+    db.execute("""
+        UPDATE fundamental.financial_statement_revision SET row_hash='' WHERE revision_no=2
+    """)
+    history = _observe(db)["primary_diagnostics"]["annual_revenue"]
+    assert history["comparisons"][0]["growth"] is history["cagr"] is None
+    assert history["comparisons"][1]["growth"] == "1.00000000"
+
+
 def test_independent_sides_and_same_revision_liability_split(db):
     rows = _history()
     rows[6] = _payload(rows[6], total_non_current_liabilities=None, total_current_liabilities=540)
@@ -573,7 +707,13 @@ def test_cli_only_opens_readonly_and_reports_expected_sources(db, monkeypatch, c
     assert info["expected_sources"] == [q.PRIMARY, q.SECONDARY]
     assert not info["independent_projection_visible"]
     assert info["value_scope"] == "accepted_ledger_only"
-    assert info["version"] == "annual_quality_v2"
+    assert info["version"] == "annual_quality_v3"
+    definition = info["annual_revenue_definition"]
+    assert definition["source"] == q.PRIMARY and definition["field"] == q.SALES
+    assert definition["statement"] == "income" and definition["period"] == "annual"
+    assert definition["observations"] == 3 and definition["annual_intervals"] == 2
+    assert definition["rate_unit"] == "fraction" and not definition["included_in_five_point_score"]
+    assert definition["positive_base_required"] and definition["display_decimal_places"] == 8
     assert info["year_end_debt_to_assets_definition"] == {
         "source": q.PRIMARY, "statement": "balance", "ratio": "total_debt/assets_total",
         "ratio_unit": "fraction", "change_from_prior_year_pp_unit": "percentage_points",

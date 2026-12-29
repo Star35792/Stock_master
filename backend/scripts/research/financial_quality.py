@@ -1,8 +1,8 @@
 """Ex-post annual quality diagnostics for consolidated CNY statements.
 
 Use exact integer fen for input checks and rational comparisons for the five flags.
-Only display values are rounded. Cash coverage and year-end debt to assets
-are independent diagnostics outside the five points.
+Only display values are rounded. Cash coverage, year-end debt to assets and
+annual revenue growth are independent diagnostics outside the five points.
 """
 
 import re
@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 from app.services.financial_sector import is_financial_industry
 
-VERSION = "annual_quality_v2"
+VERSION = "annual_quality_v3"
 PRIMARY, SECONDARY = "hithink_finance", "eastmoney"
 BALANCE = ("assets_total", "total_current_assets", "total_debt", "holder_equity_total")
 LONG, SHORT = "total_non_current_liabilities", "total_current_liabilities"
@@ -128,10 +128,12 @@ class Balance(NamedTuple):
             raise Invalid("asset_split_identity")
 
 
-def requirements(opening: bool) -> dict[str, tuple[str, ...]]:
+def requirements(opening: bool, *, revenue_history: bool = False) -> dict[str, tuple[str, ...]]:
+    """Opening revenue is needed for the trend, never for the five original flags."""
+    income = (PRETAX, TAX, NET)
     return {
         "balance": BALANCE if opening else (*BALANCE, LONG),
-        "income": (PRETAX, TAX, NET) if opening else (PRETAX, TAX, NET, SALES),
+        "income": income if opening and not revenue_history else (*income, SALES),
         "cash_flow": (CASH,),
     }
 
@@ -206,19 +208,65 @@ def _year_end_debt_to_assets(rows: Cells, first: int) -> list[dict]:
     return result
 
 
+def _annual_revenue(rows: Cells, first: int, previous: dict, latest: dict) -> dict:
+    """Compare adjacent annual statements without requiring a balance sheet for sales."""
+    sales = {y: rows[y].get(SALES) for y in range(first, first + 3)}
+
+    def blockers(start: int, end: int) -> list[dict]:
+        issues = []
+        for y in range(start, end + 1):
+            if sales[y] is None or sales[y] < 0:
+                issues.append(dict(year=y, reason="missing_or_invalid_operating_income"))
+            elif y == start and sales[y] <= 0:
+                issues.append(dict(year=y, reason="nonpositive_base_revenue"))
+        return issues
+
+    comparisons = []
+    for y, ratios in ((first + 1, previous), (first + 2, latest)):
+        issues = blockers(y - 1, y)
+        comparisons.append(dict(
+            prior_year=y - 1, year=y, roe=ratios.get("roe"), growth_blockers=issues,
+            growth=None if issues else _display(Fraction(sales[y], sales[y - 1]) - 1),
+        ))
+    issues = blockers(first, first + 2)
+    slope = cagr = None
+    if not issues:
+        start, middle, end = sales[first], sales[first + 1], sales[first + 2]
+        # With intercept and t = 0, 1, 2, centered t is (-1, 0, 1), Sxx = 2.
+        # The middle observation enters the mean, even though its slope weight is zero.
+        slope = _display(Fraction(3 * (end - start), 2 * (start + middle + end)))
+        with localcontext(Context(prec=80, rounding=ROUND_HALF_UP)):
+            rate = (Decimal(end) / Decimal(start)).sqrt() - 1
+            cagr = format(rate.quantize(Decimal("0.00000001")), "f")
+    return dict(
+        comparisons=comparisons, normalized_ols_slope_per_year=slope,
+        cagr=cagr, trend_blockers=issues,
+    )
+
+
 def diagnostics(rows: Cells, first: int) -> dict:
     """A partial history may explain the individual quantities, never a total score."""
     previous, latest = (_ratios(rows, y) for y in (first + 1, first + 2))
     change = None
     if "roe" in previous.keys() & latest.keys():
         change = _display(100 * (latest["roe"] - previous["roe"]))
+    old = {k: _display(v) for k, v in previous.items()}
+    new = {k: _display(v) for k, v in latest.items()}
     return {
         "roe_change_pp": change,
-        "previous": {k: _display(v) for k, v in previous.items()},
-        "latest": {k: _display(v) for k, v in latest.items()},
+        "previous": old,
+        "latest": new,
+        "annual_revenue": _annual_revenue(rows, first, old, new),
         "year_end_debt_to_assets": _year_end_debt_to_assets(rows, first),
         "cash_coverage": _cash_coverage(rows, first),
     }
+
+
+def has_diagnostic(detail: dict) -> bool:
+    """Explanations for blocked revenue windows alone are not observations."""
+    return any(v for k, v in detail.items() if k != "annual_revenue") or any(
+        item["growth"] is not None for item in detail["annual_revenue"]["comparisons"]
+    )
 
 
 def _cash_coverage(rows: Cells, first: int) -> dict | None:
