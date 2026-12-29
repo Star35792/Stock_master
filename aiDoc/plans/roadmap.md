@@ -28,7 +28,7 @@ P0 已接入东方财富免 Cookie 估值和因子批处理。P0-3 全市场自�
 - 12 只行业 ETF 的[信号](../research/20261228-1229-industry-etf-signals.md)、[对照](../research/20261228-1238-industry-etf-results.md)和[单日相对轮动](../research/20261228-1716-playbook.md)仅供研究。
 - 因子框架含元数据、价量计算与命令行、横截面变换、行业中性化和统计报告。
 - [第一轮研究入口与缺口](../research/20261228-1827-playbook-guide.md)汇总均线、动量、换手、股本、财务、指数回归、振幅与影线。五分钟仅核对归档，计算待可信分钟输入。
-- 第二轮新增[时段拆分](../research/20261228-1841-stock-session-returns.md)、[分钟相关性](../research/20261228-1845-intraday-correlation.md)、[指数分布](../research/20261228-1851-index-distribution.md)、[活动度与均价](../research/20261228-1858-stock-activity.md)、[成交笔数](../research/20261228-1931-trade-size-bounds.md)、[年报营收](../research/20261228-1900-annual-revenue.md)、[行业参与度](../research/20261228-1913-industry-participation.md)、[百日参考价](../research/20261228-1926-stock-reference-price.md)、[发布缺口](../research/20261228-1939-stock-publication-gaps.md)，仅供只读研究。
+- [第二轮研究入口与待补数据](../research/20261228-1943-playbook-round-two.md)涵盖时段拆分、指数与行业、成交均价、年报营收及换手参考价。采集期间可[只查发布缺口](../research/20261228-1939-stock-publication-gaps.md)。分钟与真实成交笔数仍待可信输入。
 - 财务、估值、行业、情绪、资金流、拥挤度、宏观、政策、盈利预期和复合因子首版。
 - 回测、因子选股研究入口、[配对统计](../research/20261228-1344-mixed-pair-report.md)、[全收益对照](../research/20261228-1308-mixed-index.md)、[配股弃权](../research/20261228-1329-mixed-declined-rights.md)与[阻断复验](../research/20261228-1336-mixed-rights-replay.md)、绩效归因、组合构建和下单前风控闭环。
 - 模拟盘订单、成交、账户现金和持仓推演闭环。

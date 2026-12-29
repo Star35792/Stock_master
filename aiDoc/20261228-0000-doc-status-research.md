@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 176 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 177 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -187,3 +187,4 @@ note: >-
 | [`research/20261228-1926-stock-reference-price.md`](research/20261228-1926-stock-reference-price.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1931-trade-size-bounds.md`](research/20261228-1931-trade-size-bounds.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1939-stock-publication-gaps.md`](research/20261228-1939-stock-publication-gaps.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1943-playbook-round-two.md`](research/20261228-1943-playbook-round-two.md) | decision | 2026-12-28 | — | — |
