@@ -332,7 +332,7 @@ API 启动后的日线维护由 `scheduler/auto_data_sync.py` 的后台线程执
 
 **归档股本只读核验**。显式开启 `--review-archived-shares` 后，[采集侧](../../backend/scripts/ingest/eastmoney/valuation_share_evidence.py)独立查验既有单日证据，要求整日未发布、交集收盘完全相等且双向覆盖均达到 95%。[研究侧](../research/20261228-1745-archived-shares.md)仅接收受限股本观察与核验摘要，单列换手代理，不替代已发布结果。晚到观察保持 `pit_verified=false`，无写入和自动晋级路径。
 
-[五分钟样本对账](../research/20261228-1816-intraday-impact.md)由采集侧核对单日请求和归档，只传递回执及日汇总供对账。研究入口使用固定温层逐项核对，不能把一致的原件认作已发布分钟行情。分组均价算法与归档隔离，无原件到指标的通道。
+[五分钟样本对账](../research/20261228-1816-intraday-impact.md)由采集侧核对单日请求和归档，只传递回执及日汇总。研究入口使用固定温层逐项核对，不能把一致的原件认作已发布分钟行情。分组均价和[二十日价量相关性](../research/20261228-1845-intraday-correlation.md)与归档隔离，无原件到指标的通道。
 
 ### A 股公司行为日期补证据边界（2026-10-27）
 

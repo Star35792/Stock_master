@@ -17,11 +17,12 @@ from scripts.research.intraday_volume_impact import interval_ends
 SYMBOL = "601997.SH"
 DAY = date(2025, 5, 30)
 DAYS = sorted(d for i in range(14) if (d := DAY - timedelta(days=i)).weekday() < 5)
+TWENTY = sorted(d for i in range(28) if (d := DAY - timedelta(days=i)).weekday() < 5)
 LAYERS = [Path("pinned/market/daily_bar")]
 
 
 @pytest.fixture
-def db():
+def db(request):
     with duckdb.connect(":memory:") as conn:
         conn.execute("""
             CREATE SCHEMA raw;
@@ -53,7 +54,7 @@ def db():
               SELECT 'SH' exchange, d AS trade_date, true is_open, false is_half_day,
                      lag(d) OVER (ORDER BY d) AS previous_trade_date,
                      lead(d) OVER (ORDER BY d) AS next_trade_date FROM unnest(?) t(d)
-        """, [DAYS])
+        """, [getattr(request, "param", DAYS)])
         conn.execute("""
             CREATE TABLE bars AS
               SELECT symbol, security_type, trade_date, 'none' adjust_type, 9.00 AS open,
@@ -287,7 +288,7 @@ def test_multiple_revisions_and_missing_calendar_are_not_silently_resolved(db):
     assert stock["missing_archive"] == DAYS[1:-1]
 
 
-def test_cli_only_reads_evidence_and_does_not_misreport_lock_contention(db, monkeypatch, capsys):
+def _memory_cli(db, monkeypatch):
     calls = []
 
     def connect(path, **kwargs):
@@ -298,6 +299,11 @@ def test_cli_only_reads_evidence_and_does_not_misreport_lock_contention(db, monk
     monkeypatch.setattr(coverage, "checked_release", lambda *args: "pinned")
     monkeypatch.setattr(coverage, "daily_bar_layers", lambda *args: LAYERS)
     monkeypatch.setattr(coverage, "duckdb", SimpleNamespace(connect=connect, Error=duckdb.Error))
+    return calls
+
+
+def test_cli_only_reads_evidence_and_does_not_misreport_lock_contention(db, monkeypatch, capsys):
+    calls = _memory_cli(db, monkeypatch)
     args = ["--as-of", str(DAY), "--symbol", SYMBOL]
     assert coverage.main(args) == 0
     result = json.loads(capsys.readouterr().out)
@@ -312,3 +318,88 @@ def test_cli_only_reads_evidence_and_does_not_misreport_lock_contention(db, monk
     output = capsys.readouterr().out
     assert "private path" not in output and "missing_archive" not in output
     assert json.loads(output)["status"] == "blocked"
+
+
+@pytest.mark.parametrize("db", [TWENTY], indirect=True)
+def test_twenty_day_cli_checks_all_receipts_but_never_calculates_a_factor(db, monkeypatch, capsys):
+    calls = _memory_cli(db, monkeypatch)
+    args = ["--as-of", str(DAY), "--symbol", SYMBOL, "--release-tag", "pinned"]
+
+    def invoke(*extra):
+        assert coverage.main([*args, *extra]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    for batch, d in enumerate(DAYS, 11):
+        add(db, d, batch=batch)
+    old = invoke()
+    assert old == invoke("--sessions", "10")
+    assert old["required_sessions"] == 10 and old["status"] == "matched"
+    longer = invoke("--sessions", "20")
+    assert longer["required_sessions"] == 20 and longer["calendar_shortfall"] == 0
+    assert longer["status"] == "incomplete"
+    incomplete, = longer["results"]
+    assert incomplete["matched_dates"] == list(map(str, DAYS))
+    assert incomplete["missing_archive"] == list(map(str, TWENTY[:10]))
+    for batch, d in enumerate(TWENTY[:10], 1):
+        add(db, d, batch=batch)
+    full = invoke("--sessions", "20")
+    assert full["status"] == "matched" and full["evidence_only"] and full["research_only"]
+    assert not full["minute_data_published"] and not full["execution_eligible"]
+    assert not full["pit_verified"] and full["intervals_per_day"] == 48
+    assert full["collection_entry"] == "scripts.ingest.collect_baostock_execution_evidence"
+    assert full["frequency"] == "5" and full["release"] == "pinned"
+    stock, = full["results"]
+    assert stock["matched_dates"] == list(map(str, TWENTY)) and len(stock["sessions"]) == 20
+    assert not stock["missing_archive"] and not stock["reconcile_dates"]
+    assert stock["inputs_sha256"] != incomplete["inputs_sha256"]
+    assert invoke() == old  # Earlier receipts are outside the unchanged ten-session request.
+    assert len(calls) == 10 and all(opts["read_only"] for _, opts in calls[::2])
+    for key in ("pearson", "slope_per_session", "high_impact", "raw_payload", "request_params"):
+        assert key not in json.dumps(full)
+
+
+def test_twenty_day_short_calendar_never_counts_unknown_days_as_missing_archives(db, monkeypatch):
+    _memory_cli(db, monkeypatch)
+    for batch, day in enumerate(DAYS, 1):
+        add(db, day, batch=batch)
+    short, = coverage.read(DAY, [SYMBOL])["results"]
+    report20 = coverage.read(DAY, [SYMBOL], sessions=20)
+    longer, = report20["results"]
+    assert report20["calendar_shortfall"] == 10 and report20["status"] == "incomplete"
+    assert longer["matched_dates"] == DAYS and not longer["missing_archive"]
+    assert short["inputs_sha256"] != longer["inputs_sha256"]
+
+
+def test_inventory_accepts_twenty_days_and_rejects_twenty_one_before_query(db):
+    calendar = {d: interval_ends(d) for d in TWENTY}
+    assert len(archive.inspect(db, [SYMBOL], calendar)) == 20
+    extra = DAY + timedelta(days=3)
+    calendar[extra] = interval_ends(extra)
+    with pytest.raises(archive.Invalid, match="invalid_minute_scope"):
+        archive.inspect(None, [SYMBOL], calendar)
+
+
+@pytest.mark.parametrize("count", [0, 9, 11, 19, 21, True, 20.0])
+def test_window_size_is_not_a_tunable_parameter(count):
+    with pytest.raises(market.InputIssue, match="expected_ten_or_twenty_sessions"):
+        coverage.read(DAY, [SYMBOL], sessions=count)
+    with pytest.raises(SystemExit) as error:
+        coverage.main(["--as-of", str(DAY), "--symbol", SYMBOL, "--sessions", str(count)])
+    assert error.value.code == 2
+
+
+def test_twenty_day_locked_database_reports_scope_and_preserves_the_collection_pointer(
+    db, monkeypatch, capsys,
+):
+    _memory_cli(db, monkeypatch)
+
+    def busy(*args, **kwargs):
+        raise duckdb.IOException("private path")
+
+    monkeypatch.setattr(coverage.duckdb, "connect", busy)
+    assert coverage.main(["--as-of", str(DAY), "--symbol", SYMBOL, "--sessions", "20"]) == 1
+    text = capsys.readouterr().out
+    payload = json.loads(text)
+    assert payload["status"] == "blocked" and payload["required_sessions"] == 20
+    assert payload["collection_entry"] == coverage.SCOPE["collection_entry"]
+    assert not payload["results"] and "private path" not in text and "missing_archive" not in text

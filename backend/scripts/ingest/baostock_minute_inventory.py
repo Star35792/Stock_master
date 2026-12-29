@@ -194,7 +194,7 @@ def _inspect(symbol, day, ends, receipt, params, data):
 
 def inspect(db, names: list[str], calendar: dict[date, tuple[datetime, ...]]) -> dict:
     """Return receipt metadata and day aggregates for reconciliation only."""
-    if (not 1 <= len(names) <= 8 or len(set(names)) != len(names) or not 1 <= len(calendar) <= 10
+    if (not 1 <= len(names) <= 8 or len(set(names)) != len(names) or not 1 <= len(calendar) <= 20
             or any(len(ends) != 48 for ends in calendar.values())):
         raise Invalid("invalid_minute_scope")
     groups = _group(db, names, list(calendar))

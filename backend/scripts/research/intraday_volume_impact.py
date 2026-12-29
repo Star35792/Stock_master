@@ -18,6 +18,7 @@ from app.utils.trading_session import SHANGHAI, session_settle_at
 from scripts.ingest.price_volume_bounds import feasible_prints
 
 SESSION_COUNT = 10
+CORRELATION_SESSIONS = 20
 BARS_PER_SESSION = 48
 TARGET = Fraction(1, 5)
 
@@ -162,24 +163,24 @@ def _compare(rows: list[_Units]) -> dict:
     raise ArithmeticError("unreachable_volume_target")
 
 
-def diagnose(
-    *, sessions: Sequence[date], bars: Sequence[MinuteBar], anchors: Sequence[DailyAnchor],
-    as_of: datetime,
-) -> dict:
-    """Compare exactly ten consecutive sessions supplied in chronological order.
+def _validated_window(
+    count: int, *, sessions: Sequence[date], bars: Sequence[MinuteBar],
+    anchors: Sequence[DailyAnchor], as_of: datetime,
+) -> tuple[list[list[_Units]], dict]:
+    """Validate full sessions and their independently supplied daily anchors.
 
     as_of is the audit time, possibly much later than the last session.
     observed_after_window flags observations after that session's settlement.
     Each feed must be internally consistent. Their providers can differ.
     """
-    if (len(sessions) != SESSION_COUNT or any(type(d) is not date or d.weekday() >= 5
-                                             for d in sessions)
+    if (count not in (SESSION_COUNT, CORRELATION_SESSIONS) or len(sessions) != count
+            or any(type(d) is not date or d.weekday() >= 5 for d in sessions)
             or tuple(sessions) != tuple(sorted(set(sessions)))):
         raise ValueError("invalid_exchange_sessions")
     settled = session_settle_at(sessions[-1])
     if not _local(as_of) or as_of < settled:
         raise ValueError("invalid_or_unsettled_as_of")
-    if (len(anchors) != SESSION_COUNT or len(bars) != SESSION_COUNT * BARS_PER_SESSION
+    if (len(anchors) != count or len(bars) != count * BARS_PER_SESSION
             or not all(type(a) is DailyAnchor for a in anchors)
             or not all(type(b) is MinuteBar for b in bars)):
         raise ValueError("incomplete_or_invalid_inputs")
@@ -208,15 +209,28 @@ def diagnose(
             rows.append(_units(bar, minute_id, end, as_of))
         if _aggregate(rows) != daily:
             raise ValueError("daily_anchor_mismatch")
-        validated.extend(rows)
+        validated.append(rows)
     latest = max(row.observed_at for row in (*bars, *anchors))
+    return validated, dict(
+        symbol=first.symbol, minute_source_name=bars[0].source_name,
+        anchor_source_name=first.source_name, price_segment=first.price_segment,
+        window_settled_at=settled, latest_observed_at=latest,
+        observed_after_window=latest > settled, start=sessions[0], end=sessions[-1], as_of=as_of,
+    )
+
+
+def diagnose(
+    *, sessions: Sequence[date], bars: Sequence[MinuteBar], anchors: Sequence[DailyAnchor],
+    as_of: datetime,
+) -> dict:
+    """Compare exactly ten consecutive sessions supplied in chronological order."""
+    groups, scope = _validated_window(
+        SESSION_COUNT, sessions=sessions, bars=bars, anchors=anchors, as_of=as_of,
+    )
     return dict(
         version="intraday_volume_impact_v1", research_only=True, diagnostic_only=True,
         pit_verified=False,
         execution_eligible=False, participant_identity_inferred=False,
-        allocation="pro_rata_interpolation_within_equal_scores", symbol=first.symbol,
-        minute_source_name=bars[0].source_name, anchor_source_name=first.source_name,
-        price_segment=first.price_segment, window_settled_at=settled,
-        latest_observed_at=latest, observed_after_window=latest > settled,
-        start=sessions[0], end=sessions[-1], as_of=as_of, **_compare(validated),
+        allocation="pro_rata_interpolation_within_equal_scores", **scope,
+        **_compare([row for day in groups for row in day]),
     )

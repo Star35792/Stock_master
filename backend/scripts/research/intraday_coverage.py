@@ -1,4 +1,4 @@
-"""Reconcile ten daily anchors with archived five-minute evidence, without calculating a factor."""
+"""Reconcile 10 or 20 daily anchors with archived five-minute evidence. No factor calculation."""
 
 import argparse
 import json
@@ -15,9 +15,15 @@ from app.utils.trading_session import SHANGHAI, session_settle_at
 from scripts.ingest import baostock_minute_inventory as archive
 from scripts.research import stock_candle_snapshot as prices, stock_path_snapshot as market
 from scripts.research.daily_bar_inventory import daily_bar_layers
-from scripts.research.intraday_volume_impact import BARS_PER_SESSION, SESSION_COUNT, interval_ends
+from scripts.research.intraday_volume_impact import (
+    BARS_PER_SESSION,
+    CORRELATION_SESSIONS,
+    SESSION_COUNT,
+    interval_ends,
+)
 from scripts.research.stock_candles import _invalid
 
+WINDOWS = (SESSION_COUNT, CORRELATION_SESSIONS)
 SCOPE = dict(
     version="five_minute_coverage_v1", research_only=True, pit_verified=False,
     execution_eligible=False, minute_data_published=False, evidence_only=True,
@@ -27,29 +33,18 @@ SCOPE = dict(
 )
 
 
+def _scope(sessions: int) -> dict:
+    if type(sessions) is not int or sessions not in WINDOWS:
+        raise market.InputIssue("expected_ten_or_twenty_sessions")
+    return dict(SCOPE, required_sessions=sessions)
+
+
 def _calendar(db, ref):
-    """Check the full-day assumption and any explicit exchange adjacency links."""
-    venues = sorted({"SH", *(s[-2:] for s in ref.symbols)})
-    records = db.execute("""
-        SELECT exchange, trade_date, is_open, is_half_day, previous_trade_date, next_trade_date
-        FROM market.trading_calendar
-        WHERE exchange IN (SELECT unnest(?)) AND trade_date IN (SELECT unnest(?))
-    """, [venues, ref.days]).fetchall()
-    dates = {(venue, d) for venue, d, *_ in records}
-    if len(dates) != len(records) or len(dates) != len(venues) * len(ref.days):
-        raise market.InputIssue("ambiguous_calendar")
-    for _, day, is_open, half, prior, following in records:
-        i = ref.days.index(day)
-        if (day.weekday() >= 5 or is_open is not True or half is not False
-                or (prior is not None and (prior >= day or prior.weekday() >= 5
-                                            or (i and prior != ref.days[i-1])))
-                or (following is not None and (following <= day or following.weekday() >= 5
-                    or (i+1 < len(ref.days) and following != ref.days[i+1])))):
-            raise market.InputIssue("inconsistent_full_day_calendar")
+    prices.check_full_days(db, ref)
     return {d: interval_ends(d) for d in ref.days}
 
 
-def _stock(ref, bars, ids, receipts, symbol, release):
+def _stock(ref, bars, ids, receipts, symbol, release, scope):
     life = ref.lifetimes.get(symbol)
     missing, matches, reconcile, daily_gaps, actions_in_window = [], [], [], [], []
     sessions, inputs, sources = [], [], set()
@@ -89,33 +84,39 @@ def _stock(ref, bars, ids, receipts, symbol, release):
         inputs.append((day, layer, quotes, statuses, actions, entry))
     # A missing record is distinct from a failed request, a suspended day or a mismatch.
     state = "reconcile" if reconcile or daily_gaps or actions_in_window or len(sources) > 1 else (
-        "incomplete" if missing or len(ref.days) != SESSION_COUNT else "matched"
+        "incomplete" if missing or len(ref.days) != scope["required_sessions"] else "matched"
     )
     return dict(
         symbol=symbol, status=state, missing_archive=missing, reconcile_dates=reconcile,
         daily_sources=sorted(sources), mixed_daily_sources=len(sources) > 1,
         daily_gap_dates=daily_gaps, scale_break_dates=actions_in_window,
         matched_dates=matches, sessions=sessions,
-        inputs_sha256=market._digest([SCOPE, release, symbol, life, inputs]),
+        inputs_sha256=market._digest([scope, release, symbol, life, inputs]),
     )
 
 
-def review(db, ref, layers, receipts, release):
+def review(db, ref, layers, receipts, release, *, sessions: int = SESSION_COUNT):
+    scope = _scope(sessions)
+    if not 1 <= len(ref.days) <= sessions:
+        raise market.InputIssue("invalid_calendar_length")
     bars = prices._prices(db, ref, layers)
     ids = Counter(
         quote.bar.raw_id for _, quotes in bars.values() for quote in quotes
         if type(quote.bar.raw_id) is int and quote.bar.raw_id > 0
     )
-    results = [_stock(ref, bars, ids, receipts, name, release) for name in ref.symbols]
+    results = [_stock(ref, bars, ids, receipts, name, release, scope) for name in ref.symbols]
     states = {r["status"] for r in results}
     return dict(
-        **SCOPE, as_of=ref.days[-1], release=release, start=ref.days[0],
+        **scope, as_of=ref.days[-1], release=release, start=ref.days[0],
         status=states.pop() if len(states) == 1 else "partial", results=results,
-        calendar_sha256=market._digest(ref.days), calendar_shortfall=SESSION_COUNT-len(ref.days),
+        calendar_sha256=market._digest(ref.days), calendar_shortfall=sessions-len(ref.days),
     )
 
 
-def read(as_of: date, symbols: list[str], release: str | None = None):
+def read(
+    as_of: date, symbols: list[str], release: str | None = None, *, sessions: int = SESSION_COUNT,
+):
+    _scope(sessions)
     if type(as_of) is not date or datetime.now(SHANGHAI) < session_settle_at(as_of):
         raise market.InputIssue("session_not_settled")
     names = market._names(symbols)
@@ -133,7 +134,7 @@ def read(as_of: date, symbols: list[str], release: str | None = None):
         str(settings.metadata_db_path), read_only=True, config=prices.LIMITS,
     ) as control:
         control.execute("BEGIN TRANSACTION")
-        ref = market.reference(control, as_of, names, history=SESSION_COUNT)
+        ref = market.reference(control, as_of, names, history=sessions)
         calendar = _calendar(control, ref)
         try:
             receipts = archive.inspect(control, names, calendar)
@@ -141,7 +142,7 @@ def read(as_of: date, symbols: list[str], release: str | None = None):
             raise market.InputIssue("minute_inventory_unavailable") from exc
         control.execute("COMMIT")
     with duckdb.connect(":memory:", config=prices.LIMITS) as db:
-        return review(db, ref, layers, receipts, tag)
+        return review(db, ref, layers, receipts, tag, sessions=sessions)
 
 
 def main(argv=None) -> int:
@@ -149,12 +150,13 @@ def main(argv=None) -> int:
     parser.add_argument("--as-of", required=True, type=date.fromisoformat)
     parser.add_argument("--symbol", required=True, action="append")
     parser.add_argument("--release-tag")
+    parser.add_argument("--sessions", type=int, choices=WINDOWS, default=SESSION_COUNT)
     args = parser.parse_args(argv)
     try:
-        report = read(args.as_of, args.symbol, args.release_tag)
+        report = read(args.as_of, args.symbol, args.release_tag, sessions=args.sessions)
     except (duckdb.Error, OSError, ValueError, DecimalException) as exc:
         report = dict(
-            **SCOPE, as_of=args.as_of, status="blocked", results=[],
+            **_scope(args.sessions), as_of=args.as_of, status="blocked", results=[],
             reason=str(exc) if isinstance(exc, market.InputIssue) else type(exc).__name__,
         )
     print(json.dumps(report, sort_keys=True, default=str, allow_nan=False))
