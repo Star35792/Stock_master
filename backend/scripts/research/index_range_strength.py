@@ -29,6 +29,7 @@ from scripts.research.daily_bar_inventory import daily_bar_layers
 VERSION = "index_range_strength_v1"
 WINDOW, PRIOR = 18, 600
 HISTORY = WINDOW + PRIOR
+POINT_SCALE = 10_000
 CSI = {"000300.SH", "000905.SH", "000852.SH"}
 INDICES = CSI | {
     "000001.SH", "000010.SH", "000016.SH", "000688.SH",
@@ -58,13 +59,16 @@ class Reference(NamedTuple):
     calendar_issues: list[date]
     security: list[tuple]
     statuses: dict
+    calendar_digest: str | None = None
 
 
-def _reference(db, names, end):
+def _reference(db, names, end, *, history: int = HISTORY, check_calendar=None):
+    if type(history) is not int or not 1 <= history <= HISTORY:
+        raise InputIssue("invalid_history")
     exchanges = {s[-2:] for s in names}
     if CSI.intersection(names):
         exchanges.update(("SH", "SZ"))
-    calendars = {e: Counter(open_days(db, end, e, HISTORY)) for e in exchanges}
+    calendars = {e: Counter(open_days(db, end, e, history)) for e in exchanges}
     registry, events = defaultdict(list), defaultdict(list)
     for symbol, *identity in db.execute("""
         SELECT symbol, security_type, exchange, currency, list_date, delist_date
@@ -83,16 +87,22 @@ def _reference(db, names, end):
         ORDER BY ALL
     """, [sessions, names, end, sessions[0], sessions[0]]).fetchall():
         events[symbol, day].append(event)
-    refs = {}
+    refs, checks = {}, {}
     for symbol in names:
         venues = ("SH", "SZ") if symbol in CSI else (symbol[-2:],)
-        days = sorted(set().union(*(calendars[e] for e in venues)))[-HISTORY:]
+        days = sorted(set().union(*(calendars[e] for e in venues)))[-history:]
         if not days or days[-1] != end:
             refs[symbol] = Reference([], [end], registry[symbol], {})
             continue
-        issues = [d for d in days if any(calendars[e][d] != 1 for e in venues)]
+        issues = {d for d in days if any(calendars[e][d] != 1 for e in venues)}
+        digest = None
+        if check_calendar is not None:
+            if venues not in checks:
+                checks[venues] = check_calendar(db, venues, days)
+            conflicts, digest = checks[venues]
+            issues.update(conflicts)
         statuses = {d: events[symbol, d] for d in days if (symbol, d) in events}
-        refs[symbol] = Reference(days, issues, registry[symbol], statuses)
+        refs[symbol] = Reference(days, sorted(issues), registry[symbol], statuses, digest)
     return refs
 
 
@@ -147,10 +157,19 @@ def _ticks(value):
     if (type(value) is not Decimal or not value.is_finite() or not 0 < value < 10**14
             or value.as_tuple().exponent < -4):
         raise InputIssue("invalid_price")
-    return int(Fraction(value) * 10_000)
+    return int(Fraction(value) * POINT_SCALE)
 
 
-def _point(rows, events, ids):
+class OHLC(NamedTuple):
+    """Complete unadjusted bar in integer 1/10000 index points."""
+
+    open: int
+    high: int
+    low: int
+    close: int
+
+
+def _point(rows, events, ids) -> OHLC:
     if any(e[0] == "suspended" for e in events):
         raise InputIssue("suspended")
     if any(e[0] != "normal" or not isinstance(e[1], str) or not e[1].strip() for e in events):
@@ -170,7 +189,7 @@ def _point(rows, events, ids):
     opening, high, low, close = map(_ticks, (bar.open, bar.high, bar.low, bar.close))
     if not low <= opening <= high or not low <= close <= high:
         raise InputIssue("inconsistent_ohlc")
-    return low, high
+    return OHLC(opening, high, low, close)
 
 
 def _fit(points) -> tuple[Fraction, Fraction]:
@@ -210,25 +229,27 @@ def _statistics(current, prior):
         return result, None
 
 
-def _scope(main_market, release):
+def _scope(main_market, release, *, version=VERSION):
     return dict(
-        version=VERSION, origin="main_market" if main_market else "warm_release",
+        version=version, origin="main_market" if main_market else "warm_release",
         table="market.daily_bar", release=release, research_only=True, diagnostic_only=True,
         pit_verified=False, execution_eligible=False,
     )
 
 
-def _results(refs, prices, scope):
+def _results(refs, prices, scope, *, history=HISTORY, describe=None):
     # selected_raw_id identifies one raw row across all symbols. Count only
     # winning layers, without querying or hashing any underlying raw payload.
     ids = Counter(
         bar.raw_id for observations in prices.values() for _, rows in observations.values()
         for bar in rows if type(bar.raw_id) is int and bar.raw_id > 0
     )
-    return [_result(s, refs[s], prices[s], scope, ids) for s in refs]
+    return [
+        _result(s, refs[s], prices[s], scope, ids, history, describe or _strength) for s in refs
+    ]
 
 
-def _result(symbol, ref, prices, scope, ids):
+def _result(symbol, ref, prices, scope, ids, history, describe):
     days = ref.days
     reused = sorted({
         (bar.raw_id, ids[bar.raw_id]) for _, rows in prices.values() for bar in rows
@@ -236,14 +257,14 @@ def _result(symbol, ref, prices, scope, ids):
     })
     conflict_digest = _digest(reused) if reused else None
     evidence = _digest([
-        scope, symbol, days, ref.calendar_issues, ref.security,
+        scope, symbol, ref.calendar_digest or days, ref.calendar_issues, ref.security,
         sorted(ref.statuses.items()), sorted(prices.items()), conflict_digest,
     ])
     base = dict(
-        symbol=symbol, inputs_sha256=evidence, calendar_sha256=_digest(days),
+        symbol=symbol, inputs_sha256=evidence, calendar_sha256=ref.calendar_digest or _digest(days),
         reused_raw_id_count=len(reused), reused_raw_ids_sha256=conflict_digest,
         start=days[0] if days else None,
-        calendar_sessions_missing=HISTORY-len(days),
+        calendar_sessions_missing=history-len(days),
     )
     if not days:
         return dict(**base, status="blocked", reason="not_an_open_session")
@@ -251,7 +272,7 @@ def _result(symbol, ref, prices, scope, ids):
         return dict(**base, status="blocked", reason="unconfirmed_index_identity")
     listed, delisted = ref.security[0][3:]
     gaps, sources, layers = defaultdict(list), Counter(), Counter()
-    run, slopes, current = [], [], None
+    points = []
     sessions = set(days)
     for day in sorted(sessions | prices.keys()):
         layer, rows = prices.get(day, (None, []))
@@ -265,14 +286,28 @@ def _result(symbol, ref, prices, scope, ids):
             point = _point(rows, ref.statuses.get(day, []), ids)
         except InputIssue as exc:
             gaps[str(exc)].append(day)
-            run.clear()
-            if day != days[-1]:
-                slopes.clear()
+            points.append((day, None))
             continue
         sources[rows[0].source] += 1
         if layer is not None:
             layers[layer] += 1
-        run.append(point)
+        points.append((day, point))
+    metrics = describe(days, points, gaps)
+    return dict(
+        **base, **metrics, gaps=dict(gaps), accepted_sources=dict(sources),
+        accepted_layers=dict(layers),
+    )
+
+
+def _strength(days, points, gaps):
+    run, slopes, current = [], [], None
+    for day, point in points:
+        if point is None:
+            run.clear()
+            if day != days[-1]:
+                slopes.clear()
+            continue
+        run.append((point.low, point.high))
         if len(run) < WINDOW:
             continue
         try:
@@ -288,9 +323,8 @@ def _result(symbol, ref, prices, scope, ids):
             slopes.append(fit[0])
     stats, reason = _statistics(current, slopes)
     return dict(
-        **base, **stats, status="ok" if not reason else "partial" if current else "blocked",
-        z_blocker=reason, gaps=dict(gaps), accepted_sources=dict(sources),
-        accepted_layers=dict(layers), consecutive_prices=len(run),
+        **stats, status="ok" if not reason else "partial" if current else "blocked",
+        z_blocker=reason, consecutive_prices=len(run),
         consecutive_prior_slopes=len(slopes), prior_slope_shortfall=PRIOR-len(slopes),
         current_window_start=days[-WINDOW] if len(days) >= WINDOW else None,
         current_window_price_shortfall=max(0, WINDOW-len(run)),
@@ -299,9 +333,8 @@ def _result(symbol, ref, prices, scope, ids):
     )
 
 
-def read(
-    as_of: date, symbols: list[str], release: str | None = None, *, main_market: bool = False,
-) -> dict:
+def _read(as_of, symbols, release, *, main_market, history, version, describe, check_calendar=None):
+    """Read one settled, bounded price origin and apply a per-index description."""
     names = _names(symbols)
     if type(as_of) is not date or datetime.now(SHANGHAI) < session_settle_at(as_of):
         raise InputIssue("session_not_settled")
@@ -319,26 +352,38 @@ def read(
             raise InputIssue("invalid_daily_bar_inventory") from exc
     with duckdb.connect(str(settings.metadata_db_path), read_only=True, config=LIMITS) as control:
         control.execute("BEGIN TRANSACTION")
-        refs = _reference(control, names, as_of)
+        refs = _reference(control, names, as_of, history=history, check_calendar=check_calendar)
         if main_market:
             prices = _prices(control, None, refs)
         control.execute("COMMIT")
     if not main_market:
         with duckdb.connect(":memory:", config=LIMITS) as warm:
             prices = _prices(warm, folders, refs)
-    scope = _scope(main_market, tag)
-    results = _results(refs, prices, scope)
+    scope = _scope(main_market, tag, version=version)
+    results = _results(refs, prices, scope, history=history, describe=describe)
     states = {row["status"] for row in results}
     return dict(
         **scope, status=states.pop() if len(states) == 1 else "partial", as_of=as_of,
         layers=[f.parent.parent.name for f in folders],
-        security_type="index", adjust_type="none", window=WINDOW, required_sessions=HISTORY,
-        prior_slopes_required=PRIOR, prior_excludes_current=True, sample_ddof=1, results=results,
+        security_type="index", adjust_type="none", required_sessions=history, results=results,
     )
 
 
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+def read(
+    as_of: date, symbols: list[str], release: str | None = None, *, main_market: bool = False,
+) -> dict:
+    report = _read(
+        as_of, symbols, release, main_market=main_market, history=HISTORY,
+        version=VERSION, describe=_strength,
+    )
+    return dict(
+        **report, window=WINDOW, prior_slopes_required=PRIOR, prior_excludes_current=True,
+        sample_ddof=1,
+    )
+
+
+def _cli(argv, *, description, reader, version) -> int:
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--as-of", required=True, type=date.fromisoformat)
     parser.add_argument("--symbol", action="append", type=str.upper, choices=sorted(INDICES))
     origin = parser.add_mutually_exclusive_group()
@@ -349,15 +394,20 @@ def main(argv=None) -> int:
     )
     args = parser.parse_args(argv)
     try:
-        report = read(args.as_of, args.symbol or ["000300.SH"], args.release_tag,
-                      main_market=args.main_market)
+        report = reader(args.as_of, args.symbol or ["000300.SH"], args.release_tag,
+                        main_market=args.main_market)
     except (duckdb.Error, OSError, ValueError, DecimalException) as exc:
         report = dict(
-            **_scope(args.main_market, None), status="blocked", as_of=args.as_of, results=[],
+            **_scope(args.main_market, None, version=version),
+            status="blocked", as_of=args.as_of, results=[],
             reason=str(exc) if isinstance(exc, InputIssue) else type(exc).__name__,
         )
     print(json.dumps(report, default=str, sort_keys=True, allow_nan=False))
     return int(report["status"] == "blocked")
+
+
+def main(argv=None) -> int:
+    return _cli(argv, description=__doc__, reader=read, version=VERSION)
 
 
 if __name__ == "__main__":
