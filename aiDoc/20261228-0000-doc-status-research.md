@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 158 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 188 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -169,3 +169,33 @@ note: >-
 | [`research/20261228-1054-training-ic-v2-implementation-and-replay.md`](research/20261228-1054-training-ic-v2-implementation-and-replay.md) | evidence | 2026-12-28 | — | training_ic_v2 选参口径落地（独立复核 B1/B2/B3）与门槛拒绝 30% 回退（B4）的实现、 契约测试与 recent 时段三组同驱动实跑对照。v1 逐字节冻结；产物仍 research_only， 不构成晋级依据。 |
 | [`research/20261228-1229-industry-etf-signals.md`](research/20261228-1229-industry-etf-signals.md) | evidence | 2026-12-28 | — | 沪市固定行业 ETF 样本的收盘指标和推算价带。只供事后研究。 未核准逐日官方价带、账户成交或历史时点选样。 |
 | [`research/20261228-1532-personal-mixed-costs.md`](research/20261228-1532-personal-mixed-costs.md) | decision | 2026-12-28 | — | 五万元研究账户按用户提供的双资产佣金重放。历史回测不改写，现行费用假设以此为准。非券商公开报价。 |
+| [`research/20261228-1716-playbook.md`](research/20261228-1716-playbook.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1726-stock-path.md`](research/20261228-1726-stock-path.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1731-annual-quality.md`](research/20261228-1731-annual-quality.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1745-archived-shares.md`](research/20261228-1745-archived-shares.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1756-index-range.md`](research/20261228-1756-index-range.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1806-stock-candles.md`](research/20261228-1806-stock-candles.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1809-annual-leverage.md`](research/20261228-1809-annual-leverage.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1816-intraday-impact.md`](research/20261228-1816-intraday-impact.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1827-playbook-guide.md`](research/20261228-1827-playbook-guide.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1841-stock-session-returns.md`](research/20261228-1841-stock-session-returns.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1845-intraday-correlation.md`](research/20261228-1845-intraday-correlation.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1851-index-distribution.md`](research/20261228-1851-index-distribution.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1900-annual-revenue.md`](research/20261228-1900-annual-revenue.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1913-industry-participation.md`](research/20261228-1913-industry-participation.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1921-valuation-layers.md`](research/20261228-1921-valuation-layers.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1926-stock-reference-price.md`](research/20261228-1926-stock-reference-price.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1931-trade-size-bounds.md`](research/20261228-1931-trade-size-bounds.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1939-stock-publication-gaps.md`](research/20261228-1939-stock-publication-gaps.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1943-playbook-round-two.md`](research/20261228-1943-playbook-round-two.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-1958-stock-peer-volatility.md`](research/20261228-1958-stock-peer-volatility.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-2002-intraday-noise.md`](research/20261228-2002-intraday-noise.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-2005-stock-peer-network.md`](research/20261228-2005-stock-peer-network.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-2015-stock-peer-dispersion.md`](research/20261228-2015-stock-peer-dispersion.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-2020-index-trend.md`](research/20261228-2020-index-trend.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-2023-fund-overweight.md`](research/20261228-2023-fund-overweight.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-2029-stock-peer-turnover.md`](research/20261228-2029-stock-peer-turnover.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-2036-etf-activity.md`](research/20261228-2036-etf-activity.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-2045-ratio-precision.md`](research/20261228-2045-ratio-precision.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-2051-turnover-distribution.md`](research/20261228-2051-turnover-distribution.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-2055-playbook-round-three.md`](research/20261228-2055-playbook-round-three.md) | index | 2026-12-28 | — | — |

@@ -9,16 +9,16 @@ note: >-
 
 按状态查找记录，引用前核对原文的日期、适用范围和[引用规则](#如何引用)。
 
-## 现行有效 `status: current`（199 份）
+## 现行有效 `status: current`（229 份）
 
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（41 份）
-- [现行文档 · 研究](20261228-0000-doc-status-research.md)（158 份）
+- [现行文档 · 研究](20261228-0000-doc-status-research.md)（188 份）
 
 ## 一次性快照 `status: snapshot`（150 份）
 
 - [一次性快照 · 回测、实验和清单](20261228-1417-doc-status-snapshots.md)（150 份）
 
-## 部分被取代 `status: partially_superseded`（47 份）
+## 部分被取代 `status: partially_superseded`（48 份）
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -66,6 +66,7 @@ note: >-
 | [`research/20261228-1205-cash-trading-rules.md`](research/20261228-1205-cash-trading-rules.md) | decision | 2026-12-28 | [`research/20261228-1532-personal-mixed-costs.md`](research/20261228-1532-personal-mixed-costs.md) | 仅五万元账户佣金假设更新。交易与其他费用规则沿用。 |
 | [`research/20261228-1525-mixed-three-way-plan.md`](research/20261228-1525-mixed-three-way-plan.md) | plan | 2026-12-28 | [`research/20261228-1532-personal-mixed-costs.md`](research/20261228-1532-personal-mixed-costs.md) | 仅主费表更新，原组别和判定保持不变。 |
 | [`research/20261228-1600-tiered-provisional-status-scenario.md`](research/20261228-1600-tiered-provisional-status-scenario.md) | evidence | 2026-12-28 | — | 仅推导价带版本由 v2 接替。下述状态逻辑和 v1 历史实跑记录保留。 分层 provisional 状态执行场景（tiered_provisional_status_v1）的定义、契约测试、金融专家 独立复核与 recent 时段实跑。实跑结论：该时段的 unknown 全部来自整段无观察的证券， 场景按设计零提级，tiered 与 adjacent 逐项相同；stored→adjacent 差距来自参考价而非状态。 产物 research_only，不构成晋级依据。 |
+| [`research/20261228-1858-stock-activity.md`](research/20261228-1858-stock-activity.md) | decision | 2026-12-28 | — | — |
 | [`strategy/20260922-1314-price-value-margin-strategy.md`](strategy/20260922-1314-price-value-margin-strategy.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
 | [`strategy/20261227-2359-price-value-v1-v2.md`](strategy/20261227-2359-price-value-v1-v2.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
 | [`strategy/20261227-2359-price-value-v3.md`](strategy/20261227-2359-price-value-v3.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
@@ -76,7 +77,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 397 份带时间戳文档，不含自动生成的索引页。
+合计 428 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
