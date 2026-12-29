@@ -501,6 +501,9 @@ def _run(args: argparse.Namespace) -> int:
     slim_path: Path | None = None
     published = False
     try:
+        if source_con.execute("SELECT 1 FROM duckdb_views() WHERE NOT internal").fetchone():
+            logger.error("Rebuild would discard views. Use parquet_control_plane instead.")
+            return 1
         original_size = db_path.stat().st_size
         logger.info("Original DB size: %.2f MiB", original_size / 1024 / 1024)
 

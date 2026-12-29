@@ -27,6 +27,7 @@
 - 第三阶段`agent_execution.py`在原会话JSON保存有界执行检查点，`agent_permissions.py`在执行适配器和后台重检持久授权；每次I/O前CAS claim，解锁调用后重读合并。写提案绑定计划/步骤/参数/预检/代码/期限，批准与逐项写确认分开，默认写关闭。原任务与研究结果仍由原库承载；未知结果不重放，见[阶段3决定](../plans/20261119-1457-agent-permissions-and-execution.md)。
 
 - 主 DuckDB（`backend/data/stock_master.duckdb`）保存市场、因子、组合、风控、模拟推演与业务控制面事实；独立研究 DuckDB 保存策略产物，两个 SQLite 分别保存手工持仓账本和智能体状态，本地 Parquet 保存温层历史及 curated 数据集。四库与 `warm/` 物理上都在 `backend/data/`：`settings` 里的 `data/...` 默认值是相对当前工作目录解析的，因此任务必须从 `backend/` 启动；从仓库根运行会另建一套 `data/` 与另一把同名写锁文件，两把锁互不相识。回测与因子研究的**读**路径可以直接读温层 Parquet（`research_read_source=warm`），**写路径始终只走 ORM**；温层连接不 ATTACH 控制面文件（`attach_control=False`），公司行为与交易日历仍从 ORM 读。
+- [控制面大表归档](trusted-daily-data-center.md#控制面大表归档)将主库的因子值与证券状态历史存入 `backend/data/control_parquet/`。原名视图合并历史和增量，主库保留事务写入、索引、清单、屏蔽 ID 与审计。文件随主库绑定，不能当成可删缓存。温层联读使用逻辑视图，固定 tag 的纯 Parquet 研究读取继续只用自己的 release 链。
 - 本地单份保留指各项必要事实只有一份权威数据，不再默认生成整库备份。`curated/prices_qfq` 发布只在切换期间暂存旧目录，成功后删除；失败构建和旧暂存定期清理。`warm/exported` 的有效父链、增量层、active 与审计引用仍是事实组成部分，清理时必须按引用关系而非目录年龄判定。
 - 历史补齐用的 `_rebuild_curated_qfq_supplement.py` 同样在行数校验后通过共用切换逻辑发布，成功后不保留 `prices_qfq.prev-*` 副本。
 - `price_value_screens/` 只保留最新全量研究报告和对应的冻结 cohort；旧 `price_value_screen` 任务日志保留日期、状态、数量与 `snapshot_hash` 等摘要，并移除已清理文件的路径引用。报告与 cohort 的当前引用先落库，再清理旧文件。用户已接受旧全量报告无法精确回看的取舍。

@@ -3,11 +3,14 @@ from decimal import Decimal
 from itertools import batched
 from typing import Any
 
-from sqlalchemy import ARRAY, func, literal, select
+from sqlalchemy import ARRAY, MetaData, delete, func, literal, select, text
 from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.orm import Session
 
+from app.database.control_archive import FACTOR, write_table
 from app.models.factor import FactorValue
+
+_HOT = FactorValue.__table__.to_metadata(MetaData(), name="factor_value_hot")
 
 _CONFLICT_COLUMNS = (
     FactorValue.symbol,
@@ -16,6 +19,63 @@ _CONFLICT_COLUMNS = (
     FactorValue.factor_version,
 )
 _VALUE_COLUMNS = (*_CONFLICT_COLUMNS, FactorValue.value, FactorValue.run_id)
+
+
+def _mask(db: Session, ids: list[int]) -> None:
+    if ids:
+        db.execute(
+            text("INSERT INTO control_archive.masked_factor SELECT unnest(:ids)"),
+            {"ids": ids},
+        )
+
+
+def _promote(db: Session, rows: tuple[dict[str, Any], ...]) -> None:
+    """Move matching cold keys into this transaction before the normal upsert.
+
+    Keep the original id and timestamps. The read view anti-joins only masked
+    ids, so day-to-day appends never force a hash join against the whole hot table.
+    """
+    days = [row["trade_date"] for row in rows]
+    ids = db.scalars(text("""
+        INSERT INTO factor.factor_value_hot BY NAME
+        SELECT * FROM control_archive.visible_factor
+        SEMI JOIN (
+            SELECT unnest(:symbols) AS symbol, unnest(:days) AS trade_date,
+                   unnest(:names) AS factor_name, unnest(:versions) AS factor_version
+        ) USING (symbol, trade_date, factor_name, factor_version)
+        WHERE trade_date BETWEEN :lo AND :hi AND factor_name IN :names_filter
+        RETURNING id
+    """), {
+        "symbols": [row["symbol"] for row in rows],
+        "days": days,
+        "names": [row["factor_name"] for row in rows],
+        "versions": [row["factor_version"] for row in rows],
+        "lo": min(days),
+        "hi": max(days),
+        "names_filter": sorted({row["factor_name"] for row in rows}),
+    }).all()
+    _mask(db, list(ids))
+
+
+def delete_factor_values(
+    db: Session, *, run_id: int | None = None, names: tuple[str, ...] | None = None
+) -> None:
+    """Invalidate both layers atomically, including previously promoted rows."""
+    if (run_id is None) == (names is None):
+        raise ValueError("specify either a run or factor names")
+    if write_table(db.connection(), FACTOR) == FACTOR:
+        predicate = FactorValue.run_id == run_id if names is None else FactorValue.factor_name.in_(
+            names
+        )
+        db.execute(delete(FactorValue).where(predicate))
+        return
+    condition = "run_id = :run" if names is None else "factor_name IN :names"
+    params = {"run": run_id} if names is None else {"names": list(names)}
+    db.execute(text(
+        "INSERT INTO control_archive.masked_factor "
+        f"SELECT id FROM control_archive.visible_factor WHERE {condition}"
+    ), params)
+    db.execute(text(f"DELETE FROM factor.factor_value_hot WHERE {condition}"), params)
 
 
 class FactorValueRepository:
@@ -66,12 +126,12 @@ class FactorValueRepository:
             "value": value,
             "run_id": run_id,
         }
-        self._execute_upsert(db, insert(FactorValue).values(row))
+        self.upsert_values(db, [row])
 
     @staticmethod
     def _execute_upsert(db: Session, statement: Insert) -> None:
         statement = statement.on_conflict_do_update(
-            index_elements=_CONFLICT_COLUMNS,
+            index_elements=[column.key for column in _CONFLICT_COLUMNS],
             set_={
                 "value": statement.excluded.value,
                 "run_id": statement.excluded.run_id,
@@ -99,7 +159,11 @@ class FactorValueRepository:
             ): row
             for row in rows
         }
+        archived = write_table(db.connection(), FACTOR) != FACTOR
+        target = _HOT if archived else FactorValue.__table__
         for chunk in batched(deduped.values(), batch_size, strict=False):
+            if archived:
+                _promote(db, chunk)
             # DuckDB 按位置并排展开等长数组。每列只绑定一次，沿用列的绑定处理器，
             # 包括因子值的精确十进制转换。
             arrays = (
@@ -107,7 +171,8 @@ class FactorValueRepository:
                 for column in _VALUE_COLUMNS
             )
             source = select(*(func.unnest(array) for array in arrays))
-            self._execute_upsert(db, insert(FactorValue).from_select(_VALUE_COLUMNS, source))
+            columns = [column.key for column in _VALUE_COLUMNS]
+            self._execute_upsert(db, insert(target).from_select(columns, source))
         return len(deduped)
 
     def list(

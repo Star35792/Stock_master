@@ -11,14 +11,17 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config.settings import settings
 from app.database.session import SessionLocal
 from app.models.factor import FactorRun, FactorValue
 from app.models.system import JobLog
+from app.repositories.factor.factor_value import delete_factor_values
 from app.services.job_lease import JOB_LEASE_KEY
 from app.services.job_logging import logged_job
+from app.utils.duckdb_write_lock import duckdb_write_lock
 
 JOB_NAME = "price_value_research_factor_cleanup"
 
@@ -105,7 +108,7 @@ def cleanup_research_factor(db: Session, *, run_id: int, output_dir: Path) -> di
         "reason": "late research-only financial data lacked certified first-available revisions",
     }
     with logged_job(db, job_name=JOB_NAME, job_type="repair", metadata=metadata) as job:
-        db.execute(delete(FactorValue).where(FactorValue.run_id == run_id))
+        delete_factor_values(db, run_id=run_id)
         run.status = "failed"
         run.error_message = "Invalidated: research-only late financial observation"
         run.metadata_ = {**(run.metadata_ or {}), "invalidated_by_job_id": job.id}
@@ -119,7 +122,8 @@ def main() -> None:
     parser.add_argument("--run-id", type=int, required=True)
     parser.add_argument("--output-dir", type=Path, default=Path("data/repair"))
     args = parser.parse_args()
-    with SessionLocal() as db:
+    lock = Path(settings.metadata_db_path).resolve().parent / "duckdb_write.lock"
+    with duckdb_write_lock(lock, timeout_seconds=0), SessionLocal() as db:
         result = cleanup_research_factor(db, run_id=args.run_id, output_dir=args.output_dir)
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
 

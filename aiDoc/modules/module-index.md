@@ -44,12 +44,14 @@
 | `services.position_book` / `services.position_metrics` / `services.position_analysis` / `services.portfolio_drift` | 真实持仓账本（独立 SQLite）记账与重放推导、共享 Decimal 持仓指标（盈亏/集中度/行业暴露）、paper 账户持仓与净值绩效只读分析、组合草案与真实/模拟持仓的偏离检测（只读建议，不生成订单） |
 | `database.research_session` / `backtest.rebalance` / `utils.duckdb_write_lock` | 独立 research.duckdb 引擎与会话（strategy 产物域，`research_db=None` 兼容贯穿）、回测调仓日选择（daily/weekly/monthly/N 交易日）、DuckDB 跨进程写锁（主库 `duckdb_write.lock` / 研究库 `research_write.lock`） |
 | `database.session` / `scripts.maintenance.recover_duckdb_wal` | 控制面 schema 兼容桥：为旧组合计划/目标表幂等补齐 nullable `style_risk` / `score`；序列默认值仅在缺失或指向错误序列时才补发 DDL，初始化末尾立即 CHECKPOINT，避免 WAL 留下不可回放的默认表达式条目（DuckDB #18259）；`recover_duckdb_wal` 用 ATTACH 绕过该回放缺陷并无损折回 WAL |
-| `scripts.maintenance.compact_control_plane` | 控制面空闲空间回收：CTAS 重写主库文件，回收 DuckDB 删除行后未归还的空闲块（数据行完全不变），并恢复 CTAS 丢失的 40 个序列、唯一索引与列默认值；发布前逐表比对行数，不一致即拒绝发布 |
+| `database.control_archive` / `scripts.maintenance.parquet_control_plane` / `scripts.maintenance.control_archive_checks` | 因子值和证券状态的[归档与回迁](../relations/trusted-daily-data-center.md#控制面大表归档)，含视图读写路由、逐行比较和清单校验 |
+| `scripts.maintenance.compact_control_plane` | 原生库空闲块回收。与 `slim_metadata_db` 一样拒绝重建带用户视图的库，以免丢失归档入口 |
 
 当前公共边界：`api` 已暴露行情、数据质量、因子、回测、策略研究、运维查询，以及组合草案、只读风险前数据核对、paper 账本一致性审计、paper 账户不可变净值快照、绑定服务端事实源的正式风险评估、短时人工确认和幂等 paper 执行批次。账本审计只读取既有订单、成交、执行批次、现金和持仓事实并报告差异，不自动修复。执行入口只消费确认记录，重新验证全部哈希并固定使用本地 PaperBrokerAdapter；当前无实盘入口，券商适配与统一订单状态机属于后续 P6。
 
 ## Schema 域
 
+- `control_archive`：显式归档后保存主库专用文件清单和因子屏蔽 ID，物理布局见 [Schema 规划](schema-plan.md#控制面大表的两种物理布局)。
 - `raw`：导入批次、原始行情、原始财务、原始公司行为、vendor snapshot。
 - `market`：证券、交易日历、可信日线、复权因子、公司行为、另类数据、估值快照。证券名称做包含匹配，旧 DuckDB 名称索引由启动兼容升级移除；研究估值观察值通过批次标记与通用估值因子隔离。
 - `fundamental`：财务报表和指标。

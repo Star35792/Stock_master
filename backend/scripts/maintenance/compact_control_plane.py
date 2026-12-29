@@ -556,6 +556,11 @@ def _run(args: argparse.Namespace) -> int:
     tmp_path: Path | None = None
     published = False
     try:
+        if con.execute(
+            "SELECT 1 FROM duckdb_views() WHERE database_name='source' AND NOT internal"
+        ).fetchone():
+            logger.error("Rebuild would discard views. Use parquet_control_plane instead.")
+            return 1
         tables = _table_list(con)
         before_counts = _fingerprint(con, tables)
         live_bytes = _live_bytes(con, tables)

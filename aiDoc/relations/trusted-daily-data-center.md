@@ -293,6 +293,22 @@ V1 稳定后已经扩展出的能力：
 
 分层存储最初决策见 `aiDoc/relations/20260722-1721-tiered-storage-architecture.md`；当前还包含 [SQLite 账本例外](20261023-1925-position-ledger-sqlite.md) 与 [独立研究库](20261024-1427-research-database-split.md)，不再以早期“纯单库、无 SQLite”描述全部存储。`curated/prices_qfq` 已接入 `daily_loop`（`factor_reads_curated` 开关），`fundamentals_pit`、factor release 与完整 Parquet release 发布/校验仍属后续切片。
 
+### 控制面大表归档
+
+控制库的 `factor.factor_value` 与 `market.security_status_event` 可由原生表切换为[同名视图](../modules/schema-plan.md#控制面大表的两种物理布局)。历史在主库同目录的 `control_parquet/`，增量写入 DuckDB。文件名按代次固定，按清单精确读取。研究层固定 tag、温层父链、`lake.release`、原件和研究库的职责不变。历史修订必须经仓储在同一事务屏蔽旧行并写入新值，手写 SQL 不得绕过仓储向热表补录。
+
+在 `backend/` 停止后端及读写任务，再选择以下命令。新库启动不自动归档。
+
+| 操作 | 命令 |
+| --- | --- |
+| 检查行数、现有文件校验值和可用空间 | `uv run python -m scripts.maintenance.parquet_control_plane` |
+| 首次归档，或将后续增量重新合并到 Parquet | `uv run python -m scripts.maintenance.parquet_control_plane --apply` |
+| 将当前有效数据全部恢复为 DuckDB 原生表 | `uv run python -m scripts.maintenance.parquet_control_plane --restore --apply` |
+
+迁移独占主库写锁，拒绝有 WAL 的库。先只读检查业务键、ID 与序列，复制 schema 后只在同盘暂存一份目标库，排序临时空间上限 16 GiB。发布前重开候选库，比较各表列、索引、默认值、序列、行数与每行全值，核对文件行数、归属和 SHA-256。最后检查源库未变并原子替换。反向迁移需容纳重建后的大表及全部索引。反向迁移只改变存储布局，不撤销归档后提交的业务变更。
+
+发布前失败时原库仍有效。发布后只回收原清单中由本库独占且已替换的文件。硬中断或文件占用可能留下 `.parquet-build-*` 或未引用分片，先核对活动任务、当前库的 `control_archive.files`、视图、哈希与引用，禁止按目录年龄删除。归档采用绝对路径，移动仓库前先回迁。仅复制主库文件无法生成独立数据集，缺失分片时应停止写入并恢复原文件。旧 `compact_control_plane` 与 `slim_metadata_db` 拒绝处理视图库。
+
 ### 10.1 研究读路径（2026-10-22 新增）
 
 回测与因子研究的**读**路径已经可以直接读温层 Parquet，**写路径仍然只走 ORM**，控制面不因研究读而变大。

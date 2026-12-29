@@ -322,6 +322,7 @@ def ensure_duckdb_sequences(bind: Engine) -> None:
         return
 
     from app.database.base import Base
+    from app.database.control_archive import KEYS, write_table
 
     bindings: list[tuple[str, str, str, str]] = []
     for table in Base.metadata.sorted_tables:
@@ -348,6 +349,8 @@ def ensure_duckdb_sequences(bind: Engine) -> None:
             .all()
         )
         for schema, table, column, sequence_name in bindings:
+            logical = f"{schema}.{table}"
+            physical = write_table(conn, logical) if logical in KEYS else logical
             table_exists = conn.execute(
                 text(
                     "SELECT count(*) FROM information_schema.tables "
@@ -367,6 +370,9 @@ def ensure_duckdb_sequences(bind: Engine) -> None:
                     text(f'CREATE SEQUENCE "{sequence_name}" START {start}')
                 )
                 existing.add(sequence_name)
+            # Rebuild a missing sequence from the full logical history, but
+            # only the physical write table can carry a column default.
+            table = physical.split(".")[1]
             expected = f"nextval('{sequence_name}')"
             current = conn.execute(
                 text(

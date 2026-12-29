@@ -502,7 +502,12 @@ class WarmLayerStore:
                     FROM information_schema.tables
                     WHERE table_catalog = 'ctrl'
                       AND table_schema = '{schema}'
-                      AND table_type = 'BASE TABLE'
+                      AND (
+                        (table_type = 'BASE TABLE' AND table_name NOT IN
+                            ('factor_value_hot', 'security_status_event_hot'))
+                        OR (table_schema, table_name) IN
+                            (('factor', 'factor_value'), ('market', 'security_status_event'))
+                      )
                     ORDER BY table_name
                     """
                 ).fetchall()

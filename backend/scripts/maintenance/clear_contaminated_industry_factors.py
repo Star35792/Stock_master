@@ -38,6 +38,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.config.settings import settings  # noqa: E402
 from app.database.session import engine  # noqa: E402
+from app.repositories.factor.factor_value import delete_factor_values  # noqa: E402
+from app.utils.duckdb_write_lock import duckdb_write_lock  # noqa: E402
 
 #: 受污染的因子名。这些因子的行业分组都来自「当前标签」而非时点行业事实。
 CONTAMINATED_FACTORS = (
@@ -81,7 +83,8 @@ def main() -> int:
     if backup_path:
         print(f"显式导出: {backup_path}")
 
-    with Session(bind) as db:
+    lock_path = db_path.resolve().parent / "duckdb_write.lock"
+    with duckdb_write_lock(lock_path, timeout_seconds=0), Session(bind) as db:
         before = db.execute(
             text(
                 "SELECT factor_name, count(*) FROM factor.factor_value "
@@ -108,14 +111,9 @@ def main() -> int:
             )
             print(f"\n显式导出已写入: {backup_path}")
 
-        result = db.execute(
-            text(
-                "DELETE FROM factor.factor_value "
-                f"WHERE factor_name IN ({names})"
-            )
-        )
+        delete_factor_values(db, names=CONTAMINATED_FACTORS)
         db.commit()
-        print(f"已删除行数: {result.rowcount}")
+        print(f"已删除行数: {total}")
 
         remaining = db.execute(
             text(

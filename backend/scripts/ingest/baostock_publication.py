@@ -22,6 +22,7 @@ from app.data_sources.baostock_status import (
     normalize_symbol,
     usable_basic,
 )
+from app.database.control_archive import STATUS, write_table
 
 _WINDOW = 64
 
@@ -296,8 +297,9 @@ def _check_effective_conflicts(db: Session) -> None:
 
 
 def insert_missing(db: Session, start: date, end: date) -> None:
-    db.execute(text("""
-        INSERT INTO market.security_status_event
+    target = write_table(db.connection(), STATUS)
+    db.execute(text(f"""
+        INSERT INTO {target}
             (symbol,trade_date,status,source_name,source_type,batch_id,raw_payload,note)
         SELECT symbol,trade_date,status,'baostock','api',batch_id,
             CASE WHEN flag IN (1,2,3) THEN json_object(

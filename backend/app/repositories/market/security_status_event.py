@@ -1,10 +1,14 @@
 from datetime import date
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import MetaData, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.database.control_archive import STATUS, write_table
 from app.models.market import SecurityStatusEvent
+
+_HOT = SecurityStatusEvent.__table__.to_metadata(MetaData(), name="security_status_event_hot")
 
 
 class SecurityStatusEventRepository:
@@ -127,7 +131,7 @@ class SecurityStatusEventRepository:
         """
         if status not in self.ALLOWED_STATUSES:
             raise ValueError(f"invalid status {status!r}")
-        row = SecurityStatusEvent(
+        values = dict(
             symbol=symbol,
             trade_date=trade_date,
             status=status,
@@ -139,6 +143,15 @@ class SecurityStatusEventRepository:
             effective_to=effective_to,
             note=note,
         )
+        if write_table(db.connection(), STATUS) != STATUS:
+            key = {k: values[k] for k in ("symbol", "trade_date", "status", "source_name")}
+            if db.scalar(select(SecurityStatusEvent.id).filter_by(**key)) is not None:
+                raise IntegrityError(None, key, ValueError("duplicate status event"))
+            event_id = db.scalar(_HOT.insert().values(**values).returning(_HOT.c.id))
+            return db.scalars(
+                select(SecurityStatusEvent).where(SecurityStatusEvent.id == event_id)
+            ).one()
+        row = SecurityStatusEvent(**values)
         db.add(row)
         db.flush()
         return row

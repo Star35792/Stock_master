@@ -218,6 +218,17 @@ V1 暂不引入以下设计：
   - 该列的 DuckDB ORM 映射保留原生 Decimal 精度，物理列类型不变，无需迁移。已有行按库内实际值读取，不回填历史写入时损失的精度。
 - `trade.paper_position`：模拟推演账户的当前持仓行，与 `paper_account` / `paper_order` / `paper_fill` / 净值快照及组件同域，仍只是本地推演结果，不对应任何真实账户持仓；真实持仓账本在 `positions` 域。
 
+### 控制面大表的两种物理布局
+
+新库仍由 ORM 建表。显式运行[离线归档](../relations/trusted-daily-data-center.md#控制面大表归档)后，原名保留为同列、同类型的 DuckDB 持久视图。每个视图只读取清单中的单个 ZSTD Parquet 文件和本表的增量。读者继续按原名查询，写者由 `app.database.control_archive.write_table` 在当前 catalog 内选择物理表。
+
+| 逻辑表 | 迁移后的写入表 | 历史记录的处理 |
+| --- | --- | --- |
+| `factor.factor_value` | `factor.factor_value_hot` | 同键重算先将历史行按原 ID 和时间戳转入热表，事务内屏蔽旧行，再按原四列唯一键 upsert。保留 `DECIMAL(24,10)`、版本和 `run_id`。失效操作同时处理历史与热表 |
+| `market.security_status_event` | `market.security_status_event_hot` | 按 `symbol, trade_date, status, source_name` 在全集防重，保留来源、批次、JSON 原文、有效区间和时间戳。BaoStock 按原对账规则只补缺失观察 |
+
+`control_archive.files` 以逻辑表名为主键，记录所有者主库绝对路径、文件绝对路径、SHA-256 和行数。`control_archive.masked_factor` 以已被替换或删除的归档行 ID 为主键。`control_archive.visible_factor` 用反连接排除这些 ID。重新归档时只写当前有效行，发布新清单并清空热表和屏蔽表。回迁时还原原表名及索引，移除以上内部对象。序列沿用原高水位，检查缺失序列时按逻辑表最大 ID 修复。
+
 ## 17. 温层 Parquet 研究层表
 
 除 `raw / market / factor / fundamental` 等控制面表域外，**研究层**还有一类只存在于 Parquet 温层的表。它们不是控制面表的子集，而是独立的研究数据集。

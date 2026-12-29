@@ -29,6 +29,12 @@
 
 启动后打开[工作台](http://127.0.0.1:5173/overview)或[后端健康检查](http://127.0.0.1:8000/health)。新库需要先导入数据才会显示行情。使用同花顺自动同步时，在 `backend/.env` 配置 `HITHINK_FINANCE_API_KEY`。
 
+## 大表存储
+
+因子值和证券状态历史可用 ZSTD 压缩的 Parquet 保存。查询仍用原表名，新增记录先写入主库。已迁移的 `backend/data/stock_master.duckdb` 与 `backend/data/control_parquet/` 必须一起保留。移动项目路径前先回迁。
+
+在 `backend/` 停止服务和读写任务后运行 `uv run python -m scripts.maintenance.parquet_control_plane` 预检。加 `--apply` 执行首次迁移或合并后续增量，加 `--restore --apply` 恢复原生表。[校验与恢复流程](aiDoc/relations/trusted-daily-data-center.md#控制面大表归档)
+
 ## 常用入口
 
 - 价值投资选股可调用 `POST /api/v1/strategy-research/value-investing/screen`。响应的 `growth_path_count` 统计成长达标且 ROE 偏低或缺失的候选，`growth_path_audit` 分列证据阻断、仅因 PE 超限排除、实际新增达标及治理后入围数。在 `backend/` 运行 `uv run python -m scripts.research.screen_value_investing --audit-only --as-of 2026-12-10` 可用已登记策略只读复查。[口径和限制](aiDoc/research/20261217-1022-value-investing-growth-audit.md)

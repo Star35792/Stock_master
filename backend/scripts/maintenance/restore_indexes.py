@@ -43,6 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.config.settings import settings  # noqa: E402
 from app.database.base import Base  # noqa: E402
+from app.database.control_archive import KEYS, write_table  # noqa: E402
 from app.database.session import engine  # noqa: E402
 
 # 显式导入所有模型子包，确保 ``Base.metadata`` 里注册了全部表与索引。
@@ -59,6 +60,7 @@ from app.models import (  # noqa: E402,F401
     system,
     trade,
 )
+from app.utils.duckdb_write_lock import duckdb_write_lock  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -144,7 +146,7 @@ def actual_indexes(bind) -> list[ActualIndex]:
         for table_name, index_name, is_unique, sql in result:
             rows.append(
                 ActualIndex(
-                    table=table_name,
+                    table=table_name.removesuffix("_hot"),
                     name=index_name,
                     unique=bool(is_unique),
                     columns=_columns_from_sql(sql),
@@ -208,12 +210,15 @@ def restore(
         if dry_run:
             continue
         unique = "UNIQUE " if spec.unique else ""
-        statement = (
-            f"CREATE {unique}INDEX {spec.name} ON {spec.table} "
-            f"({', '.join(spec.columns)})"
-        )
         try:
             with Session(bind) as db:
+                target = spec.table
+                if target in KEYS:
+                    target = write_table(db.connection(), target)
+                statement = (
+                    f"CREATE {unique}INDEX {spec.name} ON {target} "
+                    f"({', '.join(spec.columns)})"
+                )
                 db.execute(text(statement))
                 db.commit()
             created += 1
@@ -268,7 +273,8 @@ def main() -> int:
         if spec.table not in before and _table_exists(bind, spec.table):
             before[spec.table] = _row_count(bind, spec.table)
 
-    created, failures, skipped = restore(bind, missing)
+    with duckdb_write_lock(db_path.resolve().parent / "duckdb_write.lock", timeout_seconds=0):
+        created, failures, skipped = restore(bind, missing)
     print("\n=== 恢复结果 ===")
     print(f"新建索引      : {created}/{len(missing)}")
     if skipped:
