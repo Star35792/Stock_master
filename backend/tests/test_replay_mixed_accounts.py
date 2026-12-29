@@ -25,7 +25,8 @@ def test_matrix_is_exact_and_uses_real_delayed_starts(monkeypatch):
         experiment.verify_plan()
 
 
-def test_joint_run_keeps_calendar_resets_separate_and_verifies_end_sources(monkeypatch):
+@pytest.mark.parametrize("personal", [False, True])
+def test_joint_run_keeps_calendar_resets_separate_and_verifies_end_sources(monkeypatch, personal):
     calls, dates, counts = [], [], []
     days = [date(2021, 1, 1)+timedelta(days=i) for i in range(1440)]
     fake = Row(
@@ -50,7 +51,13 @@ def test_joint_run_keeps_calendar_resets_separate_and_verifies_end_sources(monke
         def step(self, d, q):
             self.dates.append(d)
 
-    def make(h, names, *, trace):
+    class Alternate(experiment.ledger.Book):
+        tariffs = experiment.orders.HUAXIN
+
+    scenario = Alternate if personal else None
+
+    def make(h, names, *, trace, book_class=None):
+        assert book_class is scenario
         counts.append(trace)
         return [Path() for _ in range(160)]
 
@@ -61,7 +68,17 @@ def test_joint_run_keeps_calendar_resets_separate_and_verifies_end_sources(monke
 
     monkeypatch.setattr(experiment, "accounts", make)
     monkeypatch.setattr(experiment, "summarize", finish)
-    result = experiment.replay(fake, names=("old",), queues=lambda *a: {"old": ()}, proof={})
+    result = experiment.replay(
+        fake, names=("old",), queues=lambda *a: {"old": ()}, book_class=scenario,
+        proof={"tariff": "huaxin" if personal else "legacy"},
+    )
+    costs = experiment.orders.HUAXIN if personal else experiment.orders.TARIFFS
+    assert result["costs"] == [x.contract() for x in costs]
+    with pytest.raises(ValueError, match="fee label"):
+        experiment.replay(
+            fake, names=("old",), queues=None, book_class=scenario,
+            proof={"tariff": "legacy" if personal else "huaxin"},
+        )
     assert len(result["windows"]) == 6 and dates[-1] == days
     assert all(len(ds) == 240 for ds in dates[:-1])
     assert sum(dates[:-1], []) == days and calls == ["derived", "status"]

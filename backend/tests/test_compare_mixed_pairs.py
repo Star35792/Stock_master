@@ -288,3 +288,23 @@ def test_undefined_or_absent_pairs_cannot_pass(result):
     for layer in (a, c):
         assert layer["median_sharpe_delta"] is None and layer["triple"] == 0
     assert not w["meets_three"]
+
+
+def test_personal_tariff_requires_explicit_contract_selection_and_digest(result):
+    from scripts.research.mixed_cash_orders import HUAXIN
+
+    with pytest.raises(ValueError, match="tariff"):
+        report.compare(result, "core", "old", schedule="unknown")
+    with pytest.raises(ValueError, match="costs"):
+        report.objectives(result, "core", "old", schedule="huaxin")
+    result["costs"] = [t.contract() for t in HUAXIN]
+    with pytest.raises(ValueError, match="costs"):
+        report.objectives(result, "core", "old", schedule="huaxin")
+    result["rules"] = {"tariff": "huaxin"}
+    with pytest.raises(ValueError, match="costs"):
+        report.compare(result, "core", "old")
+    out = report.objectives(result, "core", "old", schedule="huaxin")
+    assert out["fees_sha256"] == report.PERSONAL_FEES and out["tariff"] == "huaxin"
+    result["costs"][1]["domestic_equity_etf"]["minimum"] = "1"
+    with pytest.raises(ValueError, match="costs"):
+        report.objectives(result, "core", "old", schedule="huaxin")

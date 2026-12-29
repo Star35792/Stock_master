@@ -11,6 +11,7 @@ VERSION = "mixed_four_way_pairs_v1"
 # Same 1303 calendar, actual first signals, annual boundaries and fee contracts.
 CLOCK = "895d458d18491db1258289b1a3b3b2f2b32c114ad1a45784805425cd7bda31b1"
 FEES = "782b019685ee712c6d500f9b9e2c0b759ce65dbb15418cc177949d8e446d0cdf"
+PERSONAL_FEES = "43eafca76895a57c6d47afeba6fa3579eab200402ca44930b4f64f7d0cc4a03f"
 YEARS = (
     (
         ("2021-01-18", "2021-12-31", 233), ("2022-01-04", "2022-12-30", 242),
@@ -30,7 +31,10 @@ def _digest(data):
     return sha256(json.dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
-def _check(result, name, baseline, interval):
+def _check(result, name, baseline, interval, *, schedule="legacy"):
+    if schedule not in ("legacy", "huaxin"):
+        raise ValueError("unknown comparison tariff")
+    required = PERSONAL_FEES if schedule == "huaxin" else FEES
     names = result["names"]
     if (
         not isinstance(names, list) or name not in names or baseline not in names
@@ -46,7 +50,9 @@ def _check(result, name, baseline, interval):
         or result["survivorship_bias_resolved"] is not False
         or result.get("automatic_promotion", False) is not False or len(result["windows"]) != 6
         or result["data"]["common_calendar"] != result["continuous"]["calendar_sha256"]
-        or _digest(result["costs"]) != FEES
+        or _digest(result["costs"]) != required
+        or not isinstance(result.get("rules", {}), dict)
+        or result.get("rules", {}).get("tariff", "legacy") != schedule
     ):
         raise ValueError("unverified paired-account settings, calendar or costs")
 
@@ -158,10 +164,10 @@ def _window(window, w, names, name, baseline, interval):
     )
 
 
-def compare(result, name, baseline, interval=60):
+def compare(result, name, baseline, interval=60, *, schedule="legacy"):
     """Match same-frequency arms within one verified result. No archive access or promotion."""
     try:
-        _check(result, name, baseline, interval)
+        _check(result, name, baseline, interval, schedule=schedule)
         windows = [result["continuous"], *result["windows"]]
         with localcontext(prec=256) as ctx:
             ctx.traps[Inexact] = True
@@ -175,6 +181,7 @@ def compare(result, name, baseline, interval=60):
         raise ValueError("incomplete or inexact mixed-account comparison") from exc
     return dict(
         version=VERSION, source_version=result["version"], plan=result["plan"],
+        **({"tariff": schedule, "fees_sha256": PERSONAL_FEES} if schedule != "legacy" else {}),
         research_only=True, ex_post=True, automatic_promotion=False,
         name=name, baseline=baseline, interval=interval, planned=len(pairs.OFFSETS),
         required_double=pairs.REQUIRED, clock_sha256=CLOCK,
@@ -232,14 +239,14 @@ def _objectives(window, summary, name, baseline, interval):
     )
 
 
-def objectives(result, name, baseline, interval=60):
+def objectives(result, name, baseline, interval=60, *, schedule="legacy"):
     """Add the three-objective diagnostic to a *new* report, preserving compare() v1.
 
     Use both fee schedules' common offsets within each settlement for the point
     estimates and tail. Count only the intersection of strict improvements across
     all four settings against the original 20 planned starts. Never promote.
     """
-    report = compare(result, name, baseline, interval)
+    report = compare(result, name, baseline, interval, schedule=schedule)
     try:
         with localcontext(prec=256) as ctx:
             ctx.traps[Inexact] = True

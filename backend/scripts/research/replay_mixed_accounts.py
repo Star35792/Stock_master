@@ -84,9 +84,15 @@ def replay(h, *, names, queues, proof, progress=None, book_class=None, extra_sto
     issuer = distribution.load_distribution()
     if issuer.sha256 != PRICE_PROOF:
         raise ValueError("issuer receipt changed")
+    options = {} if book_class is None else {"book_class": book_class}
+    tariffs = getattr(book_class, "tariffs", orders.TARIFFS)
+    if tariffs not in (orders.TARIFFS, orders.HUAXIN):
+        raise ValueError("unknown mixed-account tariffs")
+    name = "huaxin" if tariffs == orders.HUAXIN else "legacy"
+    if not isinstance(proof, dict) or proof.get("tariff", "legacy") != name:
+        raise ValueError("account and research fee label disagree")
     h.verify_derived()
     days = h.days[-venue.SAMPLE:]
-    options = {} if book_class is None else {"book_class": book_class}
     continuous = accounts(h, names, trace=True, **options)
     rolling = []
     spans, markets, i = [], [], 0
@@ -134,7 +140,7 @@ def replay(h, *, names, queues, proof, progress=None, book_class=None, extra_sto
         data=h.proof, issuer=asdict(issuer), batches=markets, rules=proof,
         fill_version=orders.VERSION, book_version=ledger.VERSION, metrics=ledger.metrics.VERSION,
         pairs_version=pairs.VERSION, names=names, offsets=pairs.OFFSETS, intervals=pairs.INTERVALS,
-        capital=ledger.INITIAL, costs=[model.contract() for model in orders.TARIFFS],
+        capital=ledger.INITIAL, costs=[model.contract() for model in tariffs],
         continuous=summarize(continuous, days, names), windows=spans,
     )
 
