@@ -190,7 +190,7 @@ def check_text(issue, notice, text):
         raise ValueError(f"rights terms differ from reviewed announcement {notice.number}")
 
 
-def verify(issue, notice, data):
+def verified_text(issue, notice, data):
     try:
         encoded = data["rows"][0]["pdf_base64"]
         if not isinstance(encoded, str) or len(encoded) != 4*((notice.size+2)//3):
@@ -204,4 +204,8 @@ def verify(issue, notice, data):
     if reader.is_encrypted or len(reader.pages) != notice.pages:
         raise ValueError("unexpected issuer document structure")
     text = "\n".join(page.extract_text() for page in reader.pages)
-    check_text(issue, notice, re.sub(r"\s+", "", normalize("NFKC", text)))
+    return re.sub(r"\s+", "", normalize("NFKC", text))
+
+
+def verify(issue, notice, data):
+    check_text(issue, notice, verified_text(issue, notice, data))
