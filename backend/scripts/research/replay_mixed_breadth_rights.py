@@ -24,12 +24,16 @@ EXPECTED = {
 
 
 def source():
-    blob = (Path("data/backtests")/ORIGINAL).read_bytes()
-    if sha256(blob).hexdigest() != PACKED:
-        raise ValueError("incorrect original breadth archive")
+    return _open(ORIGINAL, PACKED, BODY)
+
+
+def _open(file, packed, body):
+    blob = (Path("data/backtests")/file).read_bytes()
+    if sha256(blob).hexdigest() != packed:
+        raise ValueError("incorrect original mixed archive")
     raw = gzip.decompress(blob)
-    if sha256(raw).hexdigest() != BODY:
-        raise ValueError("incorrect original breadth contents")
+    if sha256(raw).hexdigest() != body:
+        raise ValueError("incorrect original mixed contents")
     return json.loads(raw)
 
 
@@ -40,57 +44,70 @@ def _canonical(result):
 
 
 def _check(result, h, selected, panel, distribution):
+    days = h.days[-replay.venue.SAMPLE:]
+    width = [(d, *breadth.counts(h.panel[d])) for d in days]
+    rules = dict(
+        version=breadth.VERSION, plan=breadth.PLAN, primary="inc_combo", interval=60,
+        original=breadth.trial.BODY, factors=breadth.BODY,
+        panel_sha256=breadth.trial.stock.digest(panel), budget=breadth.second.DAILY,
+        daily_counts=width, counts_sha256=breadth.trial.stock.digest(width),
+    )
+    return _validate(result, h, selected, panel, distribution, BODY, breadth, rules)
+
+
+def _validate(result, h, selected, panel, distribution, body, study, rules):
     first = replay.first
     first.verify_plan()
     h.verify()
     breadth.trial._verify_shortlists(h, selected, panel)
-    days = h.days[-replay.venue.SAMPLE:]
-    width = [(d, *breadth.counts(h.panel[d])) for d in days]
     expected = dict(
-        version=breadth.VERSION, plan=breadth.PLAN, names=breadth.NAMES,
+        version=study.VERSION, plan=study.PLAN, names=study.NAMES, rules=rules,
         data=h.proof, issuer=asdict(distribution), fill_version=first.orders.VERSION,
         book_version=first.ledger.VERSION, metrics=first.ledger.metrics.VERSION,
         pairs_version=first.pairs.VERSION, intervals=first.pairs.INTERVALS,
         offsets=first.pairs.OFFSETS, capital=first.ledger.INITIAL,
         costs=[m.contract() for m in first.orders.TARIFFS],
-        rules=dict(
-            version=breadth.VERSION, plan=breadth.PLAN, primary="inc_combo", interval=60,
-            original=breadth.trial.BODY, factors=breadth.BODY,
-            panel_sha256=breadth.trial.stock.digest(panel), budget=breadth.second.DAILY,
-            daily_counts=width, counts_sha256=breadth.trial.stock.digest(width),
-        ),
     )
     if (
         distribution.sha256 != first.PRICE_PROOF or h.proof["funds"] != h.funds.sha256
-        or _canonical(result) != BODY or expected["rules"]["panel_sha256"] != breadth.PANEL
+        or _canonical(result) != body or rules["panel_sha256"] != breadth.PANEL
         or replay.digest(expected) != replay.digest({k: result[k] for k in expected})
     ):
-        raise ValueError("changed breadth settings or original evidence")
+        raise ValueError("changed settings or original evidence for rights replay")
     return replay.digest(expected)
 
 
 def _run(h, selected, panel, *, progress=None):
-    original = source()
+    return _recover(
+        h, selected, panel, progress, original=source(), check=_check, study=breadth,
+        book=breadth.second.Book, expected=EXPECTED, body=BODY, version=VERSION, plan=PLAN,
+    )
+
+
+def _recover(
+    h, selected, panel, progress, *, original, check, study, book, expected, body, version, plan,
+):
+    """Use the same three issues and independent strict twin for both registered studies."""
     with localcontext(prec=28, rounding=ROUND_HALF_EVEN):
         distribution = replay.first.distribution.load_distribution()
-        contract = _check(original, h, selected, panel, distribution)
+        contract = check(original, h, selected, panel, distribution)
         days = h.days[-replay.venue.SAMPLE:]
-        groups = replay._targets(original, days, names=breadth.NAMES, expected=EXPECTED)
+        groups = replay._targets(original, days, names=study.NAMES, expected=expected)
         proofs = replay.issuer.load_rights()
         rows, batches = replay._replay(
             h, groups, distribution, proofs, original["batches"], progress,
-            names=breadth.NAMES, book_class=breadth.second.Book,
-            extra_stocks=selected, queues=breadth.queues,
+            names=study.NAMES, book_class=book,
+            extra_stocks=selected, queues=study.queues,
         )
         if (
-            proofs != replay.issuer.load_rights() or len(rows) != sum(EXPECTED.values())
-            or _check(original, h, selected, panel, replay.first.distribution.load_distribution())
+            proofs != replay.issuer.load_rights() or len(rows) != sum(expected.values())
+            or check(original, h, selected, panel, replay.first.distribution.load_distribution())
             != contract
         ):
-            raise ValueError("incomplete or changed breadth rights paths")
+            raise ValueError("incomplete or changed mixed rights paths")
     failed = sum("blocked" in row["outcome"] for row in rows)
     return dict(
-        version=VERSION, settlement=replay.rights.VERSION, plan=PLAN, source_sha256=BODY,
+        version=version, settlement=replay.rights.VERSION, plan=plan, source_sha256=body,
         research_only=True, ex_post=True, pit_verified=False, tradability_verified=False,
         survivorship_bias_resolved=False, automatic_promotion=False,
         contract_sha256=contract, rights=[asdict(proofs[k]) for k in sorted(proofs)],
