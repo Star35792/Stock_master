@@ -27,7 +27,7 @@ P0 已接入东方财富免 Cookie 估值和因子批处理。P0-3 全市场自�
 - V1 统一参考数据同步、采集和 raw → market 构建，支持 ETF/指数识别、交易日历、证券生命周期、复权与公司行为。API 支持缺日检测、多源对账、修复和质量评分 2.0。
 - 12 只行业 ETF 的[信号](../research/20261228-1229-industry-etf-signals.md)、[对照](../research/20261228-1238-industry-etf-results.md)和[单日相对轮动](../research/20261228-1716-playbook.md)仅供研究。
 - 因子框架含元数据、价量计算与命令行、横截面变换、行业中性化和统计报告。
-- [均线收敛、动量与换手](../research/20261228-1726-stock-path.md)、[股本缺口核验](../research/20261228-1745-archived-shares.md)及[三年财务质量](../research/20261228-1731-annual-quality.md)只作单日诊断。
+- [均线收敛、动量与换手](../research/20261228-1726-stock-path.md)、[股本缺口核验](../research/20261228-1745-archived-shares.md)、[三年财务质量](../research/20261228-1731-annual-quality.md)与[年末负债率](../research/20261228-1809-annual-leverage.md)只作单日诊断。
 - [价格指数高低点回归](../research/20261228-1756-index-range.md)可分开核对主库补采和冻结温层。
 - [价格位置与日内影线](../research/20261228-1806-stock-candles.md)只需可信股票日线和相应参考资料。
 - 财务、估值、行业、情绪、资金流、拥挤度、宏观、政策、盈利预期和复合因子首版。

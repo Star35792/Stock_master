@@ -1,7 +1,8 @@
 """Ex-post annual quality diagnostics for consolidated CNY statements.
 
 Use exact integer fen for input checks and rational comparisons for the five flags.
-Only display values are rounded. Cash coverage never contributes to the five points.
+Only display values are rounded. Cash coverage and year-end debt to assets
+are independent diagnostics outside the five points.
 """
 
 import re
@@ -12,7 +13,7 @@ from typing import NamedTuple
 
 from app.services.financial_sector import is_financial_industry
 
-VERSION = "annual_quality_v1"
+VERSION = "annual_quality_v2"
 PRIMARY, SECONDARY = "hithink_finance", "eastmoney"
 BALANCE = ("assets_total", "total_current_assets", "total_debt", "holder_equity_total")
 LONG, SHORT = "total_non_current_liabilities", "total_current_liabilities"
@@ -188,6 +189,23 @@ def _display(value: Fraction, quantum: str = "0.00000001") -> str:
         return format(number.quantize(Decimal(quantum)), "f")
 
 
+def _year_end_debt_to_assets(rows: Cells, first: int) -> list[dict]:
+    """Use only balances accepted by normalize. Each level stands on its own."""
+    ratios, result = {}, []
+    for year in range(first, first + 3):
+        row = rows[year]
+        if not set(BALANCE) <= row.keys():
+            continue
+        ratio = Fraction(row["total_debt"], row["assets_total"])
+        prior = ratios.get(year - 1)
+        result.append(dict(
+            year=year, ratio=_display(ratio),
+            change_from_prior_year_pp=None if prior is None else _display(100 * (ratio - prior)),
+        ))
+        ratios[year] = ratio
+    return result
+
+
 def diagnostics(rows: Cells, first: int) -> dict:
     """A partial history may explain the individual quantities, never a total score."""
     previous, latest = (_ratios(rows, y) for y in (first + 1, first + 2))
@@ -198,6 +216,7 @@ def diagnostics(rows: Cells, first: int) -> dict:
         "roe_change_pp": change,
         "previous": {k: _display(v) for k, v in previous.items()},
         "latest": {k: _display(v) for k, v in latest.items()},
+        "year_end_debt_to_assets": _year_end_debt_to_assets(rows, first),
         "cash_coverage": _cash_coverage(rows, first),
     }
 

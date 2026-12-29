@@ -130,6 +130,96 @@ def test_independent_sides_and_same_revision_liability_split(db):
     assert row["gaps"] == []
     assert any(e["derived"].get(q.LONG) == "total_debt-" + q.SHORT for e in row["evidence"])
     assert row["primary_diagnostics"]["latest"]["leverage"] == "0.21333333"
+    # Total liabilities rose relative to assets. The existing long-term flag is independent.
+    latest = row["primary_diagnostics"]["year_end_debt_to_assets"][-1]
+    assert latest["change_from_prior_year_pp"] == "10.00000000"
+    assert row["five_point_score"]["flags"]["decreasing_leverage"]
+
+
+def test_year_end_balance_does_not_need_an_income_statement_or_liability_maturity_split(db):
+    balances = [_payload(r, total_non_current_liabilities=None) for r in _history()[::3]]
+    balances[1] = _payload(balances[1], total_debt=0, holder_equity_total=500)
+    _insert(db, balances)
+    row = _observe(db)
+    assert row["status"] == "unconfirmed" and row["five_point_score"] is None
+    detail = row["primary_diagnostics"]
+    assert not detail["previous"] and not detail["latest"] and detail["cash_coverage"] is None
+    assert detail["year_end_debt_to_assets"] == [
+        dict(year=2023, ratio="0.60000000", change_from_prior_year_pp=None),
+        dict(year=2024, ratio="0.00000000", change_from_prior_year_pp="-60.00000000"),
+        dict(year=2025, ratio="0.70000000", change_from_prior_year_pp="70.00000000"),
+    ]
+    assert {g["year"] for g in row["gaps"] if g["reason"] == "unusable_fields"} == {2024, 2025}
+
+
+def test_ratio_change_is_in_percentage_points_before_display_rounding(db):
+    _insert(db, [
+        _record(year, "balance", dict(assets_total=3, total_current_assets=1, total_debt=debt,
+                                      holder_equity_total=3-debt))
+        for year, debt in ((2024, 1), (2025, 2))
+    ])
+    with localcontext(prec=4) as ctx:
+        ctx.traps[Inexact] = True
+        ratios = _observe(db)["primary_diagnostics"]["year_end_debt_to_assets"]
+    assert ratios == [
+        dict(year=2024, ratio="0.33333333", change_from_prior_year_pp=None),
+        dict(year=2025, ratio="0.66666667", change_from_prior_year_pp="33.33333333"),
+    ]
+
+
+@pytest.mark.parametrize("issue", [
+    "missing", "unknown_year", "duplicate", "period_mismatch", "wrong_currency", "bad_hash",
+    "assets_total", "total_debt", "holder_equity_total", "identity", "zero_assets",
+])
+def test_invalid_middle_year_never_bridges_nonadjacent_debt_ratios(db, issue):
+    first, middle, last = _history()[::3]
+    rows = {
+        "missing": [],
+        "unknown_year": [middle._replace(fiscal_year=None)],
+        "duplicate": [middle, middle],
+        "period_mismatch": [middle._replace(period_end=date(2024, 9, 30))],
+        "wrong_currency": [middle._replace(currency="USD")],
+        "bad_hash": [middle._replace(row_hash="bad")],
+        "identity": [_payload(middle, total_debt=301)],
+        "zero_assets": [_payload(middle, assets_total=0)],
+    }.get(issue, [_payload(middle, **{issue: None})])
+    # Even an income report carrying identically named metrics cannot fill a balance gap.
+    income = _record(2024, "income", json.loads(middle.metrics))
+    _insert(db, [first, *rows, last, income])
+    observed = _observe(db)
+    assert observed["primary_diagnostics"]["year_end_debt_to_assets"] == [
+        dict(year=2023, ratio="0.60000000", change_from_prior_year_pp=None),
+        dict(year=2025, ratio="0.70000000", change_from_prior_year_pp=None),
+    ]
+    assert any(g["year"] == 2024 and g["source"] == q.PRIMARY and g["statement"] == "balance"
+               for g in observed["gaps"])
+
+
+def test_debt_ratio_uses_only_one_cutoff_visible_revision_and_never_restores_bad_corrections(db):
+    latest = _history()[6]
+    correction = _payload(latest, total_debt=500, holder_equity_total=500)._replace(
+        revision_no=2, created_at=CUTOFF, updated_at=CUTOFF,
+    )
+    _insert(db, [latest, correction])
+    row = _observe(db)
+    assert row["primary_diagnostics"]["year_end_debt_to_assets"] == [
+        dict(year=2025, ratio="0.70000000", change_from_prior_year_pp=None)
+    ]
+    observed = CUTOFF - timedelta(days=1)
+    db.execute("""
+        UPDATE fundamental.financial_statement_revision SET created_at=?, updated_at=?
+        WHERE revision_no=2
+    """, [observed, observed])
+    revised = _observe(db)
+    assert revised["primary_diagnostics"]["year_end_debt_to_assets"][0]["ratio"] == "0.50000000"
+    assert revised["evidence"][0]["revision"] == 2
+    seen = CUTOFF - timedelta(seconds=1)
+    _insert(db, [_payload(correction, total_debt=None)._replace(
+        revision_no=3, created_at=seen, updated_at=seen,
+    )])
+    blocked = _observe(db)
+    assert blocked["status"] == "blocked"
+    assert not blocked["primary_diagnostics"]["year_end_debt_to_assets"]
 
 
 @pytest.mark.parametrize("profits,improving,cash", [
@@ -264,6 +354,7 @@ def test_no_unverified_or_financial_sector_metrics(db, field, value):
     db.execute(f"UPDATE market.security_industry_history SET {field}=?", [value])
     row = _observe(db, _history(peer=True))
     assert row["status"] == "excluded" and row["five_point_score"] is None
+    assert row["primary_diagnostics"] is None
 
 
 @pytest.mark.parametrize("old,problem", [
@@ -482,6 +573,12 @@ def test_cli_only_opens_readonly_and_reports_expected_sources(db, monkeypatch, c
     assert info["expected_sources"] == [q.PRIMARY, q.SECONDARY]
     assert not info["independent_projection_visible"]
     assert info["value_scope"] == "accepted_ledger_only"
+    assert info["version"] == "annual_quality_v2"
+    assert info["year_end_debt_to_assets_definition"] == {
+        "source": q.PRIMARY, "statement": "balance", "ratio": "total_debt/assets_total",
+        "ratio_unit": "fraction", "change_from_prior_year_pp_unit": "percentage_points",
+        "included_in_five_point_score": False,
+    }
     assert info["revision_basis"] == "latest_accepted_per_statement"
     assert not info["single_announcement_snapshot"]
     assert not info["provider_currency_verified"] and not info["provider_precision_verified"]

@@ -294,6 +294,11 @@ def audit(db, *, as_of: date, symbols: Iterable[str]) -> dict:
         expected_sources=list(sources),
         independent_projection_visible=sources[quality.SECONDARY] is not None,
         report_date_before=as_of,
+        year_end_debt_to_assets_definition=dict(
+            source=quality.PRIMARY, statement="balance", ratio="total_debt/assets_total",
+            ratio_unit="fraction", change_from_prior_year_pp_unit="percentage_points",
+            included_in_five_point_score=False,
+        ),
         current_liabilities_keys=quality.SHORT_KEYS,
         non_current_liabilities_fallback=f"total_debt-{quality.SHORT} on the same balance sheet",
         results=results,
