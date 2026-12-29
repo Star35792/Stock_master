@@ -73,13 +73,13 @@ def _row(day, life, quotes, actions, statuses, ids):
     return Candle(obs, quote.open, quote.high, quote.low)
 
 
-def snapshot(db, ref, layers, release: str) -> dict:
+def candle_windows(db, ref, layers, release: str, version: str):
+    """Yield evidence and bars together so all consumers count the same winning raw IDs."""
     bars = _prices(db, ref, layers)
     ids = Counter(
         q.bar.raw_id for _, quotes in bars.values() for q in quotes
         if type(q.bar.raw_id) is int and q.bar.raw_id > 0
     )
-    results = []
     for symbol in ref.symbols:
         life = ref.lifetimes.get(symbol)
         evidence, rows, absent = [], [], []
@@ -92,11 +92,17 @@ def snapshot(db, ref, layers, release: str) -> dict:
                 absent.append(day)
             evidence.append((day, layer, quotes, actions, statuses, row.row.blocked))
             rows.append(row)
-        results.append(dict(
+        yield dict(
             symbol=symbol, missing_raw_id_dates=absent,
-            inputs_sha256=market._digest([VERSION, release, symbol, life, evidence]),
-            **measurements(rows),
-        ))
+            inputs_sha256=market._digest([version, release, symbol, life, evidence]),
+        ), rows
+
+
+def snapshot(db, ref, layers, release: str) -> dict:
+    results = [
+        dict(**proof, **measurements(rows))
+        for proof, rows in candle_windows(db, ref, layers, release, VERSION)
+    ]
     states = {r["status"] for r in results}
     return dict(
         version=VERSION, release=release, as_of=ref.days[-1], start=ref.days[0],
@@ -107,7 +113,32 @@ def snapshot(db, ref, layers, release: str) -> dict:
     )
 
 
-def read(as_of: date, symbols: list[str], release: str | None = None) -> dict:
+def check_full_days(db, ref) -> None:
+    """Check the full-day assumption and any explicit exchange adjacency links."""
+    venues = sorted({"SH", *(s[-2:] for s in ref.symbols)})
+    records = db.execute("""
+        SELECT exchange, trade_date, is_open, is_half_day, previous_trade_date, next_trade_date
+        FROM market.trading_calendar
+        WHERE exchange IN (SELECT unnest(?)) AND trade_date IN (SELECT unnest(?))
+    """, [venues, ref.days]).fetchall()
+    dates = {(venue, d) for venue, d, *_ in records}
+    if len(dates) != len(records) or len(dates) != len(venues) * len(ref.days):
+        raise market.InputIssue("ambiguous_calendar")
+    for _, day, is_open, half, prior, following in records:
+        i = ref.days.index(day)
+        if (day.weekday() >= 5 or is_open is not True or half is not False
+                or (prior is not None and (prior >= day or prior.weekday() >= 5
+                                            or (i and prior != ref.days[i-1])))
+                or (following is not None and (following <= day or following.weekday() >= 5
+                    or (i+1 < len(ref.days) and following != ref.days[i+1])))):
+            raise market.InputIssue("inconsistent_full_day_calendar")
+
+
+def read_window(
+    as_of: date, symbols: list[str], release: str | None, *, history, build,
+    require_full_days: bool = False,
+) -> dict:
+    """Read settled market inputs only, with the caller's fixed window and summarizer."""
     if type(as_of) is not date or datetime.now(SHANGHAI) < session_settle_at(as_of):
         raise market.InputIssue("session_not_settled")
     names = market._names(symbols)
@@ -121,10 +152,16 @@ def read(as_of: date, symbols: list[str], release: str | None = None) -> dict:
         raise market.InputIssue("invalid_daily_bar_inventory") from exc
     with duckdb.connect(str(settings.metadata_db_path), read_only=True, config=LIMITS) as control:
         control.execute("BEGIN TRANSACTION")
-        ref = market.reference(control, as_of, names, history=HISTORY)
+        ref = market.reference(control, as_of, names, history=history)
+        if require_full_days:
+            check_full_days(control, ref)
         control.execute("COMMIT")
     with duckdb.connect(":memory:", config=LIMITS) as db:
-        return snapshot(db, ref, layers, tag)
+        return build(db, ref, layers, tag)
+
+
+def read(as_of: date, symbols: list[str], release: str | None = None) -> dict:
+    return read_window(as_of, symbols, release, history=HISTORY, build=snapshot)
 
 
 def main(argv=None) -> int:
