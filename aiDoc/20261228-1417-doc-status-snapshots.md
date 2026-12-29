@@ -7,7 +7,7 @@ note: >-
 ---
 # 一次性快照 · 回测、实验和清单
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 122 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 123 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -133,3 +133,4 @@ note: >-
 | [`research/20261228-1436-mixed-stock-priority-results.md`](research/20261228-1436-mixed-stock-priority-results.md) | evidence | 2026-12-28 | — | 股票优先偶尔增加目标席位。配股复验后两档费用仅五个起点同时改善，最坏回撤更深，维持研究。 |
 | [`research/20261228-1439-scoped-fixed-sells-plan.md`](research/20261228-1439-scoped-fixed-sells-plan.md) | plan | 2026-12-28 | — | 固定 8% 仅用于可比性，分拆股基触价影响，收盘代理可能遗漏盘中回升。 |
 | [`research/20261228-1440-mixed-drawdown-diagnostics.md`](research/20261228-1440-mixed-drawdown-diagnostics.md) | analysis | 2026-12-28 | — | 第四轮三组同时可比起点与逐笔净额复核。控制回撤须分清哪一段由股票或基金造成，不能仅看单一行业。 |
+| [`research/20261228-1459-scoped-fixed-sells-results.md`](research/20261228-1459-scoped-fixed-sells-results.md) | evidence | 2026-12-28 | — | 价格触发与成交分离，六种监控组合均未通过。按同一起点对照，另列配股情景，保留承继中断。 |

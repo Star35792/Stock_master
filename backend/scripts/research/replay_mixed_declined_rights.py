@@ -81,7 +81,7 @@ def _targets(result, days, *, names=None, expected=None, actions=None):
 def _prefix(book):
     # Snapshot immediately before the ex-date open. Call the parent balance checks here
     # because the derived ledger deliberately refuses to finalize an outstanding issue.
-    return digest(dict(
+    state = dict(
         setup=asdict(book.setup), days=book.days, equity=book.equity, invested=book.invested,
         holdings=book.holdings, prices=book.prices, cash=book.cash, fees=book.fees,
         stock_cash=book.stock_cash, fund_cash=book.fund_cash, fund_exposure=book.fund_exposure,
@@ -91,7 +91,12 @@ def _prefix(book):
         lots={s: [asdict(x) for x in lots] for s, lots in book.stocks.tax.lots.items()},
         fund=book.funds.summary(), recorded=sorted(book.funds._recorded.items()),
         payments=[(d, tuple(v)) for d, v in sorted(book.funds._payments.items())],
-    ))
+    )
+    # A conditional order can survive to the next open even with identical cash and shares.
+    extra = getattr(book, "rights_prefix", None)
+    if extra is not None and (conditional := extra()) is not None:
+        state.update(conditional=conditional)
+    return digest(state)
 
 
 class _Path:
