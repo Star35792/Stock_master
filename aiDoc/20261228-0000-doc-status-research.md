@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 179 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 180 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -190,3 +190,4 @@ note: >-
 | [`research/20261228-1943-playbook-round-two.md`](research/20261228-1943-playbook-round-two.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-1958-stock-peer-volatility.md`](research/20261228-1958-stock-peer-volatility.md) | decision | 2026-12-28 | — | — |
 | [`research/20261228-2002-intraday-noise.md`](research/20261228-2002-intraday-noise.md) | decision | 2026-12-28 | — | — |
+| [`research/20261228-2005-stock-peer-network.md`](research/20261228-2005-stock-peer-network.md) | decision | 2026-12-28 | — | — |
