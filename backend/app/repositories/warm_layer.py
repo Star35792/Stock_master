@@ -314,6 +314,7 @@ class WarmLayerStore:
             legacy_layers as old,
             market_history,
             raw_history,
+            release_members,
             version_members as vm,
         )
 
@@ -324,6 +325,12 @@ class WarmLayerStore:
             market_history.receipt(data)
             inputs = {*market_history.SOURCES.values(), *raw_history.SOURCES.values()}
             for tag in sorted({key.split("/")[0] for key in inputs}):
+                tags.extend(self.release_sources(tag))
+        if release_members.active(data):
+            # Retain the complete sealed set even when a later snapshot supersedes a table.
+            for tag in sorted({k.split("/")[0] for k in (
+                *release_members.DONORS, *release_members.DONORS.values()
+            )}):
                 tags.extend(self.release_sources(tag))
         for key, donor in ((old.FACTOR, old.EXTENDED), (old.RAW, vm.RAW)):
             if key.split("/")[0] in tags and shared_lake.binding(self._exported_root() / key):

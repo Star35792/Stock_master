@@ -176,7 +176,7 @@ def _inventory(c):
         shared_lake.verify_active(shared)
         shared_lake.validate_evidence(c, "ctrl", shared)
         identity["shared_v3"] = shared_lake.READY
-        from app.database import legacy_layers, market_history, originals
+        from app.database import legacy_layers, market_history, originals, release_members
 
         if ready := legacy_layers.active(shared):
             identity["shared_v4b"] = ready
@@ -188,6 +188,10 @@ def _inventory(c):
             if "shared_v4a" not in identity:
                 raise ValueError("missing shared control parent")
             identity["shared_v4c"] = market_history.READY
+        if members := release_members.active(shared):
+            if "shared_v4c" not in identity:
+                raise ValueError("missing raw history parent")
+            identity["shared_v5a"] = members
     return dict(
         **identity,
         release=TAG,

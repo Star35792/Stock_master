@@ -14,6 +14,14 @@
 
 [控制窗口历史](trusted-daily-data-center.md#第四期控制面历史与原始记录)重用封存的行情、财务与原始层成员。主库保留写入增量、必要的更正和原文引用。DuckLake 原位登记的发布文件同时受固定依赖清单保护。
 
+### 第五期历史版本切换
+
+`shared_lake/v5a` 以 4C 为父代，在快照 1 保存[四个历史层](trusted-daily-data-center.md#第五期历史版本复用)的复用依据，旧版仍通过原发布标签查询。历史回放只认验收过的输入清单和封存的研究快照 131。
+
+在 `backend/` 使用 `scripts.maintenance.release_members --prepare` 构建空代次。已有完整目录但尚无 READY 时可用 `--verify-existing` 重验。按列类型、顺序、分区、行数、重复次数及原始 JSON 字节核对后，在读者退出时以 `--publish <READY文件SHA256>` 取得构建锁和双库写锁。切换四个目录后先读回和复核依赖，再写入 `shared-v5a-transition.json`。同路径硬链接只清退旧名称。
+
+回执写完前的普通异常按逆序还原。若硬中断留下 `.retiring-v5a`，保持停写，按 READY 中层名排序核对 `layer-0` 到 `layer-3`。无完整回执时按摘要恢复原分区与 manifest，重验 4C 输入。已有完整回执时先验证 5A 输入和供体，再按清单逐一核对剩余旧件及硬链接。遇到未知文件、链接或摘要漂移立即停止。两条历史重放路径见[控制窗口验证](trusted-daily-data-center.md#第四期控制面历史与原始记录)。
+
 ## 主数据链路
 
 ```text

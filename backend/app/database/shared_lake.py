@@ -60,10 +60,17 @@ def marker(key):
 
 
 def binding(folder: Path):
-    from app.database import legacy_layers
+    from app.database import legacy_layers, release_members
 
     folder = folder.absolute()
     key = "/".join(folder.parts[-3:])
+    flag = folder / release_members.MARKER
+    if ((key in release_members.DONORS and len(folder.parents) > 4
+         and folder.parents[2].name == "exported") or flag.exists() or flag.is_symlink()):
+        for name in (MARKER, legacy_layers.MARKER, sealed.MARKER):
+            if (folder / name).exists() or (folder / name).is_symlink():
+                raise ValueError("ambiguous release generation")
+        return release_members.binding(folder, key)
     if (key in legacy_layers.DEPENDENCIES and len(folder.parents) > 4
             and folder.parents[2].name == "exported") or (folder / legacy_layers.MARKER).exists():
         if (folder / MARKER).exists():
@@ -173,6 +180,10 @@ def anonymous_sources(folders: list[Path]) -> list[int]:
         sealed.verify(manifest, _ANONYMOUS_COPIES[tag])
         entries = json.loads(manifest.read_bytes())["files"]
         expected = {"/".join(e["path"].replace(chr(92), "/").split("/")[3:]): e for e in entries}
+        if archived := logical_files(folder):
+            if archived != {k: [e["size"], e["sha256"]] for k, e in expected.items()}:
+                raise ValueError(f"changed repeated raw membership: {tag}")
+            continue
         files = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*.parquet")}
         if files.keys() != expected.keys():
             raise ValueError(f"incomplete repeated raw batch: {tag}")

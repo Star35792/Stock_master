@@ -32,8 +32,9 @@ def inventory():
         state = src.inventory(c)
     key = src.checkpoint_hash(state)
     receipt = migration.verify_ready()
-    if key != migration.SHARED_V4C_INVENTORY or not migration.matches_ready_source(state, receipt):
-        raise ValueError("expected the reconciled v4c control and published dependencies")
+    allowed = {migration.SHARED_V4C_INVENTORY, migration.SHARED_V5A_INVENTORY}
+    if key not in allowed or not migration.matches_ready_source(state, receipt):
+        raise ValueError("expected the reconciled control and published dependencies")
     return key
 
 

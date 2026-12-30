@@ -8,7 +8,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-_SWITCHES = (".retiring-131", ".retiring-v3", ".retiring-v4b", ".retiring-v4a", ".retiring-v4c")
+_SWITCHES = (
+    ".retiring-131", ".retiring-v3", ".retiring-v4b", ".retiring-v4a", ".retiring-v4c",
+    ".retiring-v5a",
+)
 
 
 def assert_stable(data: Path) -> None:
