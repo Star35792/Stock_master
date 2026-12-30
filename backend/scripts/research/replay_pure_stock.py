@@ -97,7 +97,7 @@ class Book(study.ledger.Book):
             return
         self.pending = orders.freeze(
             market, decision, self.holdings, self.prices, equity, cash, self.setup.stress,
-            self.audit, tariffs=self.tariffs,
+            self.audit, tariffs=self.tariffs, budget=self.active.budget,
         )
         self.active.frozen(self, market)
 

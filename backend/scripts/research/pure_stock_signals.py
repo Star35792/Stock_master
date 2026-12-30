@@ -133,14 +133,15 @@ def _reason(close, symbol, rule, audit):
     return None
 
 
-def _entries(book, market, equity, queue):
+def _entries(book, market, equity, queue, *, budget=orders.DEFAULT_BUDGET):
     """Budget only with current seats and cash. The shared order freezer rechecks both."""
     allocated = Counter()
     for s, n in book.holdings.items():
         allocated[market.industry(s)] += book.prices[s] * n
-    cash, new = book.cash, {}
+    cash = budget.available(book.cash, equity, sum(allocated.values(), D()))
+    new = {}
     for pick in queue:
-        if len(book.holdings) + len(new) == orders.SEATS or cash <= 0:
+        if len(book.holdings) + len(new) >= budget.seats or cash <= 0:
             break
         s = pick.symbol
         if s in book.holdings:
@@ -152,11 +153,11 @@ def _entries(book, market, equity, queue):
             continue
         room = equity * orders.INDUSTRY - allocated[pick.industry]
         n, debit = orders.buy(
-            book.setup.stress, s, market.day, up, min(room, cash, equity * orders.SEAT),
+            book.setup.stress, s, market.day, up, min(room, cash, equity * budget.weight),
             tariffs=book.tariffs,
         )
         if n:
-            new[s] = orders.Target(n, orders.SEAT)
+            new[s] = orders.Target(n, budget.weight)
             allocated[pick.industry] += debit
             cash -= debit
     return new
@@ -164,6 +165,8 @@ def _entries(book, market, equity, queue):
 
 class Signals:
     """A sale is a persistent instruction, distinct from each order and actual fill."""
+
+    budget = orders.DEFAULT_BUDGET
 
     def __init__(self, name):
         self.queue, self.daily, self.sell = POLICIES[name]
@@ -211,12 +214,12 @@ class Signals:
         new = {}
         if self.daily or checkpoint:
             audit["entry_closes"] += 1
-            if len(book.holdings) < orders.SEATS:
-                new = _entries(book, market, equity, close[self.queue])
+            if len(book.holdings) < self.budget.seats:
+                new = _entries(book, market, equity, close[self.queue], budget=self.budget)
         if not self.live and not new:
             return None
         keep = {
-            s: orders.Target(n, orders.SEAT)
+            s: orders.Target(n, self.budget.weight)
             for s, n in book.holdings.items() if s not in self.live
         }
         return {**keep, **new}

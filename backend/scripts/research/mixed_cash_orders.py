@@ -75,6 +75,33 @@ class Target:
     weight: D
 
 
+@dataclass(frozen=True, slots=True)
+class SeatBudget:
+    """Close-time limits for a single book. Price drift alone never forces a sale."""
+
+    seats: int = SEATS
+    weight: D = SEAT
+
+    def __post_init__(self):
+        if (
+            type(self.seats) is not int or not 1 <= self.seats <= SEATS
+            or not isinstance(self.weight, D) or not self.weight.is_finite()
+            or not ZERO < self.weight <= SYMBOL
+        ):
+            raise ValueError("invalid seat count or single-stock budget")
+        numerator, denominator = self.weight.as_integer_ratio()
+        if self.seats * numerator > denominator:
+            raise ValueError("aggregate seat budget exceeds equity")
+
+    def available(self, cash, equity, invested):
+        if self == DEFAULT_BUDGET:
+            return cash  # Keep legacy reservations unchanged.
+        return min(cash, max(ZERO, equity * (self.seats * self.weight) - invested))
+
+
+DEFAULT_BUDGET = SeatBudget()
+
+
 def buy(stress, s, day, limit, available, cap=MAX_ORDER, *, tariffs=TARIFFS):
     """Largest complete lot whose own worst-case fees fit. No debit may round upwards later."""
     if available <= 0 or cap < LOT:
@@ -140,13 +167,14 @@ def targets(
 
 def freeze(
     market, plan, holdings, prices, equity, cash, stress, audit, *, second=False,
-    invalidated=frozenset(), retry=None, tariffs=TARIFFS,
+    invalidated=frozenset(), retry=None, tariffs=TARIFFS, budget=DEFAULT_BUDGET,
 ):
     """Freeze actual share quantities using this close only. A sell cannot finance any buy."""
     if (
-        cash < 0 or equity <= 0 or len(holdings) > SEATS or len(plan) > SEATS
+        type(budget) is not SeatBudget
+        or cash < 0 or equity <= 0 or len(holdings) > budget.seats or len(plan) > budget.seats
         or any(q <= 0 for q in holdings.values())
-        or any(not 0 < t.weight <= SEAT or t.shares <= 0 for t in plan.values())
+        or any(not 0 < t.weight <= budget.weight or t.shares <= 0 for t in plan.values())
     ):
         raise ValueError("inconsistent capital, seat or share budget")
     if retry is None:
@@ -182,11 +210,13 @@ def freeze(
         orders.append(Order(d, s, -sold, floor, fee, second))
         available -= fee
 
+    # A smaller total budget includes the existing book, even pending sales.
+    room_left = budget.available(available, equity, sum(allocated.values(), ZERO))
     for s, target in plan.items():
         held = holdings.get(s, 0)
         if target.shares <= held or s in invalidated:
             continue
-        if not held and len(projected) >= SEATS:
+        if not held and len(projected) >= budget.seats:
             audit["awaiting_sale"] += 1
             continue
         up, _ = market.reservation(s)
@@ -197,7 +227,7 @@ def freeze(
         value = prices[s]*held if held else ZERO
         room = min(
             equity*target.weight-value, equity*SYMBOL-value,
-            equity*INDUSTRY-allocated[industry], available,
+            equity*INDUSTRY-allocated[industry], room_left,
         )
         n, debit = buy(stress, s, d, up, room, target.shares-held, tariffs=tariffs)
         if not n:
@@ -208,6 +238,7 @@ def freeze(
         orders.append(Order(d, s, n, up, debit, second))
         allocated[industry] += debit
         projected.add(s)
+        room_left -= debit
         available -= debit
     if (
         len(orders) != len({o.symbol for o in orders}) or available < 0
