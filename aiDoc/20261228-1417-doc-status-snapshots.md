@@ -1,13 +1,13 @@
 ---
 doc_type: index
 status: current
-as_of: 2026-12-29
+as_of: 2026-12-30
 note: >-
   由 scripts/doc_status_index.py 生成。索引日期取全部原文中最近的核实日。
 ---
 # 一次性快照 · 回测、实验和清单
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 177 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 183 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -188,3 +188,9 @@ note: >-
 | [`research/20261229-2214-short-term-factors.md`](research/20261229-2214-short-term-factors.md) | analysis | 2026-12-29 | — | — |
 | [`research/20261229-2228-short-signals-plan.md`](research/20261229-2228-short-signals-plan.md) | plan | 2026-12-29 | — | — |
 | [`research/20261229-2310-short-signals-results.md`](research/20261229-2310-short-signals-results.md) | evidence | 2026-12-29 | — | — |
+| [`research/20261229-2345-liquidity-exclusion-plan.md`](research/20261229-2345-liquidity-exclusion-plan.md) | plan | 2026-12-29 | — | — |
+| [`research/20261230-0012-liquidity-factors-plan.md`](research/20261230-0012-liquidity-factors-plan.md) | plan | 2026-12-30 | — | — |
+| [`research/20261230-0046-liquidity-count-plan.md`](research/20261230-0046-liquidity-count-plan.md) | plan | 2026-12-30 | — | — |
+| [`research/20261230-0105-liquidity-exclusion-results.md`](research/20261230-0105-liquidity-exclusion-results.md) | evidence | 2026-12-30 | — | — |
+| [`research/20261230-0106-liquidity-factors-results.md`](research/20261230-0106-liquidity-factors-results.md) | evidence | 2026-12-30 | — | — |
+| [`research/20261230-0110-liquidity-count-results.md`](research/20261230-0110-liquidity-count-results.md) | evidence | 2026-12-30 | — | — |

@@ -1,7 +1,7 @@
 ---
 doc_type: index
 status: current
-as_of: 2026-12-29
+as_of: 2026-12-30
 note: >-
   由 scripts/doc_status_index.py 生成。索引日期取全部原文中最近的核实日。
 ---
