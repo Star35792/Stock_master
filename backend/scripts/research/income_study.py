@@ -17,6 +17,7 @@ from scripts.research import (
     income_filings as filings,
     income_holdings as holdings,
     income_industry as industry,
+    income_relative as relative,
     income_selection as selection,
     income_sequence as sequence,
     income_turnover as turnover,
@@ -111,6 +112,15 @@ FILINGS = Design(
     24_000_000,
     filings,
 )
+RELATIVE = Design(
+    "income_relative_v1",
+    "income-relative",
+    "20261229-1928-income-relative-plan",
+    "b2169050326b561e4063789f8ca782cf2091bc6a583f7313f0a88ee950d045a4",
+    relative.ARMS,
+    24_000_000,
+    relative,
+)
 ROTATING = (
     decisions.risk.NAME,
     *value_decisions.impact.ARMS,
@@ -124,7 +134,7 @@ BREADTH_REFERENCE = (
 
 
 def registered():
-    return BREADTH, INDUSTRY, MULTIFACTOR, VALUATION, SEQUENCE, FILINGS
+    return BREADTH, INDUSTRY, MULTIFACTOR, VALUATION, SEQUENCE, FILINGS, RELATIVE
 
 
 def _require_registered(design):

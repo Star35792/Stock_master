@@ -13,6 +13,7 @@ from scripts.research import (
     income_tables,
 )
 from scripts.research.income_decisions import demand, panel, risk as risk_exit
+from scripts.research.income_relative import beta, payout
 from scripts.research.income_sequence import lowvol, opportunity
 from scripts.research.income_study import BASE, HOLD, OLD
 from scripts.research.income_value_decisions import impact, valuation
@@ -351,6 +352,16 @@ def _comparisons(version):
         tested = tuple(main for main, _ in pairs)
         additional = {main: (peer,) for main, peer in pairs}
         diagnostics = (*pairs, *((peer, HOLD) for _, peer in pairs), (HOLD, BASE))
+    elif version == study.RELATIVE.version:
+        tested = (beta.NAME, payout.NAME)
+        additional = {beta.NAME: (beta.CONTROL,), payout.NAME: (payout.CONTROL,)}
+        diagnostics = (
+            beta.ARMS,
+            payout.ARMS,
+            (beta.CONTROL, HOLD),
+            (payout.CONTROL, HOLD),
+            (HOLD, BASE),
+        )
     else:
         raise ValueError("unknown income comparison")
     required = {n: (BASE, HOLD, *additional.get(n, ())) for n in tested}
@@ -411,6 +422,7 @@ def main():
         (study.MULTIFACTOR, "grouped scores, demand and risk exits"),
         (study.SEQUENCE, "sequential yield and volatility screens, replacement decisions"),
         (study.FILINGS, "operating deterioration at original annual disclosures"),
+        (study.RELATIVE, "relative entry strength and reinvestment of paid dividends"),
     ):
         variant.add_argument(
             "--" + design.label.removeprefix("income-"),
