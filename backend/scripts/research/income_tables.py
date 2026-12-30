@@ -19,7 +19,12 @@ LABELS = {
 
 
 def _number(value, scale=1, places=2):
-    return "—" if value is None else f"{value * scale:.{places}f}"
+    if value is None:
+        return "—"
+    scaled = value * scale
+    if scaled and not round(scaled, places):
+        return f"{scaled:.2g}"
+    return f"{scaled:z.{places}f}"
 
 
 def _table(columns, rows):

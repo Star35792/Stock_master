@@ -236,3 +236,10 @@ def test_table_levels_separate_cash_counts_order_totals_and_worst_account():
         "44.00",
         "146 / 144 / 1 / 1",
     )
+
+
+def test_tables_distinguish_tiny_changes_from_true_ties():
+    display = report.income_tables._number
+    assert display(D("-0.000400488"), places=3) == "-0.00040"
+    assert display(D("0.0000352"), scale=100) == "0.0035"
+    assert display(D("-0E-28"), places=3) == "0.000"
