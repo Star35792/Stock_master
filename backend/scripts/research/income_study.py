@@ -141,6 +141,15 @@ STRUCTURE = Design(
     24_000_000,
     structure,
 )
+GROWTH = Design(
+    "income_growth_v1",
+    "income-growth",
+    "20261229-2008-income-growth-plan",
+    "b3108e90ac3aa6fd013a70bcf22e6f265ac548a2da81ca286f5f6d0958ed9db0",
+    filings.growth.ARMS,
+    24_000_000,
+    filings,
+)
 ROTATING = (
     decisions.risk.NAME,
     *value_decisions.impact.ARMS,
@@ -148,6 +157,7 @@ ROTATING = (
     *filings.exits.ARMS,
     *sizing.ARMS,
     *structure.rules.EXIT,
+    *filings.growth.ARMS,
 )
 BREADTH_REFERENCE = (
     "20261229-1646",
@@ -156,7 +166,18 @@ BREADTH_REFERENCE = (
 
 
 def registered():
-    return BREADTH, INDUSTRY, MULTIFACTOR, VALUATION, SEQUENCE, FILINGS, RELATIVE, SIZING, STRUCTURE
+    return (
+        BREADTH,
+        INDUSTRY,
+        MULTIFACTOR,
+        VALUATION,
+        SEQUENCE,
+        FILINGS,
+        RELATIVE,
+        SIZING,
+        STRUCTURE,
+        GROWTH,
+    )
 
 
 def _require_registered(design):
@@ -409,7 +430,7 @@ def replay(prepared, controls, design=BREADTH, *, signals=None):
     if audit.base.digest(_panel(days, history, menus)) != audit.base.PANEL:
         raise ValueError("income inputs changed after control replay")
     if design.signals:
-        if design is FILINGS and signals is None:
+        if design.signals is filings and signals is None:
             raise ValueError("prepare annual inputs outside the research snapshot")
         if signals is None:
             joint, proof = design.signals.prepare(history, menus)
@@ -436,7 +457,7 @@ def run(design=BREADTH):
                 raise ValueError("wrong research generation")
             prepared = audit.inputs()
             controls = audit.run(prepared=prepared)
-            if design is not FILINGS:
+            if design.signals is not filings:
                 return replay(prepared, controls, design)
         # Annual originals require their own control connection, outside the reader.
         signals = filings.inputs(prepared[1])

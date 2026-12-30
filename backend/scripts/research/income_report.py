@@ -390,6 +390,18 @@ def _comparisons(version):
                 (HOLD, BASE),
             ),
         )
+    elif version == study.GROWTH.version:
+        growth = study.filings.growth
+        queue, profit = growth.ORDINARY_QUEUE, growth.PROFIT
+        return (
+            {growth.NAME: (BASE, HOLD, queue, profit)},
+            (
+                *product((queue, profit, growth.NAME), (BASE, HOLD)),
+                (growth.NAME, queue),
+                (growth.NAME, profit),
+                (HOLD, BASE),
+            ),
+        )
     else:
         raise ValueError("unknown income comparison")
     required = {n: (BASE, HOLD, *additional.get(n, ())) for n in tested}
@@ -453,6 +465,7 @@ def main():
         (study.RELATIVE, "relative entry strength and reinvestment of paid dividends"),
         (study.SIZING, "size each account one lot at a time without closing positions"),
         (study.STRUCTURE, "buy pullbacks and test volume stalls as separate sell signals"),
+        (study.GROWTH, "compare same-year growth before selling and track the next purchase"),
     ):
         variant.add_argument(
             "--" + design.label.removeprefix("income-"),

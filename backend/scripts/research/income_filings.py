@@ -12,6 +12,7 @@ from scripts.research import (
     disclosed_stock_policy as ordinary,
     income_filing_entry as entry,
     income_filing_exit as exits,
+    income_growth_switch as growth,
     lake_replay_audit as audit,
     replay_bank_stock as bank_replay,
     replay_disclosed_stock as ordinary_replay,
@@ -44,6 +45,8 @@ class Menu(pure.Menu):
 
 
 def policy(name):
+    if name in growth.ARMS:
+        return growth.policy(name)
     return entry.policy(name) if name in entry.ARMS else exits.policy(name)
 
 

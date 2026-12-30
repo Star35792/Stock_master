@@ -4,7 +4,7 @@ from decimal import localcontext
 from itertools import product
 
 from scripts.research import income_study as study
-from scripts.research.income_filings import entry, exits
+from scripts.research.income_filings import entry, exits, growth
 from scripts.research.income_relative import beta, payout
 from scripts.research.income_sequence import lowvol, opportunity
 from scripts.research.income_sizing import resize
@@ -62,6 +62,9 @@ LABELS = {
     structure.BREAKOUT: "PB",
     structure.SELL: "PS",
     structure.STALL: "PL",
+    growth.NAME: "GX",
+    growth.ORDINARY_QUEUE: "GO",
+    growth.PROFIT: "GP",
 }
 
 
@@ -204,6 +207,11 @@ def render(report):
             "H 为八只补空位。PQ 等上升趋势中缩量回调或突破回踩，PW 仅限窗口可算，"
             "PM 取可算中与 PQ 同样数量的前排，PB 要求放量突破。"
             "PS 在放量滞涨且趋势与收盘走弱时卖出，PL 只看放量滞涨。"
+        )
+    if growth.NAME in report["decisions"]:
+        choices = (
+            "H 为八只补空位。GX 比较同财年的利润增速及经营改善，再为目标腾位。"
+            "GO 卖成后仍用原序，GP 保留目标优先但只比较利润增速。"
         )
     with localcontext(prec=64):
         sector_tables = ()
