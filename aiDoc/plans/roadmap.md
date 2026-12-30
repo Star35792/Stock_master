@@ -309,7 +309,7 @@ V4 已交付研究合同、OOS 不重叠守卫、批量运行、基准/跨运行
 
 ## 推荐近期执行顺序
 
-[五万元纯股](../research/20261229-1651-income-breadth-results.md)从八只减至五只，累计配对中位数多 13.84 个百分点，19/20 户回撤加深。[同业限制](../research/20261229-1822-income-industry-results.md)未改善。[相对估值与下跌冲击退出](../research/20261229-1908-income-valuation-results.md)对八只补空位分别少赚 3.67 和 15.53 个百分点。另行检验[十七项打分](../research/20261229-1732-income-multifactor-plan.md)和[分步选股与替代机会](../research/20261229-1854-income-sequence-plan.md)。
+[五万元纯股](../research/20261229-1651-income-breadth-results.md)从八只减至五只，累计配对中位数多 13.84 个百分点，19/20 户回撤加深。[同业限制](../research/20261229-1822-income-industry-results.md)未改善。[相对估值与下跌冲击退出](../research/20261229-1908-income-valuation-results.md)对八只补空位分别少赚 3.67 和 15.53 个百分点。[十七项打分](../research/20261229-1931-income-multifactor-results.md)在 19 个可比起点均落后。另测[分步选股与替代机会](../research/20261229-1854-income-sequence-plan.md)。
 
 策略研究优先[五万元个人费率纯股对照](../research/20261228-1630-pure-stock-plan.md)。量化研究负责人牵头，先检验选股与留仓，再按共同起点比较净收益、最大回撤和夏普。[量化维度补全计划](20261217-1454-quant-dimension-expansion-plan.md)的因子衰减、市场状态、组合风险、拥挤度、成本和归因支持上述研究。P6 仍在 P4 后单独评审，V4–V6 持续维护。
 
