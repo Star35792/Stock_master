@@ -100,7 +100,8 @@ def _new(wanted, reuse):
     for symbol, label in sorted(wanted - reuse.keys()):
         years[label].append(symbol)
     return tuple(
-        (y, names) for y, names in sorted(years.items()) for names in batched(years[y], 10)
+        (y, names) for y, names in sorted(years.items())
+        for names in batched(years[y], 10, strict=False)
     )
 
 
@@ -187,7 +188,7 @@ def load(*, persist=False):
     print("mirror review", summary, flush=True)
     buffer = archive._Buffer()
     try:
-        for group in batched(pending, 8):
+        for group in batched(pending, 8, strict=False):
             with first.receipt_group(buffer, names) as pool:
                 for args, start in group:
                     if budget[0] < 1 or budget[1] < LIMIT:

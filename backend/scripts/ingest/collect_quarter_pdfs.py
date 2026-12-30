@@ -2,7 +2,6 @@
 
 import argparse
 import base64
-import json
 from collections import Counter
 from datetime import UTC, datetime
 from itertools import batched
@@ -58,7 +57,8 @@ def catalog():
     }
     plans = {k: request(k, e) for k, e in all_rows.items() if e.status == "matched"}
     return all_rows, plans, dict(
-        primary=p, copies=m, listed=len(keys), categories=Counter(e.status for e in all_rows.values()),
+        primary=p, copies=m, listed=len(keys),
+        categories=Counter(e.status for e in all_rows.values()),
         requests_sha256=store.digest([(k, q.key) for k, q in sorted(plans.items())]),
         notice_changes=sum(e.invalidated is not None for e in all_rows.values()),
     )
@@ -115,7 +115,7 @@ def documents(plans, found):
     if len(set(found.values())) != len(found) or not found.keys() <= plans.keys():
         raise ValueError("unexpected quarter receipt lookup")
     keys = {batch: k for k, batch in found.items()}
-    for group in batched(sorted(keys), store.PDF_GROUP):
+    for group in batched(sorted(keys), store.PDF_GROUP, strict=False):
         with annual._guard(), store.control() as con, Session(bind=con) as db:
             caps = list(store._captures(db, group, dataset=KIND))
         for batch, cap in caps:

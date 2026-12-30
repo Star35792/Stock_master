@@ -11,7 +11,9 @@ from app.data_sources import annual_mirrors as mirror, cninfo_annual as portal
 QUARTER = re.compile(
     r"(?<![0-9])(20[0-9]{2})(?:年(?:度)?)?第?([一三13])季度?报告"
 )
-CORRECTION = re.compile(r"更正|修订|更新|补充|修正|修改|调整|取消|更改|重述|撤回|作废|勘误|重新披露")
+CORRECTION = re.compile(
+    r"更正|修订|更新|补充|修正|修改|调整|取消|更改|重述|撤回|作废|勘误|重新披露"
+)
 INDIRECT = re.compile(r"子公司|代为|参股|附属|下属|关联方|提示性|英文|英语|境外|H股|翻译|附件")
 COLUMN = {1: "001001001003001", 3: "001001001004001"}
 STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}(:[0-9]{3})?")

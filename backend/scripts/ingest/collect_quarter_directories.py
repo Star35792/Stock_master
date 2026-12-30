@@ -208,7 +208,7 @@ def load(*, persist=False, pilot=False, limit=None):
     pending, counts = archive._Buffer(), Counter()
     try:
         with httpx.Client() as client:
-            for group in batched(todo[:limit], 8):
+            for group in batched(todo[:limit], 8, strict=False):
                 with receipt_group(pending, names) as batch:
                     for q in group:
                         if budget[0] < 1 or budget[1] < portal.LIMIT:
