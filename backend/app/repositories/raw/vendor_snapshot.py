@@ -14,6 +14,19 @@ class CapturedVendorSnapshot:
 
 
 class RawVendorSnapshotRepository:
+    def successful_captures(self, db: Session, *, source: str, dataset: str):
+        """Return every successful batch, including any missing or extra receipts."""
+        return db.execute(
+            select(ImportBatch, RawVendorSnapshot)
+            .outerjoin(RawVendorSnapshot, RawVendorSnapshot.batch_id == ImportBatch.id)
+            .where(
+                ImportBatch.source_name == source,
+                ImportBatch.dataset == dataset,
+                ImportBatch.status == "success",
+            )
+            .order_by(ImportBatch.id)
+        ).all()
+
     def get_capture_references(
         self, db: Session, *, batch_id: int, snapshot_id: int
     ) -> tuple[ImportBatch | None, RawVendorSnapshot | None]:
