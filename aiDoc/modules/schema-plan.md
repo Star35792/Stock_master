@@ -247,6 +247,14 @@ V1 暂不引入以下设计：
 - `original_recipes` 记录正文 ID、类型、原始间隔与有序引用，`original_blocks` 按摘要唯一存储新片段。正序号引用相应类型的封存字典，负序号引用本地字典。每份组装记录的间隔数必须比引用数多一。
 - 只读 `original_payload` 和 `original_dictionaries` 连接 `filing`、`response`、`parameters` 三组数据和字典。业务视图照常返回 JSON，写入经原 ORM 事务。显式还原会把现有引用与后续增量重新展开为业务列。
 
+### 第四期控制窗口与增量
+
+[4C 历史复用](../relations/trusted-daily-data-center.md#第四期控制面历史与原始记录)把 `market.daily_bar`、`adjustment_factor`、`valuation_snapshot`、`fundamental.financial_statement`、`financial_indicator`、`financial_statement_revision`、`raw.daily_bar` 和 `raw.financial_payload` 变为同名只读视图。ORM 映射不变，物理写表为各自的 `_hot`，保留原序列、列、业务唯一键和 ID 唯一性。
+
+- `control_history` 中的固定视图绑定已核对的文件，原始层视图带 `raw_` 前缀。表 `masked` 以关系名和原行 ID 标识被更新或删除的历史行。表 `adjustment_labels` 按 ID 记录单独变化的发布 ID 与更新时间。
+- `raw_receipts` 以关系名和采集 ID 为主键，保存原文所在行 ID、批次和日线采集时间。仅直接引用同表更早的可见实体，不允许多跳、实体重号或孤立引用。`raw_writers` 按原始表名保留一个事务计数器，写入与更正竞争同一行，阻止旧快照串改引用。
+- ORM 和已适配批处理按原逻辑名查询。增量写入由 `history_writes` 路由，冲突更新原始记录须显式给定每行 ID。原生批量导入在分配序号时同时校验引用 ID。变更主键或业务键在提交前核对逻辑表，复权标签、更新遮挡、批量预处理和引用均随事务回滚。
+
 ### 控制面大表的两种物理布局
 
 新库仍由 ORM 建表。显式运行[离线归档](../relations/trusted-daily-data-center.md#控制面大表归档)后，原名保留为同列、同类型的 DuckDB 持久视图。历史来自独占 Parquet 或经全列验证的 DuckLake 131 固定文件集合。增量仍归本表所有。读者继续按原名查询，写者由 `app.database.control_archive.write_table` 在当前 catalog 内选择物理表。

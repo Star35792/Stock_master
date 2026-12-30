@@ -28,6 +28,7 @@ from typing import Any
 
 import duckdb
 
+from app.database import lake_binding
 from app.repositories.warm_layer import _MAX_RELEASE_DEPTH, WarmLayerStore
 from scripts.maintenance.partition_reuse import delta_source, reuse_export
 
@@ -321,6 +322,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         inherited_tables = {}
         with duckdb.connect(str(db_path), read_only=True) as con:
+            try:
+                lake_binding.validate_control(con)
+            except (ValueError, OSError, duckdb.Error):
+                logger.exception("控制库历史依赖或视图校验失败")
+                return 1
             for schema, table, date_column in EXPORT_TABLES:
                 if selected_tables and f"{schema}.{table}" not in selected_tables:
                     continue

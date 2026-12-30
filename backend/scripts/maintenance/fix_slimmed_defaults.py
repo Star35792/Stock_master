@@ -21,6 +21,9 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(BACKEND_DIR))
+from app.utils.duckdb_write_lock import duckdb_write_lock  # noqa: E402
+
 DEFAULT_DB_PATH = BACKEND_DIR / "data" / "stock_master.duckdb"
 
 
@@ -34,6 +37,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     db_path = Path(args.db_path).resolve()
+    with duckdb_write_lock(db_path.parent / "duckdb_write.lock"):
+        return _apply(args, db_path)
+
+
+def _apply(args: argparse.Namespace, db_path: Path) -> int:
     if not db_path.exists():
         logger.error("DB not found: %s", db_path)
         return 1

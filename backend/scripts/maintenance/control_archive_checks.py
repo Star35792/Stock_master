@@ -96,6 +96,14 @@ def archive_files(con: Connection, catalog: str, owner: Path) -> dict[str, Path]
         SELECT schema_name || '.' || view_name, sql FROM duckdb_views()
         WHERE database_name=? AND NOT internal
     """, [catalog]).fetchall()}
+    from app.database import market_history
+
+    if market_history.validate(con, catalog, owner.parent):
+        for name in market_history.KEYS:
+            if name + "_hot" not in names:
+                raise ValueError("missing control write table")
+            views.pop(name)
+            views.pop(market_history.base(name))
     evidence_layout(con, catalog, names, views, owner.parent)
     if BODY in names or views.keys() & FIELDS.keys():
         for name in FIELDS:

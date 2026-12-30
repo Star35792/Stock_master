@@ -5,6 +5,7 @@ from sqlalchemy import and_, case, desc, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.database import history_writes
 from app.models.market import DailyBar, Security, TradingCalendar
 from app.models.raw import RawDailyBar
 
@@ -318,6 +319,11 @@ class DailyBarRepository:
         daily_bar.quality_status = "manual_fixed"
         daily_bar.is_suspect = False
         db.add(daily_bar)
+
+    def prepare_upserts(self, db: Session, candidates: list[RawDailyBar]) -> None:
+        """Resolve all incoming keys once, preserving per-row quality decisions."""
+        if candidates:
+            history_writes.prepare_bars(db, candidates)
 
     def upsert_from_raw(
         self,

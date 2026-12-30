@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from sqlalchemy import text  # noqa: E402
 
 from app.config.settings import settings  # noqa: E402
+from app.database import history_writes, market_history  # noqa: E402
 from app.repositories.market.price_limit_evidence import (  # noqa: E402
     REPORTED_LIMITS_JOIN,
     TRUSTED_STOCK_BAR,
@@ -87,8 +88,11 @@ def _run(batch_size: int) -> int:
                         "downs": [item[2] for item in chunk],
                     },
                 )
-            updated = db.execute(text("""
-                UPDATE market.daily_bar b
+            table = history_writes.native_target(
+                db, market_history.DAILY, "b.id IN (SELECT id FROM _tmp_limits)"
+            )
+            updated = db.execute(text(f"""
+                UPDATE {table} b
                 SET limit_up=t.limit_up, limit_down=t.limit_down, updated_at=CURRENT_TIMESTAMP
                 FROM _tmp_limits t WHERE b.id=t.id
                   AND (b.limit_up IS NULL OR b.limit_down IS NULL)

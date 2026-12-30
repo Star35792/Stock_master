@@ -119,6 +119,9 @@ class DailyBarMarketBuildService:
         issue_count = 0
         conflict_count = 0
         intraday_counts: dict[date, int] = {}
+        prepare = getattr(self.market_repository, "prepare_upserts", None)
+        if prepare is not None:
+            prepare(db, candidates)
         for candidate in candidates:
             key = (candidate.symbol, candidate.trade_date, candidate.adjust_type)
             if key in reconciliation.conflict_issues:

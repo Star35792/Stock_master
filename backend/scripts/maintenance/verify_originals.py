@@ -162,31 +162,6 @@ def verify_public(c):
 
 
 def verify_definitions(c, root, scans):
-    """Compare against a fresh schema, including canonicalized SQL after reopening."""
-    import tempfile
-    from pathlib import Path
+    from scripts.maintenance import control_generation, original_control
 
-    from scripts.maintenance import evidence_parts, original_control
-    from scripts.maintenance.control_archive_checks import literal
-
-    previous = c.execute("SELECT current_database()").fetchone()[0]
-    with tempfile.TemporaryDirectory(dir=root, prefix=".schema-") as tmp:
-        path = Path(tmp) / "schema.duckdb"
-        c.execute(f"ATTACH {literal(path)} AS expected")
-        try:
-            c.execute("COPY FROM DATABASE src TO expected (SCHEMA); USE expected")
-            original_control.install(c, scans)
-            c.execute("CHECKPOINT expected")
-        finally:
-            c.execute("USE " + '"' + previous.replace('"', '""') + '"')
-            c.execute("DETACH expected")
-        c.execute(f"ATTACH {literal(path)} AS expected (READ_ONLY)")
-        try:
-            desired = evidence_parts._inventory(c, "expected")
-            actual = evidence_parts._inventory(c, "dst")
-            for kind in desired:
-                if desired[kind] != actual[kind]:
-                    changed = desired[kind].items() ^ actual[kind].items()
-                    raise ValueError(f"unexpected {kind}: {sorted({k for k, v in changed})}")
-        finally:
-            c.execute("DETACH expected")
+    control_generation.verify_schema(c, root, lambda db: original_control.install(db, scans))

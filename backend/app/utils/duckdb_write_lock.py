@@ -8,6 +8,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+_SWITCHES = (".retiring-131", ".retiring-v3", ".retiring-v4b", ".retiring-v4a", ".retiring-v4c")
+
+
+def assert_stable(data: Path) -> None:
+    if any((data / name).exists() or (data / name).is_symlink() for name in _SWITCHES):
+        raise RuntimeError("DuckLake switch unfinished, verify the transition receipt")
+
 
 class DuckDbWriteLockTimeout(RuntimeError):
     """The writer lock was not available before the timeout."""
@@ -125,6 +132,10 @@ def duckdb_write_lock(
                     f"another process holds {path} (pid file); waited {timeout_seconds:.0f}s"
                 )
             time.sleep(min(poll_interval_seconds, max(0, deadline - time.monotonic())))
+        # Cover native maintenance as well as the ORM. An interrupted publish
+        # releases its OS lock but leaves the holding directory for recovery.
+        if path.name == "duckdb_write.lock":
+            assert_stable(path.parent)
         path.write_text(f"{os.getpid()}\nos_lock_v1\n", encoding="utf-8")
         try:
             yield path

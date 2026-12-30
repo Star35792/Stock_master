@@ -32,6 +32,7 @@ from app.config.data_contracts import (
     PRODUCTION_ADJUSTMENT_FACTOR_SOURCE,
     PRODUCTION_ADJUSTMENT_FACTOR_VERSION,
 )
+from app.database.lake_binding import read_control
 from app.lake.data_lake import DataLake, _compact_partitions
 from app.lake.qfq import create_qfq_view
 from app.lake.security_type import security_type_case_sql
@@ -295,8 +296,8 @@ class CuratedLayer:
         )
         factor_version_filter = "AND af.version = $factor_version" if factor_version else ""
         own_connection = connection is None
-        connection = connection or duckdb.connect(db_path)
         try:
+            connection = connection or read_control(db_path)
             connection.execute("SET threads = 1")
             factor_join = f"""
                 JOIN LATERAL (
@@ -364,7 +365,7 @@ class CuratedLayer:
             _cleanup(temp_target)
             raise
         finally:
-            if own_connection:
+            if own_connection and connection is not None:
                 connection.close()
 
         # Skip compaction for the daily-loop path: it deletes many temporary

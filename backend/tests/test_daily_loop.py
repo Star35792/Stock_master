@@ -72,6 +72,9 @@ class FakeSession:
         self.closed = False
         self.executed: list[tuple[object, ...]] = []
 
+    def connection(self) -> SimpleNamespace:
+        return SimpleNamespace(dialect=SimpleNamespace(name="fake"))
+
     def __enter__(self) -> "FakeSession":
         return self
 

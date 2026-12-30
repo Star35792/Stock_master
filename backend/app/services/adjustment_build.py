@@ -8,6 +8,7 @@ from app.config.data_contracts import (
     PRODUCTION_ADJUSTMENT_FACTOR_SOURCE,
     PRODUCTION_ADJUSTMENT_FACTOR_VERSION,
 )
+from app.database import history_writes, market_history
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,12 @@ class AdjustmentBuildService:
             # deleted in the same transaction invisible to a subsequent INSERT
             # into the same unique index, so an upsert avoids the resulting
             # "duplicate key" errors while still refreshing every computed row.
-            db.execute(text(_BUILD_FACTORS_SQL), params)
+            table = history_writes.native_target(
+                db, market_history.ADJUSTMENT,
+                "b.adjust_type='qfq' AND b.source_name=:source_name AND b.version=:version",
+                params,
+            )
+            db.execute(text(_BUILD_FACTORS_SQL.format(target=table)), params)
             factor_rows = int(db.scalar(text(_COUNT_FACTORS_SQL), params) or 0)
             # QFQ bars are no longer materialized into market.daily_bar.
             # The curated layer computes forward-adjusted prices on demand from
@@ -108,7 +114,7 @@ SELECT count(*) FROM (
 """
 
 _BUILD_FACTORS_SQL = f"""
-INSERT INTO market.adjustment_factor (
+INSERT INTO {{target}} (
     symbol, trade_date, adjust_type, factor, source_name, version, release_id, quality_status
 )
 WITH effective_events AS (

@@ -151,6 +151,23 @@ def factor_layer(folder: Path):
     return None
 
 
+def read_control(path: str | Path):
+    """Give native readers a verified handle without ever creating a missing file."""
+    import duckdb
+
+    from app.utils.duckdb_write_lock import assert_stable
+
+    file = Path(path).resolve()
+    assert_stable(file.parent)
+    con = duckdb.connect(str(file), read_only=True)
+    try:
+        validate_control(con)
+        return con
+    except BaseException:
+        con.close()
+        raise
+
+
 def validate_control(con, catalog: str | None = None):
     """Called on opening a control connection, including a warm ATTACH."""
     if catalog is None:
@@ -167,7 +184,10 @@ def validate_control(con, catalog: str | None = None):
     test = con.fetchone()
     if not test or not test[0]:
         return
+    from app.database import market_history
+
     validate_evidence(con, catalog, Path(test[0]).absolute().parent)
+    market_history.validate(con, catalog, Path(test[0]).absolute().parent)
     if not test[1]:
         return
     quoted = '"' + catalog.replace('"', '""') + '"'

@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config.settings import settings
-from app.database import shared_lake
+from app.database import market_history, raw_history, shared_lake
 from app.database.vendor_projection import TAG
 from app.lake.security_type import security_type_case_sql
 from app.models.raw import ImportBatch, RawDailyBar
@@ -23,6 +23,18 @@ class BulkDailyBarImportResult:
 class DailyBarContentIndex:
     hashes: set[tuple]
     legacy_values: set[tuple]
+
+
+def _dump_target(connection):
+    db, path = connection.execute("""
+        SELECT database_name, path FROM duckdb_databases()
+        WHERE database_name=current_database()
+    """).fetchone()
+    data = Path(path).absolute().parent if path else None
+    if market_history.installed(connection, db) or data is not None:
+        if market_history.validate(connection, db, data):
+            return raw_history.DAILY + "_hot"
+    return raw_history.DAILY
 
 
 def _prior_dump_rows(connection, source: str, first: date | None) -> str:
@@ -216,6 +228,7 @@ class RawDailyBarImportRepository:
             raise ValueError("HiThink dump contains a missing session date")
         if not input_count:
             return BulkDailyBarImportResult(0, 0, 0)
+        target = _dump_target(connection)
         prior = _prior_dump_rows(connection, source_name, first)
         periods = _windows(first, last) if prior != "raw.daily_bar" else [("", "")]
         # Validate all slices before writing any of them, including for direct callers.
@@ -253,14 +266,23 @@ class RawDailyBarImportRepository:
             )
 
         symbol_expr = "upper(thscode)"
+        columns = """
+            batch_id, source_name, source_type, source_priority,
+            symbol, raw_symbol, security_type, trade_date, adjust_type,
+            open, high, low, close, volume, amount, raw_payload, row_hash
+        """
+        if target != raw_history.DAILY:
+            # The importer's transaction must conflict with concurrent changes
+            # to a referenced body, just like individual ORM writes.
+            epoch = connection.execute(f"""
+                UPDATE {raw_history.WRITERS} SET epoch=epoch+1
+                WHERE relation_name='{raw_history.DAILY}' RETURNING epoch
+            """).fetchone()
+            if not epoch:
+                raise ValueError("missing raw write guard")
+            columns = "id, " + columns
         for source_dates, archive_dates in periods:
-            connection.execute(
-                f"""
-            INSERT INTO raw.daily_bar (
-                batch_id, source_name, source_type, source_priority,
-                symbol, raw_symbol, security_type, trade_date, adjust_type,
-                open, high, low, close, volume, amount, raw_payload, row_hash
-            )
+            rows = f"""
             WITH normalized AS (
                 SELECT
                     {symbol_expr} AS symbol,
@@ -319,7 +341,22 @@ class RawDailyBarImportRepository:
                       )
                   )
             )
-                """,
+            """
+            if target != raw_history.DAILY:
+                # Explicit IDs do not advance a sequence. Check them in the
+                # same statement, including IDs now held by receipts only.
+                rows = f"""
+                    WITH numbered AS MATERIALIZED (
+                        SELECT nextval('raw_daily_bar_id_seq') AS generated_id, * FROM ({rows})
+                    )
+                    SELECT CASE WHEN r.id IS NOT NULL THEN error('conflicting historical receipt')
+                                ELSE n.generated_id END, n.* EXCLUDE (generated_id)
+                    FROM numbered n LEFT JOIN {raw_history.RECEIPTS} r
+                      ON r.relation_name='{raw_history.DAILY}' AND r.id=n.generated_id
+                    ORDER BY n.generated_id
+                """
+            connection.execute(
+                f"INSERT INTO {target} ({columns}) {rows}",
                 [str(path), batch_id, source_name, source_type, source_name],
             )
         inserted_count = int(

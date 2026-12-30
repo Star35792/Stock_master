@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.data_sources import HithinkDumpDataSource, HithinkDumpKind
 from app.data_sources.base import DailyBarRecord
 from app.data_sources.hithink_dump import HithinkDump
+from app.database import history_writes, market_history
 from app.models.market import CorporateAction
 from app.models.raw import RawCorporateAction
 from app.repositories.market import SecurityRepository
@@ -322,7 +323,13 @@ class HithinkDumpCollectionService:
         # through the shared builder before the transaction commits, so the
         # fast path cannot grant a different trusted status.
         recheck_dates = [row[0] for row in db.execute(text(_RECHECK_DATES_SQL), params)]
-        db.execute(text(_BUILD_MARKET_DAILY_SQL), params)
+        table = history_writes.native_target(
+            db, market_history.DAILY,
+            """EXISTS (SELECT 1 FROM latest r WHERE r.symbol=b.symbol
+                AND r.trade_date=b.trade_date AND r.adjust_type=b.adjust_type)""",
+            params, prefix=_DUMP_CANDIDATES_SQL,
+        )
+        db.execute(text(_BUILD_MARKET_DAILY_SQL.format(target=table)), params)
         for trade_date in recheck_dates:
             DailyBarMarketBuildService().build_from_raw(
                 db,
@@ -387,7 +394,7 @@ WITH candidates AS (
 _BUILD_MARKET_DAILY_SQL = (
     _DUMP_CANDIDATES_SQL
     + """
-INSERT INTO market.daily_bar (
+INSERT INTO {target} (
     symbol, security_type, trade_date, adjust_type, open, high, low, close,
     pre_close, change_amount, pct_change, volume, amount, turnover_rate,
     amplitude, source_name, source_count, quality_score, quality_status,
@@ -440,10 +447,10 @@ ON CONFLICT (symbol, trade_date, adjust_type) DO UPDATE SET
     special_treatment_status = EXCLUDED.special_treatment_status,
     selected_raw_id = EXCLUDED.selected_raw_id,
     updated_at = now()
-WHERE market.daily_bar.quality_status <> 'manual_fixed'
-  AND market.daily_bar.selected_raw_id IS DISTINCT FROM EXCLUDED.selected_raw_id
-  AND (market.daily_bar.selected_raw_id IS NULL
-       OR market.daily_bar.selected_raw_id < EXCLUDED.selected_raw_id)
+WHERE {target}.quality_status <> 'manual_fixed'
+  AND {target}.selected_raw_id IS DISTINCT FROM EXCLUDED.selected_raw_id
+  AND ({target}.selected_raw_id IS NULL
+       OR {target}.selected_raw_id < EXCLUDED.selected_raw_id)
 """
 )
 

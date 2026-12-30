@@ -14,6 +14,7 @@ from pathlib import Path
 
 import duckdb
 
+from app.database.lake_binding import read_control
 from app.lake.curated import _cleanup, _replace_directory
 
 
@@ -72,7 +73,7 @@ def main() -> None:
     """
 
     try:
-        con = duckdb.connect(db_path)
+        con = read_control(db_path)
         try:
             con.execute("SET threads = 1")
             stats = con.execute(

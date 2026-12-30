@@ -73,7 +73,9 @@ def _tables(bind) -> list[str]:
                 """
                 SELECT table_schema, table_name
                 FROM information_schema.tables
-                WHERE table_schema NOT IN ('information_schema', 'pg_catalog', 'main')
+                WHERE table_catalog=current_database() AND table_type='BASE TABLE'
+                  AND table_schema NOT IN ('information_schema','pg_catalog','main',
+                                           'control_history','control_archive')
                 ORDER BY table_schema, table_name
                 """
             )
@@ -89,7 +91,8 @@ def _columns(bind, table: str) -> list[str]:
                 """
                 SELECT column_name
                 FROM information_schema.columns
-                WHERE table_schema = :schema AND table_name = :name
+                WHERE table_catalog=current_database()
+                  AND table_schema = :schema AND table_name = :name
                 ORDER BY ordinal_position
                 """
             ),
@@ -106,10 +109,12 @@ def _sequence_for(bind, table: str) -> str | None:
     """按 ``<schema>_<table>_id_seq`` 的约定找序列。"""
 
     schema, _, name = table.partition(".")
-    candidate = f"{schema}_{name}_id_seq"
+    logical = name.removesuffix("_hot").removesuffix("_refs")
+    candidate = f"{schema}_{logical}_id_seq"
     with Session(bind) as db:
         row = db.execute(
-            text("SELECT count(*) FROM duckdb_sequences() WHERE sequence_name = :name"),
+            text("SELECT count(*) FROM duckdb_sequences() WHERE database_name=current_database() "
+                 "AND sequence_name=:name"),
             {"name": candidate},
         ).scalar_one()
     return candidate if row else None

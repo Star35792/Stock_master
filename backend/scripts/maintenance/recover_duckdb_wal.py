@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.utils.duckdb_write_lock import (  # noqa: E402
     DuckDbWriteLockTimeout,
+    assert_stable,
     duckdb_write_lock,
 )
 
@@ -131,27 +132,6 @@ def main() -> int:
     database = args.database.resolve()
     wal = database.with_name(database.name + ".wal")
 
-    if not database.exists():
-        print(f"recover.error=database_not_found path={database}")
-        return 1
-
-    occupied, reason = _classify_open_failure(database)
-    if occupied:
-        print(f"recover.error=database_locked {reason}")
-        print("recover.hint=stop every API/sync process that holds the database, then retry")
-        return 1
-    if not reason:
-        print("recover.status=already_openable")
-        print("recover.hint=no recovery needed; the database opens without a WAL replay")
-        return 0
-
-    print(f"recover.direct_open_failed={reason}")
-
-    if not wal.exists():
-        print("recover.error=no_wal_present")
-        print("recover.hint=the failure is not an unreplayable WAL; inspect the error above")
-        return 1
-
     try:
         lock = duckdb_write_lock(args.lock_path, timeout_seconds=0)
     except Exception as exc:  # noqa: BLE001 - lock setup failures are reportable
@@ -160,15 +140,28 @@ def main() -> int:
 
     try:
         with lock:
-            # Another writer may have taken the database between the probe and
-            # the lock, so re-check while the lock is held.
+            # The diagnostic open can replay a WAL. It is itself a write.
+            assert_stable(database.parent)
+            if not database.exists():
+                print(f"recover.error=database_not_found path={database}")
+                return 1
+
             occupied, reason = _classify_open_failure(database)
             if occupied:
                 print(f"recover.error=database_locked {reason}")
+                print("recover.hint=stop processes holding the database, then retry")
                 return 1
             if not reason:
                 print("recover.status=already_openable")
+                print("recover.hint=no recovery needed; the database opens without a WAL replay")
                 return 0
+
+            print(f"recover.direct_open_failed={reason}")
+
+            if not wal.exists():
+                print("recover.error=no_wal_present")
+                print("recover.hint=no WAL to replay, inspect the error above")
+                return 1
 
             wal_size = wal.stat().st_size if wal.exists() else 0
             escaped = database.as_posix().replace("'", "''")

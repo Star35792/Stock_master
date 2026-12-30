@@ -1,7 +1,7 @@
 from sqlalchemy import MetaData
 from sqlalchemy.orm import DeclarativeBase
 
-from app.database import json_bodies  # noqa: F401  register ORM flush routing
+from app.database import control_connections, history_writes, json_bodies  # noqa: F401
 
 metadata = MetaData(
     naming_convention={

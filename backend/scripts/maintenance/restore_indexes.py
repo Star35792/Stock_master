@@ -42,6 +42,7 @@ from sqlalchemy.orm import Session
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.config.settings import settings  # noqa: E402
+from app.database import history_writes, market_history  # noqa: E402
 from app.database.base import Base  # noqa: E402
 from app.database.control_archive import KEYS, write_table  # noqa: E402
 from app.database.json_bodies import FIELDS, physical_name  # noqa: E402
@@ -141,13 +142,14 @@ def actual_indexes(bind) -> list[ActualIndex]:
     with Session(bind) as db:
         result = db.execute(
             text(
-                "SELECT table_name, index_name, is_unique, sql FROM duckdb_indexes()"
+                "SELECT schema_name, table_name, index_name, is_unique, sql FROM duckdb_indexes() "
+                "WHERE database_name=current_database()"
             )
         )
-        for table_name, index_name, is_unique, sql in result:
+        for schema, table_name, index_name, is_unique, sql in result:
             rows.append(
                 ActualIndex(
-                    table=table_name.removesuffix("_hot").removesuffix("_refs"),
+                    table=schema + "." + table_name.removesuffix("_hot").removesuffix("_refs"),
                     name=index_name,
                     unique=bool(is_unique),
                     columns=_columns_from_sql(sql),
@@ -172,8 +174,7 @@ def plan_indexes(
     missing: list[IndexSpec] = []
     covered: list[IndexSpec] = []
     for spec in specs:
-        short = spec.table.split(".")[-1]
-        candidates = by_table.get(short, [])
+        candidates = by_table.get(spec.table, [])
         equivalent = any(
             item.unique == spec.unique and item.columns == spec.columns
             for item in candidates
@@ -216,6 +217,8 @@ def restore(
                 target = spec.table
                 if target in KEYS:
                     target = write_table(db.connection(), target)
+                if target in market_history.KEYS:
+                    target = history_writes.target(db.connection(), target)
                 if target in FIELDS:
                     target = physical_name(db.connection(), target)
                 statement = (

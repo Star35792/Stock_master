@@ -40,7 +40,7 @@ def _rename(con: Connection, source: str, target: str) -> None:
     schema, table = source.split(".")
     indexes = con.execute("""
         SELECT index_name, sql FROM duckdb_indexes()
-        WHERE database_name='dst' AND schema_name=? AND table_name=?
+        WHERE database_name=current_database() AND schema_name=? AND table_name=?
     """, [schema, table]).fetchall()
     for name, _ in indexes:
         escaped = name.replace('"', '""')

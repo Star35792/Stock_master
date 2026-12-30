@@ -21,6 +21,7 @@ from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.config.settings import settings  # noqa: E402
+from app.database import history_writes, market_history  # noqa: E402
 from app.market.special_treatment import derive_special_treatment_status  # noqa: E402
 from app.models.raw import ImportBatch, RawVendorSnapshot  # noqa: E402
 from app.repositories.raw import RawDailyBarImportRepository  # noqa: E402
@@ -92,8 +93,12 @@ def backfill(db: Session, *, target: date, observed_at: datetime, dry_run: bool 
         db.commit()  # Preserve input names and old bar values before any update.
         try:
             if evidence:
+                table = history_writes.native_target(
+                    db, market_history.DAILY, "b.id IN (SELECT unnest(CAST(:ids AS BIGINT[])))",
+                    {"ids": [row["id"] for row in evidence]},
+                )
                 db.execute(text(
-                    "UPDATE market.daily_bar SET special_treatment_status=:status "
+                    f"UPDATE {table} SET special_treatment_status=:status "
                     "WHERE id=:id AND trade_date=:target AND adjust_type='none' "
                     "AND special_treatment_status IS NULL"
                 ), [{"status": row["derived_status"], "id": row["id"], "target": target}

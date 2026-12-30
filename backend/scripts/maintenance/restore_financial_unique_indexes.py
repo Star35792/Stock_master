@@ -18,6 +18,7 @@ from sqlalchemy import PrimaryKeyConstraint, UniqueConstraint
 
 import app.models  # noqa: F401 - register the complete ORM metadata
 from app.database.base import Base
+from app.database.lake_binding import validate_control
 from app.utils.duckdb_write_lock import duckdb_write_lock
 
 TARGETS = {
@@ -31,21 +32,31 @@ def _quote(value: str) -> str:
     return '"' + value.replace('"', '""') + '"'
 
 
+def _physical(table, tables):
+    if ((table.schema, table.name) not in tables
+            and (table.schema, table.name + "_hot") in tables):
+        return table.name + "_hot"
+    return table.name
+
+
 def audit(connection: duckdb.DuckDBPyConnection) -> dict:
     """Inventory all ORM PK/unique keys, including equivalent named indexes."""
+    validate_control(connection)
     tables = set(
-        connection.execute("SELECT schema_name, table_name FROM duckdb_tables()").fetchall()
+        connection.execute("SELECT schema_name, table_name FROM duckdb_tables() "
+                           "WHERE database_name=current_database()").fetchall()
     )
     keys = set()
     indexes = connection.execute(
-        "SELECT schema_name, table_name, index_name, is_unique, expressions FROM duckdb_indexes()"
+        "SELECT schema_name, table_name, index_name, is_unique, expressions FROM duckdb_indexes() "
+        "WHERE database_name=current_database()"
     ).fetchall()
     for schema, table, _, unique, expressions in indexes:
         if unique:
             keys.add((schema, table, tuple(re.findall(r"[A-Za-z_][A-Za-z_0-9]*", expressions))))
     for schema, table, columns in connection.execute(
         "SELECT schema_name, table_name, constraint_column_names FROM duckdb_constraints() "
-        "WHERE constraint_type IN ('PRIMARY KEY', 'UNIQUE')"
+        "WHERE database_name=current_database() AND constraint_type IN ('PRIMARY KEY', 'UNIQUE')"
     ).fetchall():
         keys.add((schema, table, tuple(columns)))
     inventory = []
@@ -69,8 +80,8 @@ def audit(connection: duckdb.DuckDBPyConnection) -> dict:
                     "table": table.fullname,
                     "name": name,
                     "columns": list(columns),
-                    "table_exists": (table.schema, table.name) in tables,
-                    "present": (table.schema, table.name, columns) in keys,
+                    "table_exists": (table.schema, _physical(table, tables)) in tables,
+                    "present": (table.schema, _physical(table, tables), columns) in keys,
                 }
             )
     target_checks = []
@@ -78,7 +89,7 @@ def audit(connection: duckdb.DuckDBPyConnection) -> dict:
         table = Base.metadata.tables[fullname]
         index = next(i for i in table.indexes if i.name == name)
         columns = tuple(c.name for c in index.columns)
-        exists = (table.schema, table.name) in tables
+        exists = (table.schema, _physical(table, tables)) in tables
         duplicates = null_rows = None
         if exists:
             quoted = f"{_quote(table.schema)}.{_quote(table.name)}"
@@ -97,7 +108,8 @@ def audit(connection: duckdb.DuckDBPyConnection) -> dict:
                 "index": name,
                 "columns": list(columns),
                 "table_exists": exists,
-                "present": (table.schema, table.name, columns) in keys,
+                "physical": _physical(table, tables),
+                "present": (table.schema, _physical(table, tables), columns) in keys,
                 "duplicate_groups": duplicates,
                 "null_key_rows": null_rows,
             }
@@ -116,6 +128,8 @@ def restore(connection: duckdb.DuckDBPyConnection, before: dict) -> list[str]:
         for t in before["targets"]
     ):
         raise ValueError("financial keys missing, duplicated or null; no repair performed")
+    if before["targets"] != audit(connection)["targets"]:
+        raise ValueError("financial target changed before repair")
     created = []
     connection.execute("BEGIN TRANSACTION")
     try:
@@ -128,7 +142,7 @@ def restore(connection: duckdb.DuckDBPyConnection, before: dict) -> list[str]:
             columns = ", ".join(_quote(c.name) for c in index.columns)
             connection.execute(
                 f"CREATE UNIQUE INDEX {_quote(name)} ON "
-                f"{_quote(table.schema)}.{_quote(table.name)} ({columns})"
+                f"{_quote(table.schema)}.{_quote(target['physical'])} ({columns})"
             )
             created.append(name)
         after = audit(connection)

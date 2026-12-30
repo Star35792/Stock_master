@@ -310,9 +310,21 @@ class WarmLayerStore:
 
     def release_dependencies(self, release_tag: str) -> list[str]:
         """All tags to retain. Shared file donors do not extend historical eligibility."""
-        from app.database import legacy_layers as old, version_members as vm
+        from app.database import (
+            legacy_layers as old,
+            market_history,
+            raw_history,
+            version_members as vm,
+        )
 
         tags = self.release_sources(release_tag)
+        data = self.warm_root.parent
+        if ((data / "shared-v4c-transition.json").exists()
+                or (data / ".retiring-v4c").exists()):
+            market_history.receipt(data)
+            inputs = {*market_history.SOURCES.values(), *raw_history.SOURCES.values()}
+            for tag in sorted({key.split("/")[0] for key in inputs}):
+                tags.extend(self.release_sources(tag))
         for key, donor in ((old.FACTOR, old.EXTENDED), (old.RAW, vm.RAW)):
             if key.split("/")[0] in tags and shared_lake.binding(self._exported_root() / key):
                 tags.extend(self.release_sources(donor.split("/")[0]))
@@ -516,11 +528,20 @@ class WarmLayerStore:
                         (table_type = 'BASE TABLE' AND table_name NOT IN
                             ('factor_value_hot', 'security_status_event_hot',
                              'factor_run_refs', 'vendor_snapshot_refs', 'original_index',
-                             'original_recipes', 'original_blocks'))
+                             'original_recipes', 'original_blocks', 'adjustment_factor_hot',
+                             'daily_bar_hot', 'financial_payload_hot', 'valuation_snapshot_hot',
+                             'financial_statement_hot',
+                             'financial_indicator_hot', 'financial_statement_revision_hot'))
                         OR (table_schema, table_name) IN
                             (('factor', 'factor_value'), ('market', 'security_status_event'),
                              ('factor', 'factor_run'), ('raw', 'vendor_snapshot'),
-                             ('metadata', 'json_body'), ('metadata', 'json_body_history'))
+                             ('metadata', 'json_body'), ('metadata', 'json_body_history'),
+                             ('raw', 'daily_bar'), ('raw', 'financial_payload'),
+                             ('market', 'daily_bar'), ('market', 'adjustment_factor'),
+                             ('market', 'valuation_snapshot'),
+                             ('fundamental', 'financial_statement'),
+                             ('fundamental', 'financial_indicator'),
+                             ('fundamental', 'financial_statement_revision'))
                       )
                     ORDER BY table_name
                     """

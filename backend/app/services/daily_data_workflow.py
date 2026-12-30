@@ -28,6 +28,7 @@ from app.lake import CuratedLayer, DataLake
 from app.lake.curated import CuratedDatasetResult, _cleanup
 from app.repositories.lake import ReleaseRepository
 from app.repositories.market import SecurityRepository, TradingCalendarRepository
+from app.repositories.market.adjustment_factor import AdjustmentFactorRepository
 from app.repositories.system import JobLogRepository
 from app.repositories.system.auto_data_sync import AutoDataSyncRepository
 from app.repositories.warm_layer import WarmLayerStore
@@ -462,19 +463,11 @@ def run_daily_loop(
             result.market_release_id = market_release.release_id
             result.curated_release_id = curated_release.release_id
             factor_release_id = curated_release.release_id
-            db.execute(
-                text("""
-                    UPDATE market.adjustment_factor
-                    SET release_id = :release_id
-                    WHERE adjust_type = 'qfq'
-                      AND source_name = :source_name
-                      AND version = :version
-                """),
-                {
-                    "release_id": market_release.release_id,
-                    "source_name": PRODUCTION_ADJUSTMENT_FACTOR_SOURCE,
-                    "version": adjustment_version,
-                },
+            AdjustmentFactorRepository().assign_release(
+                db,
+                source_name=PRODUCTION_ADJUSTMENT_FACTOR_SOURCE,
+                version=adjustment_version,
+                release_id=market_release.release_id,
             )
             adjustment = replace(adjustment, release_id=market_release.release_id)
             result.curated_result = replace(
