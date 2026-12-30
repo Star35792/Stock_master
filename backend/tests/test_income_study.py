@@ -10,10 +10,10 @@ from scripts.research import income_study as study
 from tests.test_income_holdings import DAYS, SYMBOLS, _book
 
 
-def _run(name, *, reject=False, offset=0):
+def _run(name, *, reject=False, offset=0, design=study.BREADTH):
     _, batch = _book(offset=offset)
     cfg = study.audit.study.ledger.Setup(name, 60, offset, False, False)
-    books = study.Books()
+    books = study.Books(design)
     book = books(cfg, batch.funds, trace=False)
     if reject:
         batch.inputs.quotes[SYMBOLS[0], DAYS[1]].open = D(11)
@@ -33,7 +33,7 @@ def _run(name, *, reject=False, offset=0):
     return book, row, note
 
 
-@pytest.mark.parametrize("name", (study.HOLD, *study.ARMS))
+@pytest.mark.parametrize("name", (study.HOLD, *study.BREADTH.arms))
 def test_each_book_records_post_fill_risk_and_a_reconciled_price_path(name):
     book, row, note = _run(name)
     assert not row.get("blocked")

@@ -4,7 +4,7 @@ import gzip
 import json
 import re
 from collections import Counter, defaultdict
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from decimal import Context, localcontext
 from hashlib import sha256
 from pathlib import Path
@@ -13,42 +13,79 @@ from scripts.research import (
     income_breadth as breadth,
     income_contributions as contributions,
     income_holdings as holdings,
+    income_industry as industry,
     income_selection as selection,
     lake_market,
     lake_replay_audit as audit,
 )
 from scripts.research.income_concentration import Concentration
+from scripts.research.income_industry_risk import IndustryRisk
 from scripts.research.replay_pure_rights import _panel
 
-PLAN = "20261229-1610-income-breadth-plan"
-PLAN_SHA = "662a02aeb300e1163dc482c9396114df2fdf67ab19d28d291e4733d8e352aa27"
 SOURCE = (
     "20261229-0703-lake-source.json.gz",
     "3ca273f55eabfd2be0f4624b682abbb75dc10b0f7ab1ab06c73fb2320d4161b4",
     "bdcd4ff4a010baf626cc7604172fed14160741f7e5dfe385c813343f91196af6",
 )
 SNAPSHOT = 131
-VERSION = "income_breadth_v1"
-LABEL = "income-breadth"
 OLD, BASE, HOLD = audit.CONTROL
-ARMS = (*breadth.BUDGETS, selection.NAME, holdings.NAME)
-NAMES = (*audit.CONTROL, *ARMS)
-SETTINGS = tuple(audit.study.settings(NAMES))
 CALENDAR = ("start", "end", "sessions", "calendar_sha256")
 encoded = audit.base.encoded
 digest = audit.base.archives._canonical
 
 
-def contract():
+@dataclass(frozen=True, slots=True)
+class Design:
+    version: str
+    label: str
+    plan: str
+    plan_sha: str
+    arms: tuple[str, ...]
+    limit: int
+
+    @property
+    def names(self):
+        return (*audit.CONTROL, *self.arms)
+
+    @property
+    def settings(self):
+        return tuple(audit.study.settings(self.names))
+
+
+BREADTH = Design(
+    "income_breadth_v1",
+    "income-breadth",
+    "20261229-1610-income-breadth-plan",
+    "662a02aeb300e1163dc482c9396114df2fdf67ab19d28d291e4733d8e352aa27",
+    (*breadth.BUDGETS, selection.NAME, holdings.NAME),
+    16_000_000,
+)
+INDUSTRY = Design(
+    "income_industry_v1",
+    "income-industry",
+    "20261229-1653-income-industry-plan",
+    "4133c1812b8ed0b159b36707a61b05f33b1adf51627d58e335377cbcb846cc39",
+    (industry.UNIQUE, industry.PRIORITY),
+    8_000_000,
+)
+BREADTH_REFERENCE = (
+    "20261229-1646",
+    "7229c300c8b75bb40ea92d4150b8ce412215c77428fdc682455365b34152e53a",
+)
+
+
+def contract(design=BREADTH):
     """Seal the research scope and policy, independently of platform line endings."""
-    plan = Path(__file__).resolve().parents[3] / "aiDoc" / "research" / f"{PLAN}.md"
-    if sha256(plan.read_text(encoding="utf8").encode()).hexdigest() != PLAN_SHA:
+    if design is not BREADTH and design is not INDUSTRY:
+        raise ValueError("unknown income study")
+    plan = Path(__file__).resolve().parents[3] / "aiDoc" / "research" / f"{design.plan}.md"
+    if sha256(plan.read_text(encoding="utf8").encode()).hexdigest() != design.plan_sha:
         raise ValueError("changed income preregistration")
     default = audit.study.orders.DEFAULT_BUDGET
-    return dict(
-        version=VERSION,
-        plan=PLAN,
-        plan_sha256=PLAN_SHA,
+    result = dict(
+        version=design.version,
+        plan=design.plan,
+        plan_sha256=design.plan_sha,
         research_only=True,
         automatic_promotion=False,
         ex_post=True,
@@ -58,9 +95,12 @@ def contract():
         snapshot=SNAPSHOT,
         source_sha256=SOURCE[1],
         panel_sha256=audit.base.PANEL,
-        names=list(NAMES),
-        budgets=encoded({n: asdict(breadth.BUDGETS.get(n, default)) for n in NAMES}),
+        names=list(design.names),
+        budgets=encoded({n: asdict(breadth.BUDGETS.get(n, default)) for n in design.names}),
     )
+    if design is INDUSTRY:
+        result["control_notes_sha256"] = BREADTH_REFERENCE[1]
+    return result
 
 
 def source():
@@ -89,7 +129,9 @@ def _orders(book, row):
 class Book(audit.AuditedBook):
     """Collect post-mark observations separately so the control rows remain comparable."""
 
-    def __init__(self, setup, market, *, trace=False, observations):
+    def __init__(self, setup, market, *, trace=False, observations, design=BREADTH):
+        if setup.name not in design.names:
+            raise ValueError("unregistered income book")
         super().__init__(setup, market, trace=trace)
         if setup.name in breadth.BUDGETS:
             self.active = breadth.policy(setup.name)
@@ -97,16 +139,19 @@ class Book(audit.AuditedBook):
             self.active = selection.Selection()
         elif setup.name == holdings.NAME:
             self.active = holdings.Refill()
-        elif setup.name not in audit.CONTROL:
-            raise ValueError("unregistered income book")
+        elif setup.name in INDUSTRY.arms:
+            self.active = industry.policy(setup.name)
         self.observations = observations
         self.risk = Concentration()
+        self.sectors = IndustryRisk() if design is INDUSTRY else None
 
     def _mark(self, market):
         equity = super()._mark(market)
         if self.active and len(self.holdings) > self.active.budget.seats:
             raise ValueError("too many stocks after opening")
         self.risk.observe(self, market)
+        if self.sectors:
+            self.sectors.observe(self, market)
         return equity
 
     def outcome(self, expected):
@@ -117,6 +162,8 @@ class Book(audit.AuditedBook):
         extra = None
         if "blocked" not in row:
             extra = dict(risk=self.risk.finish(self), **_orders(self, row))
+            if self.sectors:
+                extra["industry"] = self.sectors.finish(self)
             if self.active:
                 extra["stocks"] = contributions.by_symbol(self, row)
         group[self.setup] = extra
@@ -126,14 +173,15 @@ class Book(audit.AuditedBook):
 class Books:
     tariffs = Book.tariffs
 
-    def __init__(self):
+    def __init__(self, design=BREADTH):
+        self.design = design
         self.observations = defaultdict(dict)
 
     def __call__(self, setup, market, *, trace):
-        return Book(setup, market, trace=trace, observations=self.observations)
+        return Book(setup, market, trace=trace, observations=self.observations, design=self.design)
 
 
-def _check_group(section, paths, baseline, previous):
+def _check_group(section, paths, baseline, previous, design=BREADTH):
     size = len(previous)
     if (
         any(section[k] != baseline[k] for k in CALENDAR)
@@ -143,7 +191,7 @@ def _check_group(section, paths, baseline, previous):
         raise ValueError("candidate batch changed original controls")
     # Daily policies have one economic path. The nominal review clock changes only counts.
     daily = {}
-    for cfg, row, path in zip(SETTINGS, section["accounts"], paths, strict=True):
+    for cfg, row, path in zip(design.settings, section["accounts"], paths, strict=True):
         if (
             any(row[k] != v for k, v in asdict(cfg).items())
             or path[0] != row.get("completed_closes", section["sessions"])
@@ -160,43 +208,88 @@ def _check_group(section, paths, baseline, previous):
         daily[key] = path, economic
 
 
-def _receipt(reference, trial, observations):
+def control_notes(design):
+    """Only the industry follow-up refers to existing control diagnostics."""
+    if design is BREADTH:
+        return [None] * 7
+    prior = read(*BREADTH_REFERENCE)
+    if prior["contract"] != contract(BREADTH):
+        raise ValueError("wrong source of control observations")
+    return prior["periods"]
+
+
+def _notes(notes, group, previous, size):
+    if previous is None:
+        return notes
+    if previous["calendar_sha256"] != group["calendar_sha256"]:
+        raise ValueError("control observations use a different calendar")
+    # Only store the industry measurements for already archived controls.
+    for i, (current, prior) in enumerate(zip(notes[:size], previous["notes"][:size], strict=True)):
+        if current is not None:
+            notes[i] = current.pop("industry")
+        if current != prior:
+            raise ValueError("industry replay changed control observations")
+    return notes
+
+
+def restore_notes(group, previous, size):
+    notes = group["notes"]
+    if previous is None:
+        return notes
+    if previous["calendar_sha256"] != group["calendar_sha256"]:
+        raise ValueError("different calendar for archived control observations")
+    merged = []
+    for sectors, prior in zip(notes[:size], previous["notes"][:size], strict=True):
+        if (sectors is None) != (prior is None):
+            raise ValueError("inconsistent interruption of an industry control")
+        merged.append(None if prior is None else dict(prior, industry=sectors))
+    return merged + notes[size:]
+
+
+def _receipt(reference, trial, observations, design):
     original, current = reference["result"], trial["result"]
     ignore = {"names", "continuous", "windows", "batches"}
     if (
         trial["proof"] != reference["proof"]
-        or tuple(current["names"]) != NAMES
+        or tuple(current["names"]) != design.names
         or any(current[k] != v for k, v in original.items() if k not in ignore)
     ):
         raise ValueError("different market, costs or verified source")
     audit.base.costs._batches(original, current)
     groups = []
-    for section, paths, before, previous in zip(
-        periods(current), trial["paths"], periods(original), reference["paths"], strict=True
+    for section, paths, before, previous, prior in zip(
+        periods(current),
+        trial["paths"],
+        periods(original),
+        reference["paths"],
+        control_notes(design),
+        strict=True,
     ):
-        _check_group(section, paths, before, previous)
+        _check_group(section, paths, before, previous, design)
         data = observations[section["start"], section["end"]]
-        if data.keys() != set(SETTINGS):
+        settings = design.settings
+        if data.keys() != set(settings):
             raise ValueError("incomplete income observations")
         size = len(previous)
+        notes = encoded([data[key] for key in settings])
         groups.append(
             dict(
                 calendar_sha256=section["calendar_sha256"],
                 accounts=section["accounts"][size:],
                 paths=paths[size:],
-                notes=encoded([data[key] for key in SETTINGS]),
+                notes=_notes(notes, section, prior, size),
             )
         )
     return dict(
-        contract=contract(), batches=current["batches"], proof=trial["proof"], periods=groups
+        contract=contract(design), batches=current["batches"], proof=trial["proof"], periods=groups
     )
 
 
-def replay(prepared, controls):
+def replay(prepared, controls, design=BREADTH):
     """Only run candidates after the full standalone control batch matches the source."""
     if lake_market._active.get() != SNAPSHOT:
         raise ValueError("requires the pinned DuckLake snapshot")
-    contract()
+    contract(design)
     reference = source()
     closes = audit.check(reference, controls)
     print("reconciled control closes", closes, flush=True)
@@ -204,42 +297,55 @@ def replay(prepared, controls):
     days = history.days[-audit.study.venue.SAMPLE :]
     if audit.base.digest(_panel(days, history, menus)) != audit.base.PANEL:
         raise ValueError("income inputs changed after control replay")
-    books = Books()
-    trial = audit.run(NAMES, books, prepared=prepared)
+    books = Books(design)
+    trial = audit.run(design.names, books, prepared=prepared)
     print("candidate execution seconds", trial["seconds"]["execution"], flush=True)
-    return _receipt(reference, trial, books.observations)
+    return _receipt(reference, trial, books.observations, design)
 
 
-def run():
+def run(design=BREADTH):
     with localcontext(Context(prec=28)), lake_market.snapshot() as snapshot:
         if snapshot != SNAPSHOT:
             raise ValueError("wrong research generation")
         prepared = audit.inputs()
-        return replay(prepared, audit.run(prepared=prepared))
+        return replay(prepared, audit.run(prepared=prepared), design)
 
 
-def receipt_path(stamp):
+def receipt_path(stamp, design=BREADTH):
+    if design is not BREADTH and design is not INDUSTRY:
+        raise ValueError("unknown income study")
     if not re.fullmatch(r"[0-9]{8}-[0-9]{4}", stamp):
         raise ValueError("expected a local minute stamp")
-    return audit.FOLDER / f"{stamp}-lake-{LABEL}.json.gz"
+    return audit.FOLDER / f"{stamp}-lake-{design.label}.json.gz"
 
 
-def read(stamp, packed_sha256):
-    target = receipt_path(stamp)
-    if target.stat().st_size > 16_000_000:
+def read(stamp, packed_sha256, design=BREADTH):
+    target = receipt_path(stamp, design)
+    if target.stat().st_size > design.limit:
         raise ValueError("oversize income receipt")
     packed = target.read_bytes()
     if sha256(packed).hexdigest() != packed_sha256:
         raise ValueError("income receipt digest mismatch")
-    return json.loads(gzip.decompress(packed))
+    receipt = json.loads(gzip.decompress(packed))
+    if receipt["contract"] != contract(design):
+        raise ValueError("income receipt belongs to a different study")
+    return receipt
 
 
-def store(stamp, receipt):
+def store(stamp, receipt, design=BREADTH):
     """No overwrite and no second copy on an identical replay."""
-    path = receipt_path(stamp)
+    path = receipt_path(stamp, design)
+    if receipt["contract"] != contract(design):
+        raise ValueError("wrong income contract for storage")
     if not path.exists():
-        audit.archive(stamp, LABEL, receipt)
+        if design is INDUSTRY:
+            blob = json.dumps(
+                receipt, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":")
+            ).encode()
+            if len(gzip.compress(blob, compresslevel=5, mtime=0)) > design.limit:
+                raise ValueError("industry receipt too large")
+        audit.archive(stamp, design.label, receipt)
     checksum = sha256(path.read_bytes()).hexdigest()
-    if digest(read(stamp, checksum)) != digest(receipt):
+    if digest(read(stamp, checksum, design)) != digest(receipt):
         raise ValueError("different research receipt at this timestamp")
     return checksum

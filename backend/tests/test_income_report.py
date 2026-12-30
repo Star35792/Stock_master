@@ -81,7 +81,7 @@ def test_derive_differences_before_aggregation_and_do_not_count_missing_sharpe()
     assert pairs["sharpe_paired"] == 2 and pairs["offsets"][2]["sharpe"] is None
 
 
-@pytest.mark.parametrize("name", (study.HOLD, *study.ARMS))
+@pytest.mark.parametrize("name", (study.HOLD, *study.BREADTH.arms))
 def test_archive_attribution_reconciles_before_pairing(name):
     _, original, note = _run(name)
     row, note = study.encoded((original, note))
@@ -99,8 +99,8 @@ def test_archive_attribution_reconciles_before_pairing(name):
 
 def test_control_and_clock_drift_reject_before_summarizing():
     group = dict(start="a", end="b", sessions=240, calendar_sha256="x")
-    group["accounts"] = [asdict(x) for x in study.SETTINGS]
-    paths = [[240, "a" * 64] for _ in study.SETTINGS]
+    group["accounts"] = [asdict(x) for x in study.BREADTH.settings]
+    paths = [[240, "a" * 64] for _ in study.BREADTH.settings]
     size = len(study.audit.study.settings(study.audit.CONTROL))
     baseline = deepcopy(group)
     baseline["accounts"] = baseline["accounts"][:size]
@@ -125,7 +125,8 @@ def test_no_report_for_changed_policy_budget_or_promotion():
 
 
 def test_read_only_command_distinguishes_packed_hash_and_body(monkeypatch, capsys):
-    def load(stamp, digest):
+    def load(stamp, digest, design):
+        assert design is study.BREADTH
         assert (stamp, digest) == ("20261229-1610", "a" * 64)
         return "test"
 

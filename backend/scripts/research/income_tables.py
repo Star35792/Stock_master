@@ -15,6 +15,8 @@ LABELS = {
     study.breadth.EIGHT: "D8",
     study.selection.NAME: "S",
     study.holdings.NAME: "A",
+    study.industry.UNIQUE: "I",
+    study.industry.PRIORITY: "J",
 }
 
 
@@ -92,6 +94,18 @@ def _paired(row):
     )
 
 
+def _industries(row):
+    values = row.get("industry", {})
+    return (
+        LABELS[row["name"]],
+        _number(values.get("mean_industries")),
+        _number(values.get("mean_effective_industries")),
+        _number(values.get("repeated_industry_days")),
+        _number(values.get("redundant_stock_days")),
+        row["unknown_industry_days"],
+    )
+
+
 def render(report):
     """Expose missing cells explicitly. Medians and decisions come from the paired report."""
     levels = [
@@ -103,12 +117,27 @@ def render(report):
     verdict = "，".join(
         f"{LABELS[k]} {'通过' if passed else '未通过'}" for k, passed in report["decisions"].items()
     )
+    industry = study.industry.UNIQUE in report["decisions"]
+    choices = (
+        "H 为八只补空位。I 只买尚未覆盖的行业，J 优先覆盖新行业后允许补同业。"
+        if industry
+        else "H 为八只补空位，F 改为五只。D3、D5、D8 均限 60% 买入总预算。S 仅重排，A 仅补买旧仓。"
+    )
     with localcontext(prec=64):
+        sector_tables = ()
+        if industry:
+            sector_tables = (
+                "按当日标签汇总股票市值。重复日指同业持有至少两只股票，"
+                "多出股票日累计每个行业超过一只的只数。未知行业计入同一组，未知户日为合计。",
+                _table(
+                    "组 行业数 有效行业数 重复日 多出股票日 未知户日".split(),
+                    map(_industries, levels),
+                ),
+            )
         return "\n\n".join(
             (
                 f"历史研究 · 60 日主设置 · {verdict}。仅供诊断，不得据此交易或晋级。",
-                "old 为旧排序，B 为定期调仓，H 为八只补空位，F 改为五只。"
-                "D3、D5、D8 均限 60% 买入总预算。S 仅重排，A 仅补买旧仓。",
+                "old 为旧排序，B 为定期调仓，" + choices,
                 "严格基础，20 个起点。按各组完成账户取中位数，最坏回撤单列。"
                 "夏普缺值不计，不算改善。",
                 _table(
@@ -121,6 +150,7 @@ def render(report):
                     "组 实持 有效 股票% 现金% 单股峰值% 行业峰值% 委托/成交/拒绝/未决".split(),
                     map(_exposure, levels),
                 ),
+                *sector_tables,
                 "逐户配对后取中位数。各层依次列可比户数、累计差和回撤差（百分点）、夏普差。"
                 "共同三升要求同一起点四层均改善。",
                 _table(

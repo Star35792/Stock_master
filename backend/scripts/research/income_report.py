@@ -34,6 +34,46 @@ RISK = (
     "symbol_over_days",
     "industry_over_days",
 )
+INDUSTRY_METRICS = (
+    "mean_industries",
+    "mean_effective_industries",
+    "repeated_industry_days",
+    "redundant_stock_days",
+)
+
+
+def _validate_industry(row, note):
+    sector, risk = note["industry"], note["risk"]
+    days, repeated = risk["held_days"], sector["repeated_industry_days"]
+    redundant = sector["redundant_stock_days"]
+    if (
+        sector["held_days"] != days
+        or sector["unknown_industry_days"] != risk["unknown_industry_days"]
+        or not 0 <= repeated <= days
+        or not repeated <= redundant <= (compare.orders.SEATS - 1) * repeated
+    ):
+        raise ValueError("inconsistent industry coverage")
+    if days:
+        count, effective = D(sector["mean_industries"]), D(sector["mean_effective_industries"])
+        if (
+            abs(count * days + redundant - row["audit"]["holding_days"]) > D("1e-20")
+            or effective < 1
+            or effective > min(count, D(risk["mean_effective"])) + D("1e-23")
+        ):
+            raise ValueError("inconsistent industry breadth")
+    elif sector["mean_industries"] is not None or sector["mean_effective_industries"] is not None:
+        raise ValueError("industry average without holdings")
+    if row["name"] in study.INDUSTRY.arms:
+        counts = row["audit"]
+        first = counts.get("industry_first_targets", 0)
+        extra = counts.get("industry_repeat_targets", 0)
+        if (
+            min(first, extra) < 0
+            or first + extra != counts.get("orders", 0)
+            or row["name"] == study.industry.UNIQUE
+            and extra
+        ):
+            raise ValueError("unreconciled industry targets")
 
 
 def _validate_note(row, note):
@@ -86,7 +126,9 @@ def _validate_note(row, note):
 
 def restore(receipt):
     """Reattach the immutable controls without trusting precomputed group summaries."""
-    if receipt["contract"] != study.contract():
+    seal = receipt["contract"]
+    design = study.INDUSTRY if seal.get("version") == study.INDUSTRY.version else study.BREADTH
+    if seal != study.contract(design):
         raise ValueError("changed income contract")
     source = study.source()
     original = source["result"]
@@ -94,28 +136,35 @@ def restore(receipt):
         raise ValueError("unverified original books")
     compare.costs._batches(original, receipt)
     windows = []
-    for before, paths, new in zip(
-        study.periods(original), source["paths"], receipt["periods"], strict=True
+    for before, paths, new, prior in zip(
+        study.periods(original),
+        source["paths"],
+        receipt["periods"],
+        study.control_notes(design),
+        strict=True,
     ):
         if before["calendar_sha256"] != new["calendar_sha256"]:
             raise ValueError("changed income calendar")
         section = {k: before[k] for k in study.CALENDAR}
         section["accounts"] = before["accounts"] + new["accounts"]
-        study._check_group(section, paths + new["paths"], before, paths)
+        study._check_group(section, paths + new["paths"], before, paths, design)
+        notes = study.restore_notes(new, prior, len(paths))
         checked = []
-        for row, note in zip(section["accounts"], new["notes"], strict=True):
+        for row, note in zip(section["accounts"], notes, strict=True):
             _validate_note(row, note)
+            if design is study.INDUSTRY and note is not None:
+                _validate_industry(row, note)
             checked.append(dict(row, observation=note))
         section["accounts"] = checked
         windows.append(section)
     result = dict(
         original,
-        names=list(study.NAMES),
+        names=list(design.names),
         continuous=windows[0],
         windows=windows[1:],
         batches=receipt["batches"],
-        plan=study.PLAN,
-        version=study.VERSION,
+        plan=design.plan,
+        version=design.version,
         automatic_promotion=False,
     )
     compare._check_scenario(windows, None)
@@ -130,6 +179,13 @@ def _levels(grid, rows, extra, stress):
         for k in RISK
     }
     stats["unknown_industry_days"] = sum(n["risk"]["unknown_industry_days"] for n in notes)
+    if notes and "industry" in notes[0]:
+        stats["industry"] = {
+            k: compare.pairs._median(
+                [D(n["industry"][k]) for n in notes if n["industry"][k] is not None]
+            )
+            for k in INDUSTRY_METRICS
+        }
     stats["rejected"] = sum(len(n["rejected"]) for n in notes)
     stats["pending"] = sum(len(n["pending"]) for n in notes)
     stats["trades"] = sum(r["trades"] for r in rows.values() if "blocked" not in r)
@@ -229,7 +285,11 @@ def summarize(receipt):
                     for k, group in grid.items()
                 ]
             )
-        pairs = (*product(TESTED, (BASE, HOLD)), *DIAGNOSTICS)
+        tested, diagnostics = TESTED, DIAGNOSTICS
+        if result["version"] == study.INDUSTRY.version:
+            tested = study.INDUSTRY.arms
+            diagnostics = ((HOLD, BASE), (study.industry.UNIQUE, study.industry.PRIORITY))
+        pairs = (*product(tested, (BASE, HOLD)), *diagnostics)
         contrasts = [
             _compare(result, grids, books, name, ref, interval)
             for interval in (60, 20)
@@ -238,7 +298,7 @@ def summarize(receipt):
         primary = {
             (r["name"], r["reference"]): r["passed"] for r in contrasts if r["interval"] == 60
         }
-        decisions = {n: primary[n, BASE] and primary[n, HOLD] for n in TESTED}
+        decisions = {n: primary[n, BASE] and primary[n, HOLD] for n in tested}
         return dict(
             contract=receipt["contract"],
             body_sha256=study.digest(receipt),
@@ -253,21 +313,23 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--replay", action="store_true", help="read the frozen DuckLake snapshot")
     source.add_argument("--read", nargs=2, metavar=("STAMP", "PACKED_SHA256"))
+    parser.add_argument("--industry", action="store_true", help="the separate industry study")
     parser.add_argument("--store", help="persist a verified replay under local yyyyMMdd-HHmm")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--detail", action="store_true", help="full paired evidence as JSON")
     output.add_argument("--tables", action="store_true", help="60-day study tables as Markdown")
     args = parser.parse_args()
+    design = study.INDUSTRY if args.industry else study.BREADTH
     if args.store is not None:
         if not args.replay:
             parser.error("--store requires --replay")
-        study.receipt_path(args.store)
-    receipt = study.run() if args.replay else study.read(*args.read)
+        study.receipt_path(args.store, design)
+    receipt = study.run(design) if args.replay else study.read(*args.read, design)
     report = summarize(receipt)
     if not args.detail and not args.tables:
         report = {k: report[k] for k in ("contract", "body_sha256", "decisions")}
     if args.store:
-        report["packed_sha256"] = study.store(args.store, receipt)
+        report["packed_sha256"] = study.store(args.store, receipt, design)
     elif args.read:
         report["packed_sha256"] = args.read[1]
     if args.tables:
