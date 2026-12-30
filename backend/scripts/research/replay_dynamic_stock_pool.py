@@ -157,7 +157,12 @@ def check_baseline_anchor(store: WarmLayerStore, release_tag: str) -> None:
 
 
 def prepare_market(con, store: WarmLayerStore, release_tag: str, start: date, end: date):
+    from scripts.research import lake_market
+
     check_baseline_anchor(store, release_tag)
+    if lake_market.install(con, release_tag):
+        set_market_dates(con, start, end)
+        return
     con.execute("""
         ATTACH 'data/stock_master.duckdb' AS control (READ_ONLY);
         ATTACH 'data/research.duckdb' AS history (READ_ONLY);

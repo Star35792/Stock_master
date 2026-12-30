@@ -1,5 +1,7 @@
 # 数据库 Schema 规划
 
+[研究 DuckLake](../data/20261229-0715-research-ducklake.md)独立保存 market、factor、fundamental、参数引用、tail 与 audit.batches。该投影不变更 ORM、应用库表或索引。
+
 本文记录 V1 数据中心的初始表契约及后续已落地表域。当前模型与各库初始化代码是实现证据：主库 `app/database/session.py`、研究库 `research_session.py`、账本 `positions_session.py`。仓库没有 Alembic 迁移目录；主库以显式兼容桥维护既有 schema，尚无完整版本化迁移与回退体系。
 
 ## 1. 设计原则

@@ -1,7 +1,7 @@
 ---
 doc_type: index
 status: current
-as_of: 2026-12-28
+as_of: 2026-12-29
 note: >-
   由 scripts/doc_status_index.py 生成。索引日期取全部原文中最近的核实日。
 ---
@@ -9,14 +9,14 @@ note: >-
 
 按状态查找记录，引用前核对原文的日期、适用范围和[引用规则](#如何引用)。
 
-## 现行有效 `status: current`（229 份）
+## 现行有效 `status: current`（230 份）
 
-- [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（41 份）
+- [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（42 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（188 份）
 
-## 一次性快照 `status: snapshot`（150 份）
+## 一次性快照 `status: snapshot`（151 份）
 
-- [一次性快照 · 回测、实验和清单](20261228-1417-doc-status-snapshots.md)（150 份）
+- [一次性快照 · 回测、实验和清单](20261228-1417-doc-status-snapshots.md)（151 份）
 
 ## 部分被取代 `status: partially_superseded`（48 份）
 
@@ -77,7 +77,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 428 份带时间戳文档，不含自动生成的索引页。
+合计 430 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 

@@ -1,5 +1,7 @@
 # 模块索引 Reference
 
+[DuckLake 研究工具](../data/20261229-0715-research-ducklake.md)位于 backend/scripts/research，覆盖输入冻结、分批迁移、回退、原路径与湖路径逐日复核。
+
 ## 后端模块
 
 | 模块 | 当前职责 |

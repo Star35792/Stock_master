@@ -1,13 +1,13 @@
 ---
 doc_type: index
 status: current
-as_of: 2026-12-28
+as_of: 2026-12-29
 note: >-
   由 scripts/doc_status_index.py 生成。索引日期取全部原文中最近的核实日。
 ---
 # 现行文档 · 数据、规划及其他主题
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 41 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 42 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -33,6 +33,7 @@ note: >-
 | [`data/20261228-0354-stock-band-masking.md`](data/20261228-0354-stock-band-masking.md) | evidence | 2026-12-28 | — | 最近 240 日的 v2 降仓账户，遮盖有成对价带的 8,436 个证券日。仅检查推算与已存记录是否一致，不能证明缺价日可交易。 |
 | [`data/20261228-0535-stock-receipt-coverage.md`](data/20261228-0535-stock-receipt-coverage.md) | evidence | 2026-12-28 | — | 近期百万基准 299 个推算成交证券日已有另源日线，282 个全匹配。仅核对事后证据。 |
 | [`data/20261228-1217-industry-etf-evidence.md`](data/20261228-1217-industry-etf-evidence.md) | evidence | 2026-12-28 | — | 12 只沪市行业 ETF 固定样本。双源核对与内存重放已验证。 本文不表示已在业务主库写入原件，也不授予执行权限。 |
+| [`data/20261229-0715-research-ducklake.md`](data/20261229-0715-research-ducklake.md) | decision | 2026-12-29 | — | — |
 | [`plans/20261119-1014-operations-recovery-and-index-consistency.md`](plans/20261119-1014-operations-recovery-and-index-consistency.md) | decision | 2026-11-19 | — | — |
 | [`plans/20261119-1448-agent-recovery-and-evidence.md`](plans/20261119-1448-agent-recovery-and-evidence.md) | decision | 2026-11-19 | — | 智能体第四阶段：有限只读重试、精确确认身份查询、原产物绑定及受控恢复。 已整合第二/第三阶段稳定源；默认写关闭，生产全流程仍留到第五阶段。 |
 | [`plans/20261120-0748-agent-result-evidence-and-full-flow.md`](plans/20261120-0748-agent-result-evidence-and-full-flow.md) | decision | 2026-11-20 | — | 智能体第五阶段：写后复查实际产物、事实/缺失/推断三分离、执行观察注入解释上下文， 以及前端结果证据面板与原页面详情入口。默认写关闭；真实模型与浏览器全流程验收留待最后执行。 |
