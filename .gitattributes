@@ -1,3 +1,8 @@
 /deliverables/research/evidence/value-investing/*.json text eol=crlf
 frontend/bun.lock text eol=lf
 frontend/.bun-version text eol=lf
+/backend/scripts/research/short_signal_*.py text eol=lf
+/backend/scripts/research/short_term_*.py text eol=lf
+/aiDoc/research/20261229-*-short-*.md text eol=lf
+/deliverables/research/20261229-2214-short-term-factors.json text eol=lf
+/deliverables/research/20261229-2236-short-signal-*.csv text eol=crlf
