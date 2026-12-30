@@ -129,14 +129,22 @@ def qfq_files(folder: Path) -> str | list[str]:
 
 
 def layer_scan(folder: Path, *, union_by_name: bool = False) -> str:
-    from app.database import parquet_registry, shared_lake
+    from app.database import incremental_members, parquet_registry, shared_lake
 
     if entry := shared_lake.binding(folder):
         return entry[1]
     if data := binding(folder, FACTOR):
         return projection(data, FACTOR)
     options = ", union_by_name=true" if union_by_name else ""
-    pattern = sql_path(parquet_registry.registered(folder) or folder.as_posix() + '/**/*.parquet')
+    paths = parquet_registry.registered(folder)
+    manifest = folder / "manifest.json"
+    if paths and manifest.is_file():
+        ref = json.loads(manifest.read_bytes()).get("frozen_members")
+        if ref is not None:
+            name = folder.parent.name + "." + folder.name
+            scan = f"read_parquet({sql_path(paths)}, hive_partitioning=false)"
+            return incremental_members.restore(folder.absolute().parents[4], name, scan, ref)
+    pattern = sql_path(paths or folder.as_posix() + '/**/*.parquet')
     return f"read_parquet({pattern}, hive_partitioning=true{options})"
 
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 
 import duckdb
@@ -21,6 +20,7 @@ from app.repositories.warm_layer import (
     checkpoint_hash,
 )
 from app.repositories.warm_verification import checked_layer as _layer
+from scripts.maintenance import warm_publication as publication
 
 
 def prepare(store: WarmLayerStore, source: str, tag: str) -> dict:
@@ -78,22 +78,11 @@ def checkpoint(store: WarmLayerStore, source: str, tag: str, *, publish: bool = 
     summary = prepare(store, source, tag)
     if not publish:
         return summary
-    target = store.release_path(tag)
-    target.mkdir(exist_ok=False)
-    temp = target / ".export_summary.json.tmp"
-    try:
-        with temp.open("x", encoding="utf-8") as stream:
-            json.dump(summary, stream, sort_keys=True, indent=2)
-            stream.flush()
-            os.fsync(stream.fileno())
-        if store.latest_release_tag != source:
-            raise ValueError("warm release changed during checkpoint")
+    with publication.draft(
+        store.warm_root / "exported", tag, source, current=True, checkpoint=True,
+    ) as target:
         store._validate_checkpoint(tag, summary)
-        os.replace(temp, target / "export_summary.json")
-    except Exception:
-        temp.unlink(missing_ok=True)
-        target.rmdir()
-        raise
+        publication.publish(target, summary)
     return summary
 
 

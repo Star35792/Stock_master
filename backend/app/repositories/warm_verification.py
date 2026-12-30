@@ -24,9 +24,7 @@ def checked_layer(conn, path: Path, summary: dict) -> dict:
          if (row["schema"], row["table"]) == (path.parent.name, path.name)),
         {},
     )
-    rows = conn.execute(
-        "SELECT count(*) FROM read_parquet(?)", [path.as_posix() + "/**/*.parquet"]
-    ).fetchone()[0]
+    rows = conn.execute(f"SELECT count(*) FROM {lake_files.layer_scan(path)}").fetchone()[0]
     if item.get("row_count", rows) != rows:
         raise ValueError(f"source count mismatch: {path}")
 
@@ -63,7 +61,7 @@ def checked_layer(conn, path: Path, summary: dict) -> dict:
     }
 
 
-def verified_layers(conn, store, tag, schema, table):
+def verified_layers(conn, store, tag, schema, table, *, checked=None):
     """Check ancestors and full checkpoint digests before skipping any new write."""
     summaries = {}
     for parent in store.release_sources(tag):
@@ -90,7 +88,14 @@ def verified_layers(conn, store, tag, schema, table):
         if (name not in pinned and not (path / "manifest.json").is_file()
                 and not registered and not shared_lake.binding(path)):
             raise ValueError(f"missing parent manifest: {path}")
-        actual = checked_layer(conn, path, summaries[name])
+        # A catalog audit visits common ancestors repeatedly under one publisher
+        # lock. Recheck each pin, while streaming the physical contents just once.
+        if checked is None:
+            actual = checked_layer(conn, path, summaries[name])
+        else:
+            if path not in checked:
+                checked[path] = checked_layer(conn, path, summaries[name])
+            actual = checked[path]
         if name in pinned and pinned[name] != actual:
             raise ValueError(f"checkpoint content changed: {path}")
     return folders

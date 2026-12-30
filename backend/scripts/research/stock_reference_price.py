@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 import duckdb
 
+from app.database.lake_binding import layer_scan
 from app.repositories.warm_layer import WarmLayerStore
 from app.utils.trading_session import session_settle_at
 from scripts.research import stock_candle_snapshot as candles, stock_path_snapshot as market
@@ -43,10 +44,10 @@ def _shares(db, ref, layers):
         rows = db.execute(f"""
             SELECT symbol, trade_date, close, free_shares_a, total_shares, float_market_cap,
                    source_name, observed_at, pit_verified
-            FROM read_parquet(?, hive_partitioning=true, union_by_name=true)
+            FROM {layer_scan(layer, union_by_name=True)}
             WHERE symbol IN ({keys}) AND trade_date BETWEEN ? AND ?
             ORDER BY ALL
-        """, [layer.as_posix()+"/**/*.parquet", *ref.symbols, ref.days[0], ref.days[-1]]).fetchall()
+        """, [*ref.symbols, ref.days[0], ref.days[-1]]).fetchall()
         for key, group in groupby(rows, key=itemgetter(0, 1)):
             if key in result:
                 continue

@@ -103,6 +103,18 @@ def binding(folder: Path):
 def logical_files(folder: Path):
     if entry := binding(folder):
         return entry[0]["files"]
+    # A compact increment has real partitions, but their raw columns are not
+    # the complete logical observation. Audit readers must also use layer_scan.
+    manifest = folder / "manifest.json"
+    if manifest.is_file() and (folder.parents[1] / "export_summary.json").is_file():
+        from app.database import parquet_registry
+
+        doc = json.loads(manifest.read_bytes())
+        if doc.get("frozen_members") and parquet_registry.registered(folder):
+            return {
+                "/".join(item["path"].replace(chr(92), "/").split("/")[3:]):
+                (item["size"], item["sha256"]) for item in doc["files"]
+            }
     return None
 
 

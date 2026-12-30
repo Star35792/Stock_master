@@ -61,13 +61,14 @@ market.
 from __future__ import annotations
 
 import argparse
-import json
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 import duckdb
 
-from app.database import lake_binding as lake_files
+from app.database import incremental_files, lake_binding as lake_files
+from app.repositories.warm_layer import WarmLayerStore
+from scripts.maintenance import export_warm_layer as export, warm_publication as publication
 
 DEFAULT_FACTORS = (
     "momentum_20",
@@ -452,7 +453,7 @@ def _unpivot_sql(factors: list[str]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    warm_root = Path(args.warm_root)
+    warm_root = Path(args.warm_root).resolve()
     curated = Path(args.curated_root) / "prices_qfq"
     if not curated.exists():
         print(f"curated prices_qfq not found: {curated}")
@@ -468,22 +469,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"unsupported factors: {unknown}")
         return 1
 
-    parent = args.parent_release
-    if parent is None:
-        candidates = sorted(
-            p.name
-            for p in (warm_root / "exported").iterdir()
-            if p.is_dir() and (p / "export_summary.json").exists()
-        )
-        if not candidates:
-            print("no parent release found")
-            return 1
-        parent = candidates[-1]
+    store = WarmLayerStore(warm_root)
+    parent = args.parent_release or store.latest_release_tag
+    if not parent:
+        print("no parent release found")
+        return 1
+    incremental_files.tag_name(parent)
     release_tag = args.release_tag or datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-
-    layer = warm_root / "exported" / release_tag / "factor" / "factor_value"
-    if layer.exists() or (layer.parents[1] / 'export_summary.json').exists():
+    incremental_files.tag_name(release_tag)
+    if store.release_path(release_tag).exists():
         raise ValueError("choose a new release tag for factor backfill")
+    if len(set(factors)) != len(factors):
+        raise ValueError("repeated factor name")
     control_db = Path(args.db_path)
     excluded: list[str] = []
     if args.exclude_corporate_actions:
@@ -500,108 +497,91 @@ def main(argv: list[str] | None = None) -> int:
     if args.symbols:
         symbol_filter = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
 
-    con = duckdb.connect()
-    con.execute("SET threads = 4")
-    prices_glob = lake_files.qfq_files(curated)
-    warmup_date = date.fromordinal(args.start_date.toordinal() - WARMUP_DAYS)
+    with duckdb.connect() as con:
+        con.execute("SET threads = 4")
+        prices_glob = lake_files.qfq_files(curated)
+        warmup_date = date.fromordinal(args.start_date.toordinal() - WARMUP_DAYS)
 
-    extra_filters = ""
-    if excluded:
-        quoted = ",".join(f"'{s}'" for s in excluded)
-        extra_filters += f" AND symbol NOT IN ({quoted})"
-    if symbol_filter:
-        quoted = ",".join(f"'{s}'" for s in symbol_filter)
-        extra_filters += f" AND symbol IN ({quoted})"
+        extra_filters = ""
+        if excluded:
+            quoted = ",".join(map(lake_files.sql_path, excluded))
+            extra_filters += f" AND symbol NOT IN ({quoted})"
+        if symbol_filter:
+            quoted = ",".join(map(lake_files.sql_path, symbol_filter))
+            extra_filters += f" AND symbol IN ({quoted})"
 
-    con.execute(
-        f"""
-        CREATE OR REPLACE TEMP TABLE base AS
-        SELECT symbol, security_type, trade_date, close, volume, amount
-        FROM read_parquet({lake_files.sql_path(prices_glob)}, hive_partitioning=true)
-        WHERE trade_date BETWEEN DATE '{warmup_date}'
-          AND DATE '{args.end_date}'
-          AND close IS NOT NULL AND close > 0
-        {extra_filters}
-        """
-    )
-    con.execute(_metrics_sql(factors))
-    con.execute(_unpivot_sql(factors))
-
-    window_filter = f"WHERE trade_date BETWEEN DATE '{args.start_date}' AND DATE '{args.end_date}'"
-    total_rows = con.execute(f"SELECT count(*) FROM long_values {window_filter}").fetchone()[0]
-    if total_rows == 0:
-        print("no factor rows produced; aborting without writing a release")
-        return 1
-
-    stats = con.execute(
-        "SELECT factor_name, count(*), count(DISTINCT symbol), "
-        f"count(DISTINCT trade_date) FROM long_values {window_filter} "
-        "GROUP BY 1 ORDER BY 1"
-    ).fetchall()
-
-    out_dir = layer
-    out_dir.mkdir(parents=True, exist_ok=True)
-    now = datetime.now(UTC).isoformat()
-    con.execute(
-        f"""
-        COPY (
-            SELECT
-                symbol,
-                trade_date,
-                factor_name,
-                '{args.factor_version}' AS factor_version,
-                value,
-                NULL::BIGINT AS run_id,
-                TIMESTAMPTZ '{now}' AS updated_at,
-                TIMESTAMPTZ '{now}' AS created_at,
-                strftime(trade_date, '%Y') AS trade_year,
-                CAST(strftime(trade_date, '%m') AS INTEGER) AS trade_month
-            FROM long_values
-            {window_filter}
-        ) TO '{out_dir.as_posix()}'
-        (FORMAT PARQUET, PARTITION_BY (trade_year, trade_month))
-        """
-    )
-
-    if not args.skip_verify:
-        written = con.execute(
-            f"SELECT count(*) FROM read_parquet('{out_dir.as_posix()}/**/*.parquet', "
-            "hive_partitioning=true)"
-        ).fetchone()[0]
-        if written != total_rows:
-            print(f"校验失败: 源 {total_rows} 行 != Parquet {written} 行")
-            return 1
-        print(f"校验通过: {written:,} 行")
-
-    summary = {
-        "release_tag": release_tag,
-        "base_release_tag": parent,
-        "partial_release": True,
-        "tables": [
-            {
-                "schema": "factor",
-                "table": "factor_value",
-                "row_count": total_rows,
-                "min_date": str(args.start_date),
-                "max_date": str(args.end_date),
-                "output_dir": str(out_dir.relative_to(warm_root.parent.parent)),
-            }
-        ],
-        "all_ok": True,
-        "notes": [
-            "partial release; unlisted tables inherit from base_release_tag",
-            f"computed from curated prices_qfq, version={args.factor_version}",
-        ],
-    }
-    if excluded:
-        summary["excluded_symbols"] = len(excluded)
-        summary["exclusion_bias"] = (
-            "窗口内有公司行为或缺少可信行情的证券被剔除；红利支付者与停牌股被系统性"
-            "排除，结果不代表全市场"
+        con.execute(
+            f"""
+            CREATE OR REPLACE TEMP TABLE base AS
+            SELECT symbol, security_type, trade_date, close, volume, amount
+            FROM read_parquet({lake_files.sql_path(prices_glob)}, hive_partitioning=true)
+            WHERE trade_date BETWEEN DATE '{warmup_date}'
+              AND DATE '{args.end_date}'
+              AND close IS NOT NULL AND close > 0
+            {extra_filters}
+            """
         )
-    summary_path = warm_root / "exported" / release_tag / "export_summary.json"
-    summary_path.parent.mkdir(parents=True, exist_ok=True)
-    summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        con.execute(_metrics_sql(factors))
+        con.execute(_unpivot_sql(factors))
+
+        window_filter = (
+            f"WHERE trade_date BETWEEN DATE '{args.start_date}' AND DATE '{args.end_date}'"
+        )
+        total_rows = con.execute(f"SELECT count(*) FROM long_values {window_filter}").fetchone()[0]
+        if total_rows == 0:
+            print("no factor rows produced; aborting without writing a release")
+            return 1
+
+        stats = con.execute(
+            "SELECT factor_name, count(*), count(DISTINCT symbol), "
+            f"count(DISTINCT trade_date) FROM long_values {window_filter} "
+            "GROUP BY 1 ORDER BY 1"
+        ).fetchall()
+
+        now = datetime.now(UTC).isoformat()
+        con.execute("CREATE SCHEMA factor")
+        con.execute(f"""
+            CREATE VIEW factor.factor_value AS
+            SELECT symbol, trade_date, factor_name,
+                   {lake_files.sql_path(args.factor_version)} AS factor_version,
+                   value, NULL::BIGINT AS run_id,
+                   TIMESTAMPTZ '{now}' AS updated_at, TIMESTAMPTZ '{now}' AS created_at
+            FROM temp.main.long_values {window_filter}
+        """)
+        summary = {
+            "release_tag": release_tag,
+            "base_release_tag": parent,
+            "partial_release": True,
+            "computed_at": now,
+            "factor_version": args.factor_version,
+            "start_date": str(args.start_date),
+            "end_date": str(args.end_date),
+            "tables": [],
+            "all_ok": True,
+            "notes": [
+                "partial release; unlisted tables inherit from base_release_tag",
+                f"computed from curated prices_qfq, version={args.factor_version}",
+            ],
+        }
+        if excluded:
+            summary["excluded_symbols"] = len(excluded)
+            summary["exclusion_bias"] = (
+                "窗口内有公司行为或缺少可信行情的证券被剔除；红利支付者与停牌股被系统性"
+                "排除，结果不代表全市场"
+            )
+        with publication.draft(
+            warm_root / "exported", release_tag, parent, current=args.parent_release is None,
+        ) as release:
+            written = export.write_table(
+                con, release, summary, "factor", "factor_value", "trade_date",
+                computed=True, origin="curated.prices_qfq",
+            )
+            inherited = summary.get("inherited_rows", {}).get("factor.factor_value", 0)
+            if not args.skip_verify:
+                if written + inherited != total_rows:
+                    raise ValueError("factor verification failed")
+                print(f"校验通过，新增 {written:,} 行，继承 {inherited:,} 行")
+            publication.publish(release, summary)
 
     print(f"\nrelease = {release_tag} (parent = {parent})")
     print(f"窗口 {args.start_date} ~ {args.end_date}")
@@ -609,7 +589,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{'factor':<26}{'rows':>12}{'symbols':>10}{'days':>8}")
     for name, rows, syms, days in stats:
         print(f"  {name:<24}{rows:>12,}{syms:>10,}{days:>8}")
-    con.close()
     return 0
 
 

@@ -378,3 +378,168 @@ def test_page_fetch_gives_up_after_the_retry_budget(monkeypatch) -> None:
         ValuationHistoryCollectionError, match="failed after 3 attempts"
     ):
         collector._fetch_page(start_date=_START, end_date=_END, page=7)
+
+
+def test_cleanup_plan_is_atomic_before_any_page_is_removed(tmp_path, monkeypatch):
+    import os
+
+    from scripts.maintenance import valuation_staging as pages
+
+    staging = tmp_path / "staging/r1"
+    file = staging / "_pages/page_00001/data_0.parquet"
+    file.parent.mkdir(parents=True)
+    file.write_bytes(b"page")
+    receipt = pages.proof(staging, {1: (1, 1, pages.digest(file))}, 1)
+
+    def interrupt(*args):
+        raise RuntimeError("stop before plan")
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "replace", interrupt)
+        with pytest.raises(RuntimeError, match="stop before plan"):
+            pages.cleanup(tmp_path, "r1", receipt)
+    assert list(staging.parent.iterdir()) == [staging]
+    assert pages.staged(staging) == {1: pages.digest(file)}
+    pages.cleanup(tmp_path, "r1", receipt)
+    assert not staging.exists()
+
+
+def test_resume_uses_only_committed_page_evidence(tmp_path, monkeypatch, small_pages):
+    """A crash between Parquet write and raw commit must never bless an orphan page."""
+    import json
+    from types import SimpleNamespace
+
+    from sqlalchemy import create_engine, select, text
+    from sqlalchemy.orm import sessionmaker
+
+    from app.database import incremental_files as inc, parquet_registry as reg
+    from app.models.raw import ImportBatch, RawVendorSnapshot
+    from app.repositories.warm_layer import WarmLayerStore
+    from app.utils.duckdb_write_lock import DuckDbWriteLockTimeout, duckdb_write_lock
+    from scripts.ingest.eastmoney import collect_valuation_history as job
+    from scripts.maintenance import incremental_catalog as catalog
+
+    with duckdb.connect() as c:
+        if not c.execute("""SELECT installed FROM duckdb_extensions()
+                              WHERE extension_name='ducklake'""").fetchone()[0]:
+            pytest.skip("DuckLake extension not installed")
+    engine = create_engine("duckdb:///:memory:")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE SCHEMA raw"))
+        for model in (ImportBatch, RawVendorSnapshot):
+            model.__table__.create(connection)
+    monkeypatch.setattr(job, "SessionLocal", sessionmaker(
+        bind=engine, expire_on_commit=False, autoflush=False
+    ))
+    monkeypatch.setattr(job, "_control_write", lambda: duckdb_write_lock(tmp_path / "db.lock"))
+    monkeypatch.setattr(job, "PAGE_SIZE", 1)
+    warm = tmp_path.resolve() / "warm"
+    store = WarmLayerStore(warm)
+    base = store.release_path("r0")
+    base.mkdir(parents=True)
+    parent = base / inc.SUMMARY
+    parent.write_text('{"all_ok":true,"release_tag":"r0","tables":[]}')
+    monkeypatch.setattr(reg, "receipt", lambda _: {
+        "releases": {"r0": job.digest(parent)}, "layers": {}, "aliases": {}, "archives": {}
+    })
+    staging = warm / "staging/r1"
+    collector = _collector({
+        1: [_row("000001.SZ", _START, "12")], 2: [_row("000001.SZ", _END, "13")],
+    })
+
+    def trusted(c, *, output_path, **kwargs):
+        c.execute("""COPY (SELECT '000001.SZ' symbol, DATE '2026-01-05' + i::INT trade_date,
+            (12 + i)::DECIMAL(18,4) AS close FROM range(2) t(i))
+            TO ? (FORMAT PARQUET, COMPRESSION UNCOMPRESSED)""", [str(output_path)])
+        return 2
+
+    monkeypatch.setattr(collector, "export_trusted_closes", trusted)
+
+    def sweep(resume):
+        args = SimpleNamespace(start_date=_START, end_date=_END, resume=resume,
+                               dry_run=False, base_release_tag=None)
+        with job.pages.lease(warm):
+            with pytest.raises(DuckDbWriteLockTimeout), job.pages.lease(warm):
+                pytest.fail("concurrent lease")
+            return job._run_sweep(
+                args=args, collector=collector, store=store, base_tag="r0", release_tag="r1",
+                staging=staging, pages_dir=staging / "_pages", warm_root=warm,
+                trusted_parquet=tmp_path / "prices.parquet",
+            )
+
+    write = collector.write_parquet
+
+    def crash(rows, *, output_dir):
+        file = write(rows, output_dir=output_dir)
+        if output_dir.name == "page_00002":
+            raise RuntimeError("before raw commit")
+        return file
+
+    with monkeypatch.context() as m:
+        m.setattr(collector, "write_parquet", crash)
+        with pytest.raises(RuntimeError, match="before raw commit"):
+            sweep(False)
+    assert len(job.pages.staged(staging)) == 2
+    with job.SessionLocal() as db:
+        batch = db.scalars(select(ImportBatch)).one()
+        first = db.scalars(select(RawVendorSnapshot)).one()
+        params = dict(batch.request_params)
+        params.pop("requested_at_utc")
+        owners = job.pages.verified(db, staging, params, _END)
+        assert list(owners) == [1] and owners[1][:2] == (batch.id, first.id)
+        for key in ("parent_sha256", "filter", "sort_columns", "release_tag"):
+            assert not job.pages.verified(db, staging, {**params, key: "different"}, _END)
+        path = staging / "_pages/page_00001/data_0.parquet"
+        body = path.read_bytes()
+        path.write_bytes(b"x" * len(body))
+        assert not job.pages.verified(db, staging, params, _END)
+        path.write_bytes(body)
+
+    def stop(*args):
+        raise RuntimeError("after gates")
+
+    collector.source.calls.clear()
+    with monkeypatch.context() as m:
+        m.setattr(catalog, "append", stop)
+        with pytest.raises(RuntimeError, match="after gates"):
+            sweep(True)
+    assert [r["page"] for r in collector.source.calls] == [1, 2]  # totals, missing page
+    assert not (store.release_path("r1") / inc.SUMMARY).exists()
+    assert len(job.pages.staged(staging)) == 2
+    unlink = Path.unlink
+
+    def interrupt_cleanup(path, *args, **kwargs):
+        if path.parent.name == "page_00002":
+            raise RuntimeError("interrupted cleanup")
+        return unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "unlink", interrupt_cleanup)
+        with pytest.raises(RuntimeError, match="interrupted cleanup"):
+            job.publication.resume(warm.parent, "r1")
+    assert store.latest_release_tag == "r1" and not path.exists()
+    second = staging / "_pages/page_00002/data_0.parquet"
+    body = second.read_bytes()
+    second.write_bytes(b"x" * len(body))
+    with pytest.raises(ValueError, match="changed before cleanup"):
+        job.publication.resume(warm.parent, "r1")
+    assert second.exists()
+    second.write_bytes(body)
+    summary = job.publication.resume(warm.parent, "r1")
+    assert not staging.exists()
+    assert job.publication.resume(warm.parent, "r1") == summary
+    assert inc.index(warm.parent)["snapshots"] == ["r1"]
+    assert summary == json.loads((store.release_path("r1") / inc.SUMMARY).read_bytes())
+    assert summary["gates"]["pages_fetched"] == 1 and summary["accepted_rows"] == 2
+    with job.SessionLocal() as db:
+        captures = db.scalars(select(RawVendorSnapshot).order_by(RawVendorSnapshot.id)).all()
+        assert len(captures) == 2 and captures[0].batch_id != captures[1].batch_id
+        assert summary["valuation_pages"]["sources"] == [[r.batch_id, r.id] for r in captures]
+        dates = [r.raw_payload["fetched_at_utc"] for r in captures]
+    with store.connect(attach_control=False) as c:
+        assert c.execute("""SELECT close, observed_at, pit_verified
+            FROM research.valuation_history ORDER BY trade_date""").fetchall() == [
+                (12, dates[0], False), (13, dates[1], False)
+            ]
+    assert catalog.audit(warm.parent)["rows"] == 2
+    engine.dispose()

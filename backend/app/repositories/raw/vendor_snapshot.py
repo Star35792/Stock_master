@@ -14,6 +14,20 @@ class CapturedVendorSnapshot:
 
 
 class RawVendorSnapshotRepository:
+    def page_captures(self, db: Session, *, source: str, dataset: str, end_date):
+        """Committed evidence may belong to a sweep interrupted before its final gates."""
+        return db.execute(
+            select(ImportBatch, RawVendorSnapshot)
+            .join(RawVendorSnapshot, RawVendorSnapshot.batch_id == ImportBatch.id)
+            .where(
+                ImportBatch.dataset == dataset, ImportBatch.source_name == source,
+                ImportBatch.source_type == "api", ImportBatch.status.in_(("running", "success")),
+                RawVendorSnapshot.dataset == dataset, RawVendorSnapshot.source_name == source,
+                RawVendorSnapshot.snapshot_date == end_date,
+            )
+            .order_by(RawVendorSnapshot.id)
+        ).all()
+
     def successful_captures(self, db: Session, *, source: str, dataset: str):
         """Return every successful batch, including any missing or extra receipts."""
         return db.execute(

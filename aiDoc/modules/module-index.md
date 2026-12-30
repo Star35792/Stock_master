@@ -51,6 +51,7 @@
 | `database.originals`、`original_parts` | [原件与参数](../relations/trusted-daily-data-center.md#第四期原件与参数)的正文判重和原始片段复用。`scripts.maintenance.originals` 编排构建和逐份核验，`control_generation` 负责主库替换和失败恢复 |
 | `database.release_members`、`scripts.maintenance.release_members` | [历史版本复用](../relations/trusted-daily-data-center.md#第五期历史版本复用)、供体校验和离线切换 |
 | `database.parquet_registry`、`scripts.maintenance.parquet_registry` | [历史文件目录](../relations/system-map.md#历史文件目录)原位登记、别名校验、隔离和只读审计 |
+| `database.incremental_files`、`incremental_members`、`scripts.maintenance.warm_publication`、`incremental_catalog` | [温层增量发布](../relations/system-map.md#温层增量发布)、正文引用、DuckLake 事务、回读和中断恢复 |
 | `database.market_history`、`raw_history`、`history_writes` | [控制窗口历史](../relations/trusted-daily-data-center.md#第四期控制面历史与原始记录)的封存视图、事务增量与原始记录引用。`scripts.maintenance.market_history`、`history_control`、`raw_history_files` 负责文件登记、候选生成及完整性核验 |
 | `database.shared_lake`、`version_members`、`vendor_projection`、`evidence_parts` | [共享历史与原始证据](../relations/trusted-daily-data-center.md#第三期共享历史与原始证据)。`scripts.maintenance.vault_build`、`vault_control`、`verify_vault`、`publish_vault` 负责离线构建、逐列核验和切换，`partition_reuse` 在发布前复用相同分区 |
 | `database.lake_binding` / `scripts.maintenance.share_ducklake` | [共享快照 131 的物理文件](../relations/trusted-daily-data-center.md#共享快照-131-的物理文件)，包含固定成员、发布层映射、候选验证与旧分区退役 |

@@ -2,7 +2,7 @@ import json
 
 import duckdb
 
-from scripts.maintenance import export_warm_layer
+from scripts.maintenance import export_warm_layer, warm_publication
 
 
 def _source_db(path) -> None:
@@ -65,7 +65,7 @@ def test_cleanup_failure_never_marks_release_as_valid(tmp_path, monkeypatch) -> 
         ("market", "daily_bar", "trade_date"), ("missing", "table", "trade_date")
     ])
     monkeypatch.setattr(
-        export_warm_layer.shutil, "rmtree", lambda *_: (_ for _ in ()).throw(OSError("denied"))
+        warm_publication.shutil, "rmtree", lambda *_: (_ for _ in ()).throw(OSError("denied"))
     )
 
     assert export_warm_layer.main(

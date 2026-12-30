@@ -324,10 +324,27 @@ class ValuationHistoryCollector:
         response bodies in memory at once.  A window keeps the peak bounded
         while still saturating the concurrency.
         """
-        total_rows, total_pages = self.page_total(
-            start_date=start_date, end_date=end_date
-        )
-        del total_rows
+        for page, items, body, _ in self.iter_captures(
+            start_date=start_date, end_date=end_date, skip_pages=skip_pages,
+            totals=self.page_total(start_date=start_date, end_date=end_date),
+        ):
+            yield page, items, body
+
+    def iter_captures(self, *, start_date, end_date, skip_pages, totals):
+        """Timestamp each successful response before buffering it in page order."""
+        total_rows, total_pages = totals
+        if (not 1 <= total_pages <= MAX_PAGES
+                or total_pages != max(1, (total_rows + PAGE_SIZE - 1) // PAGE_SIZE)):
+            raise ValuationHistoryCollectionError("invalid number of valuation pages")
+
+        def fetch(page):
+            number, items, raw_text, count, pages = self._fetch_page(
+                start_date=start_date, end_date=end_date, page=page,
+            )
+            if (count, pages) != totals:
+                raise ValuationHistoryCollectionError("valuation pagination changed during sweep")
+            return number, items, raw_text, now_iso()
+
         wanted = [p for p in range(1, total_pages + 1) if p not in skip_pages]
         if not wanted:
             return
@@ -336,20 +353,11 @@ class ValuationHistoryCollector:
         with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
             for offset in range(0, len(wanted), window):
                 chunk = wanted[offset : offset + window]
-                futures = {
-                    pool.submit(
-                        self._fetch_page,
-                        start_date=start_date,
-                        end_date=end_date,
-                        page=page,
-                    ): page
-                    for page in chunk
-                }
+                futures = {pool.submit(fetch, page): page for page in chunk}
                 # Collect by page number so the yield order matches the sweep.
-                buffered: dict[int, tuple[int, list[dict[str, object]], str]] = {}
+                buffered = {}
                 for future in as_completed(futures):
-                    page, items, raw_text, _count, _pages = future.result()
-                    buffered[page] = (page, items, raw_text)
+                    buffered[futures[future]] = future.result()
                 for page in sorted(buffered):
                     yield buffered[page]
 
@@ -516,11 +524,26 @@ class ValuationHistoryCollector:
             con.execute(
                 "COPY (SELECT * FROM valuation_history "
                 "ORDER BY trade_date, symbol) "
-                f"TO '{target.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)"
+                f"TO '{target.as_posix()}' (FORMAT PARQUET, COMPRESSION UNCOMPRESSED)"
             )
         finally:
             con.close()
         return target
+
+    @staticmethod
+    def accepted_query(*, pages_dir: Path, accepted_dates: list[date]) -> str:
+        """Select the exact gated page set without another staging copy."""
+        if not accepted_dates:
+            raise ValueError("no accepted trading days to publish")
+        paths = sorted(pages_dir.glob("page_*/data_0.parquet"))
+        if not paths:
+            raise ValuationHistoryCollectionError("no staged pages to publish")
+        if any(p.resolve() != p.absolute() for p in paths):
+            raise ValuationHistoryCollectionError("redirected staging page")
+        file_list = ", ".join("'" + p.as_posix().replace("'", "''") + "'" for p in paths)
+        date_list = ", ".join(f"DATE '{value.isoformat()}'" for value in sorted(accepted_dates))
+        return (f"SELECT * FROM read_parquet([{file_list}], hive_partitioning=false) "
+                f"WHERE trade_date IN ({date_list})")
 
     @staticmethod
     def publish_accepted_pages(
@@ -535,31 +558,17 @@ class ValuationHistoryCollector:
         to travel through Python: routing three million rows in and out of
         the interpreter would dominate the sweep's runtime.
         """
-        if not accepted_dates:
-            raise ValueError("no accepted trading days to publish")
+        query = ValuationHistoryCollector.accepted_query(
+            pages_dir=pages_dir, accepted_dates=accepted_dates,
+        )
         output_dir.mkdir(parents=True, exist_ok=True)
         target = output_dir / "data_0.parquet"
-        paths = sorted(pages_dir.glob("page_*/data_0.parquet"))
-        if not paths:
-            raise ValuationHistoryCollectionError("no staged pages to publish")
-        file_list = ", ".join(f"'{path.as_posix()}'" for path in paths)
-        date_list = ", ".join(
-            f"DATE '{value.isoformat()}'" for value in sorted(accepted_dates)
-        )
-        con = duckdb.connect(":memory:")
-        try:
+        with duckdb.connect() as con:
             con.execute(
-                f"""
-                COPY (
-                    SELECT * FROM read_parquet([{file_list}])
-                    WHERE trade_date IN ({date_list})
-                    ORDER BY trade_date, symbol
-                )
-                TO '{target.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)
-                """
+                f"COPY ({query} ORDER BY trade_date, symbol) TO ? "
+                "(FORMAT PARQUET, COMPRESSION UNCOMPRESSED)",
+                [target.as_posix()],
             )
-        finally:
-            con.close()
         return target
 
     @staticmethod
@@ -760,7 +769,7 @@ class ValuationHistoryCollector:
                   AND security_type = 'stock'
                   AND trade_date BETWEEN DATE '{start_date.isoformat()}'
                                     AND DATE '{end_date.isoformat()}'
-            ) TO '{output_path.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)
+            ) TO '{output_path.as_posix()}' (FORMAT PARQUET, COMPRESSION UNCOMPRESSED)
             """
         )
         return int(

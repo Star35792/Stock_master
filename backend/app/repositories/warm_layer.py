@@ -143,7 +143,8 @@ def checkpoint_hash(value: Any) -> str:
 
 def partition_inventory(path: Path) -> list[tuple[str, int]]:
     """Identify every referenced partition, including those without a legacy manifest."""
-    parquet_registry.registered(path)
+    if registered := parquet_registry.inventory(path):
+        return registered
     if files := shared_lake.logical_files(path):
         return sorted((name, size) for name, (size, _) in files.items())
     if lake_files.factor_layer(path):
@@ -494,6 +495,7 @@ class WarmLayerStore:
         curated = lake_root / "curated"
         return lake_files.published_prices(curated / "prices_qfq")
 
+    @parquet_registry.opening()
     def connect(
         self,
         control_db_path: str | Path | None = None,

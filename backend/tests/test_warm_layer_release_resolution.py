@@ -155,7 +155,7 @@ def test_checkpoint_rejects_drift_and_never_overwrites(warm_root, monkeypatch):
     with monkeypatch.context() as patch:
         def fail(*_args):
             raise OSError("simulated publish failure")
-        patch.setattr("scripts.maintenance.checkpoint_warm_layer.os.replace", fail)
+        patch.setattr("scripts.maintenance.warm_publication.os.replace", fail)
         with pytest.raises(OSError, match="simulated"):
             checkpoint(store, "r1", "r2", publish=True)
     assert store.latest_release_tag == "r1" and not store.release_path("r2").exists()

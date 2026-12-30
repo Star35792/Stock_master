@@ -261,6 +261,10 @@ V1 暂不引入以下设计：
 
 `shared_lake/v5files` 外部登记目录有 15 张物理表。八张 `blocks` 对应温层七类结构和无行号的因子变体。三张 `vendor` 分别是同花顺日线、复权和事件。四张 `quarantine` 分别是修复失败的原始日线、标准日线、复权及隔离行业因子。硬链接别名和版本映射见[历史文件目录](../relations/system-map.md#历史文件目录)。
 
+`shared_lake/increments` 按逻辑表和物理列型指纹分组，DuckLake 表只指向已核对的新增文件。`index.json` 记录父代、发布汇总摘要、非空快照顺序及目录摘要。发布汇总中的 `lake_increment` 固定逐表 manifest 摘要与硬链接。完整继承时汇总保留 `inherited_rows`，不声明空表。
+
+分区可带内部引用列。控制窗口的 `__frozen_body_id` 指向 4C 固定行，保留原始记录编号、批次、观察时间或复权发布标记等独立字段。研究估值的 `__valuation_owner` 直接指向含完整数值的祖先版本，当前行保留证券、交易日和观察时间。无引用行保存完整内容。引用仅在逐字段相同且回读一致时成立。逻辑视图隐藏内部列，沿用原列类型和顺序。见[温层增量发布](../relations/system-map.md#温层增量发布)。
+
 ### 控制面大表的两种物理布局
 
 新库仍由 ORM 建表。显式运行[离线归档](../relations/trusted-daily-data-center.md#控制面大表归档)后，原名保留为同列、同类型的 DuckDB 持久视图。历史来自独占 Parquet 或经全列验证的 DuckLake 131 固定文件集合。增量仍归本表所有。读者继续按原名查询，写者由 `app.database.control_archive.write_table` 在当前 catalog 内选择物理表。

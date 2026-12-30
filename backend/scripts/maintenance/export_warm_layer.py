@@ -1,14 +1,6 @@
-"""把 DuckDB 中体量最大的分析表导出为分区 Parquet 温层。
+"""从只读控制库发布温层增量，按业务键继承同值行，登记新分区并核对回读。
 
-这是“把 stock_master.duckdb 拆成多个文件”的第一阶段：
-- 导出：market.daily_bar、raw.daily_bar、market.adjustment_factor、factor.factor_value
-- 按 trade_year/trade_month 分区，便于按时间片读取
-- 生成 manifest（行数、checksum、schema、日期范围）
-- 校验导出前后行数一致
-- 可用 ``--include-table`` 在已验证父 release 上只发布指定表的修订
-
-注意：本脚本**只读**源库并写新 Parquet，不删除源表数据；真正的
-DuckDB→Parquet 读切与写切需要后续阶段配合 repository/service 改造。
+启用历史登记后，默认以当前已验证发布为父层。--standalone 用于明确需要独立快照的场景。
 """
 
 from __future__ import annotations
@@ -17,9 +9,6 @@ import argparse
 import hashlib
 import json
 import logging
-import os
-import re
-import shutil
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -28,9 +17,10 @@ from typing import Any
 
 import duckdb
 
-from app.database import lake_binding
-from app.repositories.warm_layer import _MAX_RELEASE_DEPTH, WarmLayerStore
-from scripts.maintenance.partition_reuse import delta_source, reuse_export
+from app.database import incremental_members, lake_binding, parquet_registry
+from app.repositories.warm_layer import WarmLayerStore
+from scripts.maintenance import incremental_catalog, warm_publication as publication
+from scripts.maintenance.partition_reuse import delta_source, reference_rows, reuse_export
 
 logging.basicConfig(
     level=logging.INFO,
@@ -41,7 +31,7 @@ logger = logging.getLogger(__name__)
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_DB_PATH = BACKEND_DIR / "data" / "stock_master.duckdb"
 DEFAULT_WARM_ROOT = BACKEND_DIR / "data" / "warm" / "exported"
-_RELEASE_TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+
 
 EXPORT_TABLES = [
     ("market", "daily_bar", "trade_date"),
@@ -66,6 +56,7 @@ class ExportResult:
     files: list[Path]
     inherited: int = 0
     source: str | None = None
+    frozen_members: dict | None = None
 
 
 def _table_fingerprint(
@@ -106,6 +97,7 @@ def export_table(
     release_tag: str,
     relation: str | None = None,
     inherited: int = 0,
+    origin: str | None = None,
 ) -> ExportResult:
     """把一张表按年月分区导出为 Parquet，并写 manifest。"""
     output_dir = warm_root / release_tag / schema / table
@@ -123,19 +115,20 @@ def export_table(
         fingerprint["max_date"],
     )
 
-    # DuckDB COPY with Hive partitioning.
-    # Use row_group_size ~ 100k for good compression and read granularity.
+    physical, refs = relation or f"{schema}.{table}", None
+    data = warm_root.parent.parent
+    if parquet_registry.receipt(data):
+        physical, refs = reference_rows(con, data, f"{schema}.{table}", physical, date_column)
     copy_sql = f"""
         COPY (
             SELECT *,
                    year({date_column}) AS trade_year,
                    month({date_column}) AS trade_month
-            FROM {relation or f'{schema}.{table}'}
+            FROM {physical}
         )
-        TO '{output_dir.as_posix()}'
+        TO {lake_binding.sql_path(output_dir.as_posix())}
         (FORMAT PARQUET, PARTITION_BY (trade_year, trade_month),
-         OVERWRITE_OR_IGNORE true, ROW_GROUP_SIZE 100000,
-         COMPRESSION 'ZSTD')
+         ROW_GROUP_SIZE 100000, COMPRESSION UNCOMPRESSED)
     """
     con.execute(copy_sql)
 
@@ -158,12 +151,14 @@ def export_table(
         "release_tag": release_tag,
         "inherited_rows": inherited,
         "exported_at": datetime.now(UTC).isoformat(),
-        "source_db": str(DEFAULT_DB_PATH.resolve()),
+        "source_db": origin or str(DEFAULT_DB_PATH.resolve()),
         **fingerprint,
         "partition_columns": ["trade_year", "trade_month"],
         "files": file_manifest,
     }
     manifest_path = output_dir / "manifest.json"
+    if refs:
+        manifest["frozen_members"] = refs
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     logger.info("manifest 已写入 %s", manifest_path)
 
@@ -178,6 +173,7 @@ def export_table(
         files=files,
         inherited=inherited,
         source=relation,
+        frozen_members=refs,
     )
 
 
@@ -185,22 +181,21 @@ def verify_export(
     con: duckdb.DuckDBPyConnection,
     result: ExportResult,
 ) -> bool:
-    """通过 DuckDB 读取导出的 Parquet 并核对总行数。"""
+    """按原列序、类型、重复次数与父层继承行数核对逻辑回读。"""
     logger.info("校验 %s.%s ...", result.schema, result.table)
-    parquet_count = con.execute(
-        f"""
-        SELECT COUNT(*)
-        FROM read_parquet('{result.output_dir.as_posix()}/**/*.parquet')
-        """
-    ).fetchone()[0]
+    scan = ("read_parquet(" + lake_binding.sql_path([p.as_posix() for p in result.files])
+            + ", hive_partitioning=false)")
+    if result.frozen_members:
+        scan = incremental_members.restore(
+            result.output_dir.parents[4], f"{result.schema}.{result.table}",
+            scan, result.frozen_members,
+        )
+    parquet_count = con.execute(f"SELECT count(*) FROM {scan}").fetchone()[0]
     source_count = con.execute(f"SELECT COUNT(*) FROM {result.schema}.{result.table}").fetchone()[0]
-    ok = int(parquet_count) + result.inherited == int(source_count)
-    if ok and result.inherited:
-        pattern = (result.output_dir / "**/*.parquet").as_posix().replace("'", "''")
-        ok = not con.execute(f"""
-            SELECT * FROM {result.source}
-            EXCEPT ALL SELECT * FROM read_parquet('{pattern}', hive_partitioning=false) LIMIT 1
-        """).fetchone()
+    expected = result.source or f"{result.schema}.{result.table}"
+    ok = result.row_count == parquet_count and parquet_count + result.inherited == source_count
+    if ok:
+        ok = incremental_catalog.same_rows(con, scan, expected, parquet_count)
     if ok:
         logger.info(
             "校验通过，%s.%s 源表 %s 行，本次写入 %s 行，继承 %s 行",
@@ -219,6 +214,37 @@ def verify_export(
             parquet_count,
         )
     return ok
+
+
+def write_table(con, release, summary, schema, table, date_column, *,
+                snapshot=False, computed=False, origin=None):
+    """Common path for control rows, computed factors and gated valuation pages."""
+    name = f"{schema}.{table}"
+    parent = summary["base_release_tag"]
+    relation, inherited = name, 0
+    delta = parent and not snapshot
+    if delta:
+        store = WarmLayerStore(release.parents[1])
+        relation, inherited = delta_source(con, store, parent, schema, table, computed=computed)
+        if inherited:
+            summary.setdefault("inherited_rows", {})[name] = inherited
+        if not con.execute(f"SELECT 1 FROM {relation} LIMIT 1").fetchone():
+            if con.execute(f"SELECT count(*) FROM {name}").fetchone()[0] != inherited:
+                raise ValueError("invalid inherited row count")
+            return 0
+    result = export_table(
+        con, schema=schema, table=table, date_column=date_column, warm_root=release.parent,
+        release_tag=release.name, relation=relation, inherited=inherited, origin=origin,
+    )
+    if not verify_export(con, result):
+        raise ValueError(f"warm export verification failed: {name}")
+    summary["tables"].append({
+        "schema": schema, "table": table, "mode": "delta" if delta else "snapshot",
+        "row_count": result.row_count, "min_date": result.min_date, "max_date": result.max_date,
+        "output_dir": str(result.output_dir.relative_to(release.parents[2])),
+        "manifest": str(result.manifest_path.relative_to(release.parents[2])),
+    })
+    return result.row_count
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -242,6 +268,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--base-release-tag",
         help="可选父 release；用于把控制面热窗口发布为可继承历史的 partial release",
     )
+    parser.add_argument("--standalone", action="store_true", help="显式导出无父层的独立快照")
     parser.add_argument(
         "--snapshot-table",
         action="append",
@@ -265,148 +292,49 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     db_path = Path(args.db_path)
-    warm_root = Path(args.warm_root)
-    release_tag = args.release_tag
-    if not _RELEASE_TAG.fullmatch(release_tag) or release_tag in {".", ".."}:
-        logger.error("release tag 非法: %s", release_tag)
+    warm_root = Path(args.warm_root).absolute()
+    selected = set(args.include_table or [])
+    snapshots = set(args.snapshot_table)
+    parent = args.base_release_tag
+    if not db_path.is_file() or (args.standalone and parent):
+        logger.error("数据库不存在或独立快照与父层选项冲突")
         return 1
-    if args.base_release_tag and (
-        not _RELEASE_TAG.fullmatch(args.base_release_tag)
-        or args.base_release_tag in {".", ".."}
-    ):
-        logger.error("父 release tag 非法: %s", args.base_release_tag)
+    if selected and (not parent or selected & snapshots):
+        logger.error("局部导出必须指定父层，不支持将热窗口声明为完整快照")
         return 1
-    release_path = warm_root / release_tag
-    if release_path.exists():
-        logger.error("release 已存在，拒绝覆盖: %s", release_path)
+    if snapshots - {f"{s}.{t}" for s, t, _ in EXPORT_TABLES}:
+        logger.error("未知完整快照表")
         return 1
-    snapshot_tables = set(args.snapshot_table)
-    selected_tables = set(args.include_table or [])
-    if selected_tables and not args.base_release_tag:
-        logger.error("局部导出必须指定 --base-release-tag，防止生成不完整的独立 release")
-        return 1
-    if selected_tables & snapshot_tables:
-        logger.error("局部导出的表不能声明为 snapshot；热窗口不含完整历史")
-        return 1
-    if args.base_release_tag:
-        parent_summary = warm_root / args.base_release_tag / "export_summary.json"
-        try:
-            parent_ok = json.loads(parent_summary.read_text(encoding="utf-8")).get("all_ok")
-        except (OSError, ValueError):
-            parent_ok = False
-        if parent_ok is not True:
-            logger.error("父 release 不存在或未通过验证: %s", args.base_release_tag)
-            return 1
-        store = WarmLayerStore(warm_root=warm_root.parent)
-        try:
-            parent_lineage = store.release_lineage(args.base_release_tag)
-        except ValueError as exc:
-            logger.error("父 release 链无效: %s", exc)
-            return 1
-        if len(parent_lineage) >= _MAX_RELEASE_DEPTH or any(
-            not store._release_is_complete(tag) for tag in parent_lineage
-        ):
-            logger.error("父 release 链已达深度上限或包含未验证节点: %s", parent_lineage)
-            return 1
-
-    if not db_path.exists():
-        logger.error("数据库不存在: %s", db_path)
-        return 1
-
-    warm_root.mkdir(parents=True, exist_ok=True)
-    release_path.mkdir(exist_ok=False)
-
-    results: list[ExportResult] = []
-    all_ok = True
-    published = False
     try:
-        inherited_tables = {}
-        with duckdb.connect(str(db_path), read_only=True) as con:
-            try:
-                lake_binding.validate_control(con)
-            except (ValueError, OSError, duckdb.Error):
-                logger.exception("控制库历史依赖或视图校验失败")
-                return 1
-            for schema, table, date_column in EXPORT_TABLES:
-                if selected_tables and f"{schema}.{table}" not in selected_tables:
-                    continue
-                try:
-                    name = f"{schema}.{table}"
-                    relation, inherited = name, 0
-                    if args.base_release_tag and name not in snapshot_tables:
-                        relation, inherited = delta_source(
-                            con, store, args.base_release_tag, schema, table
-                        )
-                        if inherited:
-                            inherited_tables[name] = inherited
-                            if not con.execute(f"SELECT 1 FROM {relation} LIMIT 1").fetchone():
-                                total = con.execute(f"SELECT count(*) FROM {name}").fetchone()[0]
-                                if total != inherited:
-                                    raise ValueError("invalid inherited row count")
-                                continue
-                    result = export_table(
-                        con,
-                        schema=schema,
-                        table=table,
-                        date_column=date_column,
-                        warm_root=warm_root,
-                        release_tag=release_tag,
-                        relation=relation,
-                        inherited=inherited,
-                    )
-                    results.append(result)
-                    if not verify_export(con, result):
-                        all_ok = False
-                        break
-                except Exception:
-                    logger.exception("导出 %s.%s 失败", schema, table)
-                    all_ok = False
-                    break
-
-        summary = {
-            "release_tag": release_tag,
-            "base_release_tag": args.base_release_tag,
-            "partial_release": bool(args.base_release_tag),
-            "inherited_rows": inherited_tables,
-            "db_path": str(db_path.resolve()),
-            "warm_root": str(warm_root.resolve()),
-            "tables": [
-                {
-                    "schema": r.schema,
-                    "table": r.table,
-                    "mode": (
-                        "snapshot"
-                        if not args.base_release_tag or f"{r.schema}.{r.table}" in snapshot_tables
-                        else "delta"
-                    ),
-                    "row_count": r.row_count,
-                    "min_date": str(r.min_date) if r.min_date else None,
-                    "max_date": str(r.max_date) if r.max_date else None,
-                    "output_dir": str(r.output_dir.relative_to(warm_root.parent.parent)),
-                    "manifest": str(r.manifest_path.relative_to(warm_root.parent.parent)),
-                }
-                for r in results
-            ],
-            "all_ok": all_ok,
-        }
-        if not all_ok:
-            logger.error("release 导出失败，清理未发布目录: %s", release_path)
-            return 1
-        summary_path = release_path / "export_summary.json"
-        temporary_summary = release_path / ".export_summary.json.tmp"
-        temporary_summary.write_text(
-            json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+        enrolled = parquet_registry.receipt(warm_root.parent.parent) is not None
+        auto = enrolled and not parent and not args.standalone
+        if auto:
+            parent = WarmLayerStore(warm_root.parent).latest_release_tag
+            if not parent:
+                raise ValueError("missing registered parent")
+        summary = dict(
+            release_tag=args.release_tag, base_release_tag=parent, partial_release=bool(parent),
+            inherited_rows={}, db_path=str(db_path.resolve()), warm_root=str(warm_root),
+            tables=[], all_ok=True,
         )
-        os.replace(temporary_summary, summary_path)
-        published = True
-        logger.info("汇总已写入 %s", summary_path)
-        return 0
-    finally:
-        if not published:
-            try:
-                shutil.rmtree(release_path)
-            except OSError:
-                logger.exception("未发布目录清理失败，需人工检查: %s", release_path)
+        with publication.draft(warm_root, args.release_tag, parent, current=auto) as release:
+            with duckdb.connect(str(db_path), read_only=True) as con:
+                lake_binding.validate_control(con)
+                con.execute("SET threads=2; SET preserve_insertion_order=false")
+                for schema, table, date_column in EXPORT_TABLES:
+                    name = f"{schema}.{table}"
+                    if selected and name not in selected:
+                        continue
+                    write_table(
+                        con, release, summary, schema, table, date_column,
+                        snapshot=name in snapshots, origin=str(db_path.resolve()),
+                    )
+            publication.publish(release, summary)
+            logger.info("汇总已写入 %s", release / "export_summary.json")
+            return 0
+    except Exception:
+        logger.exception("发布温层失败 %s", args.release_tag)
+        return 1
 
 
 if __name__ == "__main__":
