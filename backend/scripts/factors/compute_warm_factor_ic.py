@@ -59,6 +59,7 @@ from pathlib import Path
 import duckdb
 
 from app.config.settings import settings
+from app.database import lake_binding as lake_files
 from app.database.session import SessionLocal
 from app.factors.profile_evidence import (
     build_parquet_content_snapshot,
@@ -101,7 +102,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _load_daily_ic(
-    con: duckdb.DuckDBPyConnection, prices_glob: str, start: date, end: date, version: str
+    con: duckdb.DuckDBPyConnection, prices_glob: str | list[str],
+    start: date, end: date, version: str,
 ) -> list[dict[str, object]]:
     """Return one row per (factor, trade_date) with cross-sectional statistics."""
     con.execute(
@@ -123,7 +125,7 @@ def _load_daily_ic(
             LEAD(close, 1) OVER symbol_days AS c1,
             LEAD(close, 5) OVER symbol_days AS c5,
             LEAD(close, 20) OVER symbol_days AS c20
-        FROM read_parquet('{prices_glob}', hive_partitioning=true)
+        FROM read_parquet({lake_files.sql_path(prices_glob)}, hive_partitioning=true)
         WHERE trade_date BETWEEN DATE '{start}' AND DATE '{end}'
         WINDOW symbol_days AS (PARTITION BY symbol ORDER BY trade_date)
         """
@@ -437,6 +439,8 @@ def _capture_source_snapshots(
         [("prices_qfq", curated_prices.resolve())]
     )
     actual_price_checksum = str(price_snapshot.source_checksums[0]["sha256"])
+    if data := lake_files.binding(curated_prices, lake_files.QFQ):
+        actual_price_checksum = lake_files.original(data)["qfq"]["checksum"]
     if actual_price_checksum != expected_price_checksum:
         raise ValueError(
             "curated prices_qfq content does not match the active trusted release: "
@@ -528,7 +532,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Parquet-only: leaves the control-plane file handle free for ORM writes.
     con = store.connect(release_tag=tag, read_only=True, attach_control=False)
-    prices_glob = f"{curated.as_posix()}/**/*.parquet"
+    prices_glob = lake_files.qfq_files(curated)
     try:
         daily = _load_daily_ic(
             con, prices_glob, args.start_date, args.end_date, args.factor_version

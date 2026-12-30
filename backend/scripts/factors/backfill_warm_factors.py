@@ -67,6 +67,8 @@ from pathlib import Path
 
 import duckdb
 
+from app.database import lake_binding as lake_files
+
 DEFAULT_FACTORS = (
     "momentum_20",
     "momentum_60",
@@ -172,7 +174,9 @@ def _resolve_excluded_symbols(control_db: Path, start_date: date, end_date: date
     return [row[0] for row in rows]
 
 
-def _resolve_incomplete_symbols(prices_glob: str, start_date: date, end_date: date) -> list[str]:
+def _resolve_incomplete_symbols(
+    prices_glob: str | list[str], start_date: date, end_date: date
+) -> list[str]:
     """Symbols missing a trusted bar on at least one trading day of the window.
 
     The backtest engine fails the whole run when a scheduled execution date has
@@ -188,7 +192,7 @@ def _resolve_incomplete_symbols(prices_glob: str, start_date: date, end_date: da
             f"""
             CREATE OR REPLACE TEMP TABLE bars AS
             SELECT symbol, trade_date
-            FROM read_parquet('{prices_glob}', hive_partitioning=true)
+            FROM read_parquet({lake_files.sql_path(prices_glob)}, hive_partitioning=true)
             WHERE trade_date BETWEEN DATE '{start_date}' AND DATE '{end_date}'
             """
         )
@@ -477,6 +481,9 @@ def main(argv: list[str] | None = None) -> int:
         parent = candidates[-1]
     release_tag = args.release_tag or datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
 
+    layer = warm_root / "exported" / release_tag / "factor" / "factor_value"
+    if layer.exists() or (layer.parents[1] / 'export_summary.json').exists():
+        raise ValueError("choose a new release tag for factor backfill")
     control_db = Path(args.db_path)
     excluded: list[str] = []
     if args.exclude_corporate_actions:
@@ -484,7 +491,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"公司行为剔除 {len(excluded):,} 只证券")
 
     if args.require_complete_coverage:
-        prices_glob = f"{curated.as_posix()}/**/*.parquet"
+        prices_glob = lake_files.qfq_files(curated)
         incomplete = _resolve_incomplete_symbols(prices_glob, args.start_date, args.end_date)
         print(f"行情不完整剔除 {len(incomplete):,} 只证券")
         excluded = sorted(set(excluded) | set(incomplete))
@@ -495,7 +502,7 @@ def main(argv: list[str] | None = None) -> int:
 
     con = duckdb.connect()
     con.execute("SET threads = 4")
-    prices_glob = f"{curated.as_posix()}/**/*.parquet"
+    prices_glob = lake_files.qfq_files(curated)
     warmup_date = date.fromordinal(args.start_date.toordinal() - WARMUP_DAYS)
 
     extra_filters = ""
@@ -510,7 +517,7 @@ def main(argv: list[str] | None = None) -> int:
         f"""
         CREATE OR REPLACE TEMP TABLE base AS
         SELECT symbol, security_type, trade_date, close, volume, amount
-        FROM read_parquet('{prices_glob}', hive_partitioning=true)
+        FROM read_parquet({lake_files.sql_path(prices_glob)}, hive_partitioning=true)
         WHERE trade_date BETWEEN DATE '{warmup_date}'
           AND DATE '{args.end_date}'
           AND close IS NOT NULL AND close > 0
@@ -532,7 +539,7 @@ def main(argv: list[str] | None = None) -> int:
         "GROUP BY 1 ORDER BY 1"
     ).fetchall()
 
-    out_dir = warm_root / "exported" / release_tag / "factor" / "factor_value"
+    out_dir = layer
     out_dir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(UTC).isoformat()
     con.execute(

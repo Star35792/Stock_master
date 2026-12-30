@@ -478,12 +478,12 @@ def verify(path: Path, plan: Plan, *, release_tag: str | None) -> int:
         warm_path = (
             path.parent / "warm" / "exported" / release_tag / "market" / "daily_bar"
         )
-        parquet = f"{warm_path.as_posix()}/**/*.parquet"
+        from app.database.lake_binding import layer_scan
         warm = duckdb.connect().execute(
-            """SELECT count(*), count(*) FILTER (WHERE symbol IN (SELECT unnest(?))),
+            f"""SELECT count(*), count(*) FILTER (WHERE symbol IN (SELECT unnest(?))),
                       max(trade_date) FILTER (WHERE symbol IN (SELECT unnest(?)))
-               FROM read_parquet(?)""",
-            [sorted(symbols), sorted(symbols), parquet],
+               FROM {layer_scan(warm_path)}""",
+            [sorted(symbols), sorted(symbols)],
         ).fetchone()
     report = {
         "scope": "in_window_only",

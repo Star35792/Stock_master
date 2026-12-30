@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
+from app.config.settings import settings
+from app.data_sources.hithink_dump import latest_full_daily
 from app.lake import DataLake
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Build the local partitioned Parquet lake.")
-    parser.add_argument("--daily", default="data/hithink_dumps/daily-k.parquet")
+    daily = latest_full_daily(Path(settings.hithink_dump_cache_dir))
+    parser.add_argument("--daily", default=str(daily))
     parser.add_argument(
         "--actions",
         default="data/hithink_dumps/adjustment-factors.parquet",

@@ -16,6 +16,8 @@ from pathlib import Path
 import duckdb
 
 from app.data_sources import baostock_status as bao
+from app.database import lake_binding
+from app.database.shared_lake import logical_files
 
 BAR_FIELDS = (
     "symbol",
@@ -72,13 +74,30 @@ def _fingerprint(rows):
     return hashlib.sha256(json.dumps(rows, default=str, sort_keys=True).encode()).hexdigest()
 
 
-def _physical_rows(con, files, identifiers):
-    """Check ID uniqueness before any date/symbol/quality filter or warm view dedup."""
-    if not identifiers:
-        return {}
-    paths = [str(path) for path in files]
-    if not paths:
-        raise ValueError("no pinned raw daily partitions")
+def _layer_inputs(files):
+    """Each projected raw layer must represent the entire original partition set."""
+    physical = {}
+    folders = defaultdict(dict)
+    for key, layer in files.items():
+        path = Path(key)
+        if len(path.parts) >= 4 and path.parents[2].name == "daily_bar":
+            folders[path.parents[2]][path] = layer
+        else:
+            physical[path] = layer
+    shared = {}
+    for folder, group in folders.items():
+        expected = logical_files(folder)
+        if expected is None:
+            physical.update(group)
+            continue
+        if ({p.relative_to(folder).as_posix() for p in group} != set(expected)
+                or set(group.values()) != {folder.parents[1].name}):
+            raise ValueError("incomplete or misidentified mapped daily layer")
+        shared[folder] = folder.parents[1].name
+    return physical, shared
+
+
+def _check_schemas(con, paths):
     schemas = defaultdict(set)
     for file, name in con.execute(
         "SELECT file_name,name FROM parquet_schema(?)", [paths]
@@ -86,22 +105,46 @@ def _physical_rows(con, files, identifiers):
         schemas[Path(file)].add(name)
     if any(not set(RAW_FIELDS).issubset(schemas[Path(path)]) for path in paths):
         raise ValueError("physical daily partition lacks lineage columns")
+
+
+def _physical_rows(con, files, identifiers):
+    """Check ID uniqueness before any date/symbol/quality filter or warm view dedup."""
+    if not identifiers:
+        return {}
+    if not files:
+        raise ValueError("no pinned raw daily partitions")
+    physical, shared = _layer_inputs(files)
+    inputs = []
+    if physical:
+        paths = [str(p) for p in physical]
+        _check_schemas(con, paths)
+        inputs.append(("filename", "read_parquet(?, filename=true, hive_partitioning=false)",
+                       [paths]))
+    for folder in shared:
+        scan = lake_binding.layer_scan(folder)
+        columns = {row[0] for row in con.execute(f"DESCRIBE FROM {scan}").fetchall()}
+        if not set(RAW_FIELDS).issubset(columns):
+            raise ValueError("mapped daily layer lacks lineage columns")
+        inputs.append(("?", scan, [str(folder)]))
     cols = ",".join("r." + field for field in RAW_FIELDS)
-    rows = con.execute(
-        f"""
-        SELECT filename,{cols},b.source_name,b.dataset,b.status
-        FROM read_parquet(?, filename=true, hive_partitioning=false) r
-        LEFT JOIN control.raw.import_batch b ON b.id=r.batch_id
-        WHERE r.id IN (SELECT unnest(CAST(? AS BIGINT[])))
-        ORDER BY r.id,filename
-    """,
-        [paths, sorted(identifiers)],
-    ).fetchall()
     copies = defaultdict(list)
-    layers = {Path(p): layer for p, layer in files.items()}
-    for filename, *values in rows:
-        original = SourceQuote(*values)
-        copies[original.id].append((layers[Path(filename)], original))
+    layers = {**physical, **shared}
+    for filename, relation, args in inputs:
+        rows = con.execute(
+            f"""
+            SELECT {filename} AS origin,{cols},b.source_name,b.dataset,b.status
+            FROM {relation} r
+            LEFT JOIN control.raw.import_batch b ON b.id=r.batch_id
+            WHERE r.id IN (SELECT unnest(CAST(? AS BIGINT[])))
+            ORDER BY r.id,origin
+        """,
+            [*args, sorted(identifiers)],
+        ).fetchall()
+        for origin, *values in rows:
+            original = SourceQuote(*values)
+            copies[original.id].append((layers[Path(origin)], original))
+    for matches in copies.values():
+        matches.sort(key=lambda item: item[0])
     return copies
 
 

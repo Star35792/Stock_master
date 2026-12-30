@@ -10,6 +10,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.database import lake_binding as lake_files
 from app.repositories.lake import ReleaseRepository
 
 
@@ -73,6 +74,9 @@ def _manifest_checksum(manifest: list[dict[str, Any]]) -> str:
 
 
 def _compute_parquet_checksum(path: Path) -> str:
+    if data := lake_files.binding(path, lake_files.QFQ):
+        # Match the sealed logical release only after checking every physical file.
+        return lake_files.original(data)["qfq"]["checksum"]
     return _manifest_checksum(_build_parquet_manifest(path))
 
 

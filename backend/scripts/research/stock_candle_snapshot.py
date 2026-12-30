@@ -37,12 +37,12 @@ def _prices(db, ref, layers, *, include_turnover=False):
     bars = {}
     keys = ",".join("?" for _ in ref.symbols)
     for layer in layers:
-        pattern = layer.as_posix()+"/**/*.parquet"
+        from app.database.lake_binding import layer_scan
+
+        pattern = layer_scan(layer, union_by_name=True)
         turnover = "NULL"
         if include_turnover:
-            columns = db.execute("""
-                SELECT * FROM read_parquet(?, hive_partitioning=true, union_by_name=true) LIMIT 0
-            """, [pattern]).description
+            columns = db.execute(f"SELECT * FROM {pattern} LIMIT 0").description
             if any(name == "turnover_rate" for name, *_ in columns):
                 turnover = "turnover_rate"
         rows = db.execute(f"""
@@ -50,11 +50,11 @@ def _prices(db, ref, layers, *, include_turnover=False):
                    {turnover} AS turnover_pct, quality_status, is_suspect, is_suspended,
                    source_name, selected_raw_id,
                    low>0 AND low<=open AND low<=close AND high>=open AND high>=close
-            FROM read_parquet(?, hive_partitioning=true, union_by_name=true)
+            FROM {pattern}
             WHERE symbol IN ({keys}) AND adjust_type='none' AND trade_date BETWEEN ? AND ?
             ORDER BY ALL
         """, [
-            pattern, *ref.symbols, ref.days[0], ref.days[-1],
+            *ref.symbols, ref.days[0], ref.days[-1],
         ]).fetchall()
         for key, group in groupby(rows, key=itemgetter(0, 1)):
             if key in bars:

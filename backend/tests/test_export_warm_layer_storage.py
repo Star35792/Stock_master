@@ -91,3 +91,62 @@ def test_existing_release_is_not_overwritten_or_removed(tmp_path, monkeypatch) -
 
     assert export_warm_layer.main(args) == 1
     assert summary.read_bytes() == before
+
+
+def test_only_identical_published_partitions_share_bytes(tmp_path, monkeypatch):
+    source = tmp_path / "source.duckdb"
+    root = tmp_path / "warm" / "exported"
+    _source_db(source)
+    monkeypatch.setattr(export_warm_layer, "EXPORT_TABLES", [("market", "daily_bar", "trade_date")])
+
+    def publish(tag):
+        assert export_warm_layer.main([
+            "--db-path", str(source), "--warm-root", str(root), "--release-tag", tag,
+        ]) == 0
+        return next((root / tag).rglob("*.parquet"))
+
+    first = publish("first")
+    second = publish("identical")
+    assert first.samefile(second)
+    with duckdb.connect(str(source)) as c:
+        c.execute("UPDATE market.daily_bar SET symbol='000002.SZ'")
+    changed = publish("corrected")
+    assert not changed.samefile(first)
+    assert first.read_bytes() == second.read_bytes()
+
+
+def test_delta_inherits_exact_rows_but_allows_return_to_earlier_value(tmp_path, monkeypatch):
+    from app.repositories.warm_layer import WarmLayerStore
+
+    source = tmp_path / "source.duckdb"
+    root = tmp_path / "warm" / "exported"
+    with duckdb.connect(str(source)) as c:
+        c.execute("""
+            CREATE SCHEMA market;
+            CREATE TABLE market.daily_bar AS SELECT symbol, DATE '2026-11-11' trade_date,
+                'none' adjust_type, 10.00::DECIMAL(18,4) AS close, NULL::VARCHAR AS note
+            FROM (VALUES ('A'),('B')) t(symbol)
+        """)
+    monkeypatch.setattr(export_warm_layer, "EXPORT_TABLES", [("market", "daily_bar", "trade_date")])
+
+    def publish(tag, parent=None):
+        args = ["--db-path", str(source), "--warm-root", str(root), "--release-tag", tag]
+        if parent:
+            args += ["--base-release-tag", parent]
+        assert export_warm_layer.main(args) == 0
+        return json.loads((root / tag / "export_summary.json").read_bytes())
+
+    publish("r1")
+    assert publish("r2", "r1")["inherited_rows"] == {"market.daily_bar": 2}
+    assert not list((root / "r2").rglob("*.parquet"))
+    for i, price in ((3, 11), (4, 10)):
+        with duckdb.connect(str(source)) as c:
+            c.execute("UPDATE market.daily_bar SET close=? WHERE symbol='A'", [price])
+        meta = publish(f"r{i}", f"r{i-1}")
+        assert meta["tables"][0]["row_count"] == 1
+        assert meta["inherited_rows"] == {"market.daily_bar": 1}
+        store = WarmLayerStore(warm_root=root.parent)
+        with store.connect(attach_control=False, release_tag=f"r{i}") as c:
+            assert c.execute("SELECT close FROM market.daily_bar ORDER BY symbol").fetchall() == [
+                (price,), (10,)
+            ]

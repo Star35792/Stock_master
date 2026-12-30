@@ -15,6 +15,8 @@ from datetime import date
 from hashlib import sha256
 from pathlib import Path
 
+from app.database import lake_binding as lake_files
+
 EVIDENCE_IDENTITY_PREFIX = "evidence_identity_v1:"
 EVIDENCE_IDENTITY_MAX_LENGTH = 500
 _IDENTITY_KEYS = frozenset({"v", "r", "x", "d", "ws", "we", "s", "e", "n", "h"})
@@ -138,8 +140,24 @@ def build_parquet_content_snapshot(
         if not root.is_dir():
             raise FileNotFoundError(f"parquet snapshot root not found: {root}")
         source_manifest: list[dict[str, object]] = []
+        from app.database.shared_lake import logical_files
+
+        if shared := logical_files(root):
+            # Preserve the original logical identity only after validating the new binding.
+            for name, (size, digest) in sorted(shared.items()):
+                item = {"source": label, "path": name, "size_bytes": size, "sha256": digest}
+                manifest.append(item)
+                source_manifest.append(item)
+            paths = []
+        elif (root / lake_files.MARKER).exists():
+            table = lake_files.FACTOR if root.name == "factor_value" else lake_files.QFQ
+            data = lake_files.binding(root, table)
+            paths = [Path(p) for p in lake_files.files(data, table)]
+            root = data / lake_files.GENERATION / "files"
+        else:
+            paths = root.rglob("*.parquet")
         for parquet in sorted(
-            root.rglob("*.parquet"),
+            paths,
             key=lambda item: item.relative_to(root).as_posix(),
         ):
             file_digest = sha256()

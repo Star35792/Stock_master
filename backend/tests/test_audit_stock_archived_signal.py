@@ -14,6 +14,54 @@ from scripts.research.audit_stock_archived_signal import (
 )
 
 
+def test_archive_mapped_months_preserve_original_cutoff_and_signature(tmp_path, monkeypatch):
+    from scripts.research import audit_stock_archived_signal as archive
+
+    paths = {}
+    mapped = {}
+    for schema in ("market", "raw"):
+        folder = tmp_path / "retained" / schema / "daily_bar"
+        paths[schema] = folder
+        entries = []
+        mapped[folder] = {}
+        for month in (10, 11):
+            file = folder / f"trade_year=2026/trade_month={month}/data_0.parquet"
+            file.parent.mkdir(parents=True)
+            file.write_bytes(bytes([month]))
+            digest = sha256(bytes([month])).hexdigest()
+            entries.append(dict(path=str(file.relative_to(tmp_path)), size=1, sha256=digest))
+            mapped[folder][file.relative_to(folder).as_posix()] = [1, digest]
+        manifest = dict(schema=schema, table="daily_bar", release_tag="retained", files=entries,
+                        exported_at=(CUTOFF - timedelta(seconds=1)).isoformat())
+        (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    store = SimpleNamespace(
+        table_globs=lambda schema, *_: [paths[schema]], _release_is_complete=lambda _: True
+    )
+    _, original = _verify_price_partitions(store, "retained", (SIGNAL,), CUTOFF)
+    for folder in paths.values():
+        for key in mapped[folder]:
+            (folder / key).unlink()
+    monkeypatch.setattr(archive, "logical_files", mapped.get)
+    monkeypatch.setattr(archive.lake_binding, "layer_scan", lambda folder: "sealed")
+    groups, signature = _verify_price_partitions(store, "retained", (SIGNAL,), CUTOFF)
+    assert signature == original
+    with duckdb.connect() as db:
+        db.execute("""
+            CREATE TABLE sealed AS
+            SELECT id, '600519.SH' symbol, dt trade_date, 'none' adjust_type,
+                   'stock' security_type FROM (VALUES (1, DATE '2026-10-30'),
+                   (2, DATE '2026-11-10'), (3, DATE '2026-11-11')) t(id, dt)
+        """)
+        _mount_prices(db, groups)
+        for schema in paths:
+            assert db.sql(f"SELECT id FROM {schema}.daily_bar ORDER BY 1").fetchall() == [
+                (2,), (3,),
+            ]
+    mapped[paths["raw"]]["trade_year=2026/trade_month=11/data_0.parquet"][1] = "0" * 64
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        _verify_price_partitions(store, "retained", (SIGNAL,), CUTOFF)
+
+
 def test_archive_manifest_requires_in_scope_bytes_and_strict_export_cutoff(tmp_path):
     tag = "retained"
     dirs = {}

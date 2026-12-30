@@ -4,6 +4,7 @@ from decimal import Decimal
 import duckdb
 from sqlalchemy.orm import Session
 
+from app.database import lake_binding as lake_files
 from app.repositories.factor import FactorRunRepository, FactorValueRepository
 from app.repositories.lake import ReleaseRepository
 from app.repositories.market import (
@@ -216,7 +217,7 @@ class PortfolioStyleDataService:
                     )
                 if ReleaseService.compute_parquet_checksum(qfq_root) != release.checksum:
                     raise ValueError("curated QFQ files differ from active release checksum")
-            path_pattern = str(qfq_root / "**" / "*.parquet")
+            path_pattern = lake_files.qfq_files(qfq_root)
             placeholders = ", ".join("?" for _ in requested)
             connection = duckdb.connect(":memory:")
             try:

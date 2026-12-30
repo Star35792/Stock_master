@@ -21,6 +21,7 @@ from pathlib import Path
 
 import duckdb
 
+from app.database import lake_binding as lake_files
 from app.lake.data_lake import DataLake
 
 # adjust_type is folded into curated releases, not stored per row: prices_qfq is
@@ -51,13 +52,15 @@ class CuratedDailyBarReader:
         self.lake = lake or DataLake()
         self.dataset_path = Path(dataset_path) if dataset_path is not None else None
 
-    def _glob(self) -> str:
+    def _glob(self) -> str | list[str]:
         target = self.dataset_path or self.lake.root / "curated" / "prices_qfq"
+        if not self.dataset_path:
+            target = lake_files.published_prices(target)
         if not target.exists():
             raise LookupError(
                 "curated prices_qfq not built; run build_curated_layer prices_qfq"
             )
-        return str(target / "**" / "*.parquet")
+        return lake_files.qfq_files(target)
 
     def list_for_factor_calculation(
         self,

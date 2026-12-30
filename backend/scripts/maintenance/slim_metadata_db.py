@@ -27,6 +27,7 @@ from typing import Any
 import duckdb
 from sqlalchemy import create_engine
 
+from app.database import lake_binding as lake_files, shared_lake
 from app.repositories.warm_layer import WarmLayerStore
 
 logging.basicConfig(
@@ -65,7 +66,9 @@ def _missing_warm_tables(warm_root: Path, tables: tuple[tuple[str, str, str], ..
     for schema, table, _ in tables:
         paths = store.table_globs(schema, table, latest)
         if not paths or not any(
-            next(path.rglob("*.parquet"), None) is not None for path in paths
+            shared_lake.logical_files(path) or lake_files.factor_layer(path)
+            or next(path.rglob("*.parquet"), None) is not None
+            for path in paths
         ):
             missing.append(f"{schema}.{table} (no Parquet in release chain {latest})")
     return missing

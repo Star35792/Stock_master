@@ -96,6 +96,7 @@ import duckdb
 from sqlalchemy import select
 
 from app.config.settings import settings
+from app.database import lake_binding as lake_files
 from app.database.session import SessionLocal
 from app.factors.quantile_diagnostics import prepare_tie_aware_quantiles
 from app.models.market import Security
@@ -196,7 +197,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _load_daily_ic(
     con: duckdb.DuckDBPyConnection,
-    prices_glob: str,
+    prices_glob: str | list[str],
     start: date,
     end: date,
     factor_names: tuple[str, ...],
@@ -259,7 +260,7 @@ def _load_daily_ic(
             LEAD(close, 1) OVER symbol_days AS c1,
             LEAD(close, 5) OVER symbol_days AS c5,
             LEAD(close, 20) OVER symbol_days AS c20
-        FROM read_parquet('{prices_glob}', hive_partitioning=true)
+        FROM read_parquet({lake_files.sql_path(prices_glob)}, hive_partitioning=true)
         WHERE trade_date BETWEEN DATE '{start}' AND DATE '{end}'
         WINDOW symbol_days AS (PARTITION BY symbol ORDER BY trade_date)
         """
@@ -559,7 +560,7 @@ def main(argv: list[str] | None = None) -> int:
     # Parquet-only: leaves the control-plane file handle free for ORM writes.
     con = store.connect(release_tag=tag, read_only=True, attach_control=False)
     curated = Path(args.curated_root) / "prices_qfq"
-    prices_glob = f"{curated.as_posix()}/**/*.parquet"
+    prices_glob = lake_files.qfq_files(curated)
     # The financial sector is excluded from the generic value factors.  The
     # industry label comes from the control plane, so it is read through the
     # ORM session -- the same session that later writes the profiles.

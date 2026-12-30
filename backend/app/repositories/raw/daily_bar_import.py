@@ -1,10 +1,13 @@
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config.settings import settings
+from app.database import shared_lake
+from app.database.vendor_projection import TAG
 from app.lake.security_type import security_type_case_sql
 from app.models.raw import ImportBatch, RawDailyBar
 
@@ -20,6 +23,58 @@ class BulkDailyBarImportResult:
 class DailyBarContentIndex:
     hashes: set[tuple]
     legacy_values: set[tuple]
+
+
+def _prior_dump_rows(connection, source: str, first: date | None) -> str:
+    """Include sealed raw observations, even those whose old surrogate ID is NULL."""
+    if source != "hithink_finance_dump" or first is None:
+        return "raw.daily_bar"
+    database = connection.execute(
+        "SELECT path FROM duckdb_databases() WHERE database_name=current_database()"
+    ).fetchone()
+    if not database or not database[0]:
+        return "raw.daily_bar"
+    path = Path(database[0]).resolve()
+    if path != Path(settings.metadata_db_path).resolve():
+        return "raw.daily_bar"
+    folder = path.parent / "warm" / "exported" / TAG / "raw/daily_bar"
+    bound = shared_lake.binding(folder)
+    if bound is None:
+        return "raw.daily_bar"
+    from app.database.lake_binding import layer_scan
+    from app.repositories.warm_layer import WarmLayerStore
+    from app.repositories.warm_verification import verified_layers
+
+    # Consult every currently published raw delta, including observations that
+    # have since aged out of the control window. Never use a failed export.
+    store = WarmLayerStore(path.parent / "warm")
+    scopes = ["raw.daily_bar"]
+    if first <= date(2026, 10, 26):
+        scopes.append(bound[1])
+    if tag := store.latest_release_tag:
+        for layer in verified_layers(connection, store, tag, "raw", "daily_bar"):
+            if layer != folder:
+                scopes.append(layer_scan(layer))
+    if len(scopes) == 1:
+        return scopes[0]
+    columns = ("source_name, symbol, trade_date, adjust_type, security_type, row_hash, "
+               "open, high, low, close, volume, amount")
+    return "(" + " UNION ALL ".join(f"SELECT {columns} FROM {s}" for s in scopes) + ")"
+
+
+def _windows(first: date, last: date) -> list[tuple[str, str]]:
+    """Bound the JSON DISTINCT and history hash join to one quarter at a time."""
+    periods = []
+    while first <= last:
+        end = min(first + timedelta(days=89), last)
+        lower = (first - date(1970, 1, 1)).days * 86_400_000 - 28_800_000
+        upper = (end - date(1970, 1, 1)).days * 86_400_000 + 57_600_000
+        periods.append((
+            f"AND date_ms >= {lower} AND date_ms < {upper}",
+            f"AND r.trade_date BETWEEN DATE '{first}' AND DATE '{end}'",
+        ))
+        first = end + timedelta(days=1)
+    return periods
 
 
 class RawDailyBarImportRepository:
@@ -152,20 +207,26 @@ class RawDailyBarImportRepository:
         path: str | Path,
     ) -> BulkDailyBarImportResult:
         """Insert new HiThink dump content versions without duplicating identical rows."""
-        input_count = int(
+        input_count, dated, first, last = connection.execute(
+            "SELECT count(*),count(date_ms),epoch_ms(min(date_ms)+28800000)::DATE,"
+            "epoch_ms(max(date_ms)+28800000)::DATE FROM read_parquet(?) WHERE adjusted = 'none'",
+            [str(path)],
+        ).fetchone()
+        if input_count != dated:
+            raise ValueError("HiThink dump contains a missing session date")
+        if not input_count:
+            return BulkDailyBarImportResult(0, 0, 0)
+        prior = _prior_dump_rows(connection, source_name, first)
+        periods = _windows(first, last) if prior != "raw.daily_bar" else [("", "")]
+        # Validate all slices before writing any of them, including for direct callers.
+        conflict_count = sum(
             connection.execute(
-                "SELECT count(*) FROM read_parquet(?) WHERE adjusted = 'none'",
-                [str(path)],
-            ).fetchone()[0]
-        )
-        conflict_count = int(
-            connection.execute(
-                """
+                f"""
                 SELECT count(*)
                 FROM (
                     SELECT upper(thscode), epoch_ms(date_ms + 28800000)::DATE
                     FROM read_parquet(?)
-                    WHERE adjusted = 'none'
+                    WHERE adjusted = 'none' {source_dates}
                     GROUP BY 1, 2
                     HAVING count(DISTINCT sha256(CAST(json_object(
                         'thscode', thscode,
@@ -184,6 +245,7 @@ class RawDailyBarImportRepository:
                 """,
                 [str(path)],
             ).fetchone()[0]
+            for source_dates, _ in periods
         )
         if conflict_count:
             raise ValueError(
@@ -191,8 +253,9 @@ class RawDailyBarImportRepository:
             )
 
         symbol_expr = "upper(thscode)"
-        connection.execute(
-            f"""
+        for source_dates, archive_dates in periods:
+            connection.execute(
+                f"""
             INSERT INTO raw.daily_bar (
                 batch_id, source_name, source_type, source_priority,
                 symbol, raw_symbol, security_type, trade_date, adjust_type,
@@ -223,7 +286,7 @@ class RawDailyBarImportRepository:
                         'turnover', turnover
                     ) AS raw_payload
                 FROM read_parquet(?)
-                WHERE adjusted = 'none'
+                WHERE adjusted = 'none' {source_dates}
             ), content_versions AS (
                 SELECT DISTINCT *, sha256(raw_payload) AS row_hash
                 FROM normalized
@@ -236,10 +299,11 @@ class RawDailyBarImportRepository:
             FROM content_versions d
             WHERE NOT EXISTS (
                 SELECT 1
-                FROM raw.daily_bar r
+                FROM {prior} r
                 WHERE r.source_name = ?
                   AND r.symbol = d.symbol
                   AND r.trade_date = d.trade_date
+                  {archive_dates}
                   AND r.adjust_type = 'none'
                   AND (
                       r.row_hash = d.row_hash
@@ -255,15 +319,9 @@ class RawDailyBarImportRepository:
                       )
                   )
             )
-            """,
-            [
-                str(path),
-                batch_id,
-                source_name,
-                source_type,
-                source_name,
-            ],
-        )
+                """,
+                [str(path), batch_id, source_name, source_type, source_name],
+            )
         inserted_count = int(
             connection.execute(
                 "SELECT count(*) FROM raw.daily_bar WHERE batch_id = ?",

@@ -1,4 +1,7 @@
 ATTACH 'data/stock_master.duckdb' AS src (READ_ONLY);
+SELECT CASE WHEN EXISTS (
+    SELECT * FROM glob('data/warm/curated/prices_qfq/.ducklake-131')
+) THEN error('use the staged curated publisher for a shared QFQ release') END;
 COPY (
     SELECT
         d.symbol,

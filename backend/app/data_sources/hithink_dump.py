@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 from json import loads
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -28,6 +30,19 @@ class HithinkDump:
     kind: HithinkDumpKind
     path: Path
     release_tag: str
+
+
+def latest_full_daily(cache_dir: Path) -> Path:
+    """The first daily-k file backs immutable raw history. New downloads use one cache."""
+    latest = cache_dir / "daily-k-current.parquet"
+    return latest if latest.is_file() else cache_dir / "daily-k.parquet"
+
+
+def _matches(path: Path, digest: bytes) -> bool:
+    if not path.is_file():
+        return False
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").digest() == digest
 
 
 class HithinkDumpDataSource:
@@ -74,16 +89,44 @@ class HithinkDumpDataSource:
 
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         target = self.cache_dir / f"{kind.value}.parquet"
-        partial = target.with_suffix(".parquet.part")
+        partial = None
         try:
             download_request = Request(presigned_url, method="GET")
             with urlopen(download_request, timeout=self.timeout_seconds) as response:
-                with partial.open("wb") as output:
+                digest = hashlib.sha256()
+                with NamedTemporaryFile(
+                    dir=self.cache_dir, prefix=kind.value + ".", suffix=".part", delete=False
+                ) as output:
+                    partial = Path(output.name)
                     while chunk := response.read(1024 * 1024):
                         output.write(chunk)
+                        digest.update(chunk)
+            if kind == HithinkDumpKind.FULL_DAILY:
+                # Publish the immutable seed only once, without replacing a concurrent
+                # download or repairing a missing sealed original with an unrelated file.
+                if not target.exists() and not (
+                    self.cache_dir.parent / "shared_lake/v3/READY.json"
+                ).exists():
+                    try:
+                        target.hardlink_to(partial)
+                    except FileExistsError:
+                        pass
+                current = self.cache_dir / "daily-k-current.parquet"
+                if _matches(target, digest.digest()):
+                    # The latest download reverted to the original. Only the rotating
+                    # download cache is superseded, never its durable raw records.
+                    current.unlink(missing_ok=True)
+                else:
+                    target = current
+                    if not _matches(current, digest.digest()):
+                        partial.replace(current)
+            elif not _matches(target, digest.digest()):
+                partial.replace(target)
         except (HTTPError, URLError) as exc:
             raise HithinkFinanceError(f"HiThink dump download failed: {exc}") from exc
-        partial.replace(target)
+        finally:
+            if partial is not None:
+                partial.unlink(missing_ok=True)
         release_tag = presigned_url.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
         return HithinkDump(kind=kind, path=target, release_tag=release_tag)
 

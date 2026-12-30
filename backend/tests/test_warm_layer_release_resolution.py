@@ -549,3 +549,35 @@ def test_explicit_base_release_does_not_reorder_the_lineage(warm_root: Path) -> 
         con.execute("SELECT count(*) FROM factor.factor_value").fetchone()[0] == 2
     )
     con.close()
+
+
+def test_raw_anonymous_records_are_not_one_surrogate(warm_root):
+    _write_release(
+        warm_root, "r1", tables={"raw.daily_bar": [
+            ("A", _TRADE_DATES[0], 1), ("B", _TRADE_DATES[0], 2),
+        ]}, extra_columns={"raw.daily_bar": [("id", "NULL::BIGINT")]},
+    )
+    with WarmLayerStore(warm_root).connect(attach_control=False) as c:
+        assert c.execute("SELECT symbol FROM raw.daily_bar ORDER BY symbol").fetchall() == [
+            ("A",), ("B",)
+        ]
+
+
+def test_same_length_content_drift_cannot_skip_a_delta(warm_root):
+    from app.repositories.warm_verification import verified_layers
+
+    layer = _write_release(
+        warm_root, "r1", tables={"market.daily_bar": [("A", _TRADE_DATES[0], 1)]},
+    )
+    store = WarmLayerStore(warm_root)
+    checkpoint(store, "r1", "r2", publish=True)
+    part = next(layer.rglob("*.parquet"))
+    before = part.read_bytes()
+    with duckdb.connect() as db:
+        assert verified_layers(db, store, "r2", "market", "daily_bar") == [part.parent]
+        db.execute("CREATE TABLE changed AS SELECT * REPLACE ('B' AS symbol) FROM read_parquet(?)",
+                   [str(part)])
+        db.execute("COPY changed TO ? (FORMAT PARQUET)", [str(part)])
+        assert part.stat().st_size == len(before)
+        with pytest.raises(ValueError, match="checkpoint content changed"):
+            verified_layers(db, store, "r2", "market", "daily_bar")

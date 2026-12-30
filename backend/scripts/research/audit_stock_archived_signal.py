@@ -12,6 +12,8 @@ from pathlib import Path
 import duckdb
 
 from app.config.settings import settings
+from app.database import lake_binding
+from app.database.shared_lake import logical_files
 from app.repositories.warm_layer import WARM_TABLE_KEYS, WarmLayerStore
 from scripts.research.challenge_conditional_fill_paths import INITIAL_CASH
 from scripts.research.freeze_stock_condition_candidates import (
@@ -30,10 +32,30 @@ END_OF_DAY = datetime.combine(SIGNAL, time(15, 30), SHANGHAI)
 PRICE_FIELDS = ("open", "high", "low", "close", "volume", "amount", "selected_raw_id")
 
 
+@dataclass(frozen=True)
+class _MappedMonths:
+    folder: Path
+    months: tuple[int, ...]
+
+
+def _month(file: Path) -> int:
+    if (len(file.parts) != 3 or ".." in file.parts
+            or not file.parts[0].startswith("trade_year=")
+            or not file.parts[1].startswith("trade_month=")
+            or file.suffix != ".parquet"):
+        raise ValueError(f"invalid daily partition in archive manifest: {file}")
+    year, month = (int(part.split("=", 1)[1]) for part in file.parts[:2])
+    period = date(year, month, 1)
+    return period.year * 100 + period.month
+
+
+type _Partitions = dict[str, list[list[str] | _MappedMonths]]
+
+
 def _verify_price_partitions(
     store: WarmLayerStore, tag: str, sessions: tuple[date, ...], cutoff: datetime,
-) -> tuple[dict[str, list[list[str]]], str]:
-    months = {(day.year, day.month) for day in sessions}
+) -> tuple[_Partitions, str]:
+    months = {day.year * 100 + day.month for day in sessions}
     hashes = []
     partitions = {}
     for schema in ("market", "raw"):
@@ -52,32 +74,41 @@ def _verify_price_partitions(
                     or stamp >= cutoff):
                 raise ValueError(f"identity or export clock mismatch in {version}/{schema}")
             found = {}
-            expected = {
-                path.relative_to(directory)
-                for year, month in months
-                for path in directory.glob(f"trade_year={year}/trade_month={month}/*.parquet")
-            }
+            shared = logical_files(directory)
+            if shared is not None:
+                expected = {Path(key) for key in shared if _month(Path(key)) in months}
+            else:
+                expected = {
+                    path.relative_to(directory)
+                    for period in months
+                    for path in directory.glob(
+                        f"trade_year={period // 100}/trade_month={period % 100}/*.parquet"
+                    )
+                }
             for item in manifest["files"]:
                 relative = Path(item["path"].replace("\\", "/"))
                 file = relative.relative_to(Path(version, schema, "daily_bar"))
-                if len(file.parts) != 3 or ".." in file.parts:
-                    raise ValueError(f"invalid file in {version}/{schema} manifest")
-                year, month = (int(part.split("=", 1)[1]) for part in file.parts[:2])
-                if (year, month) not in months:
+                if _month(file) not in months:
                     continue
                 path = directory / file
-                if (file in found or not path.resolve().is_relative_to(directory.resolve())
-                        or path.stat().st_size != item["size"]):
+                if file in found or not path.resolve().is_relative_to(directory.resolve()):
                     raise ValueError(f"file identity or size mismatch: {path}")
-                with path.open("rb") as handle:
-                    digest = file_digest(handle, "sha256").hexdigest()
-                if digest != item["sha256"]:
+                if shared is not None:
+                    size, digest = shared.get(file.as_posix(), (None, None))
+                else:
+                    size = path.stat().st_size
+                    with path.open("rb") as handle:
+                        digest = file_digest(handle, "sha256").hexdigest()
+                if size != item["size"] or digest != item["sha256"]:
                     raise ValueError(f"file checksum mismatch: {path}")
                 found[file] = digest
                 hashes.append((schema, len(partitions[schema]), relative.as_posix(), digest))
             if set(found) != expected:
                 raise ValueError(f"manifest coverage differs from archive: {version}/{schema}")
-            if found:
+            if found and shared is not None:
+                checked = tuple(sorted({_month(file) for file in found}))
+                partitions[schema].append(_MappedMonths(directory, checked))
+            elif found:
                 partitions[schema].append([str(directory / file) for file in sorted(found)])
         if not partitions[schema]:
             raise ValueError(f"no checked partitions for {schema}.daily_bar in {tag}")
@@ -85,7 +116,7 @@ def _verify_price_partitions(
     return partitions, signature
 
 
-def _mount_prices(db: duckdb.DuckDBPyConnection, partitions: dict[str, list[list[str]]]) -> None:
+def _mount_prices(db: duckdb.DuckDBPyConnection, partitions: _Partitions) -> None:
     for schema, release_groups in partitions.items():
         db.execute(f"CREATE SCHEMA {schema}")
         releases = []
@@ -94,7 +125,17 @@ def _mount_prices(db: duckdb.DuckDBPyConnection, partitions: dict[str, list[list
         identifiable = " WHERE id IS NOT NULL" if schema == "raw" else ""
         for priority, paths in enumerate(release_groups):
             name = f"archive_{schema}_{priority}"
-            db.read_parquet(paths, hive_partitioning=False, union_by_name=True).create_view(name)
+            if isinstance(paths, _MappedMonths):
+                scan = lake_binding.layer_scan(paths.folder)
+                months = ",".join(map(str, paths.months))
+                db.execute(f"""
+                    CREATE VIEW {name} AS SELECT * FROM {scan}
+                    WHERE year(trade_date)*100 + month(trade_date) IN ({months})
+                """)
+            else:
+                db.read_parquet(
+                    paths, hive_partitioning=False, union_by_name=True
+                ).create_view(name)
             duplicate = db.execute(f"""
                 SELECT 1 FROM {name}{identifiable} GROUP BY {keys} HAVING count(*)>1 LIMIT 1
             """).fetchone()

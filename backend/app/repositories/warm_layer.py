@@ -37,6 +37,7 @@ from typing import Any
 import duckdb
 
 from app.config.settings import settings
+from app.database import lake_binding as lake_files, shared_lake
 
 WARM_TABLES: frozenset[tuple[str, str]] = frozenset(
     {
@@ -142,6 +143,12 @@ def checkpoint_hash(value: Any) -> str:
 
 def partition_inventory(path: Path) -> list[tuple[str, int]]:
     """Identify every referenced partition, including those without a legacy manifest."""
+    if files := shared_lake.logical_files(path):
+        return sorted((name, size) for name, (size, _) in files.items())
+    if lake_files.factor_layer(path):
+        manifest = json.loads((path / "manifest.json").read_bytes())
+        return sorted(("/".join(item["path"].replace("\\", "/").split("/")[3:]), item["size"])
+                      for item in manifest["files"])
     return sorted(
         (file.relative_to(path).as_posix(), file.stat().st_size)
         for file in path.rglob("*.parquet")
@@ -425,6 +432,12 @@ class WarmLayerStore:
                     # Keep the legacy explicit fallback when no snapshot was reached.
                     continue
             path = self._exported_root() / candidate / schema / table
+            if not path.is_dir():
+                shared_lake.binding(path)  # Missing sealed folders cannot fall through to a parent.
+            if (candidate == lake_files.TAG and (schema, table) == ("factor", "factor_value")
+                    and summary.is_file() and not path.is_dir()
+                    and any(item.get("table") == table for item in payload.get("tables", []))):
+                raise ValueError("missing declared factor layer")
             if path.exists() and path not in seen:
                 seen.add(path)
                 globs.append(path)
@@ -442,21 +455,7 @@ class WarmLayerStore:
         """
         lake_root = Path(settings.data_lake_root).resolve()
         curated = lake_root / "curated"
-        primary = curated / "prices_qfq"
-        if primary.exists():
-            return primary
-        replacing = sorted(
-            (p for p in curated.glob(".prices_qfq.replacing-*") if p.is_dir()),
-            key=lambda path: path.stat().st_mtime,
-        )
-        if replacing:
-            return replacing[-1]
-        # Legacy publishers left timestamped directories. Keep the last one
-        # readable if a crash removed the primary before the new publish.
-        backups = sorted(p for p in curated.glob("prices_qfq.backup-*") if p.is_dir())
-        if backups:
-            return backups[-1]
-        return primary
+        return lake_files.published_prices(curated / "prices_qfq")
 
     def connect(
         self,
@@ -490,6 +489,7 @@ class WarmLayerStore:
         if attach_control:
             attach_options = "(READ_ONLY)" if read_only else ""
             con.execute(f"ATTACH '{control_db}' AS ctrl {attach_options}")
+            lake_files.validate_control(con, "ctrl")
 
         # Resolve which (schema, table) pairs this connection exposes.
         if attach_control:
@@ -504,9 +504,11 @@ class WarmLayerStore:
                       AND table_schema = '{schema}'
                       AND (
                         (table_type = 'BASE TABLE' AND table_name NOT IN
-                            ('factor_value_hot', 'security_status_event_hot'))
+                            ('factor_value_hot', 'security_status_event_hot',
+                             'factor_run_refs', 'vendor_snapshot_refs'))
                         OR (table_schema, table_name) IN
-                            (('factor', 'factor_value'), ('market', 'security_status_event'))
+                            (('factor', 'factor_value'), ('market', 'security_status_event'),
+                             ('factor', 'factor_run'), ('raw', 'vendor_snapshot'))
                       )
                     ORDER BY table_name
                     """
@@ -556,7 +558,7 @@ class WarmLayerStore:
                             "SELECT * FROM ctrl.market.adjustment_factor WHERE false"
                         )
                 continue
-            parquet_globs = [f"{g.as_posix()}/**/*.parquet" for g in globs]
+            parquet_globs = [lake_files.layer_scan(g) for g in globs]
             # Parquet files include hive partition columns (trade_year,
             # trade_month) that the control-plane table does not have.  Build an
             # explicit column list so UNION ALL stays aligned.
@@ -576,7 +578,7 @@ class WarmLayerStore:
                     f"""
                     DESCRIBE
                     SELECT *
-                    FROM read_parquet('{pattern}', hive_partitioning=true)
+                    FROM {pattern}
                     """
                 ).fetchall()
                 columns_by_glob.append(
@@ -594,14 +596,15 @@ class WarmLayerStore:
             col_sql = ", ".join(columns)
 
             date_col = WARM_TABLE_DATE_COLUMNS[(schema, table_name)]
-            parquet_union = " UNION ALL ".join(
+            parts = [
                 f"SELECT {_aligned_select(columns, glob_columns)}, "
                 f"{rank} AS __release_rank "
-                f"FROM read_parquet('{pattern}', hive_partitioning=true)"
+                f"FROM {pattern}"
                 for rank, (pattern, glob_columns) in enumerate(
                     zip(parquet_globs, columns_by_glob, strict=True)
                 )
-            )
+            ]
+            parquet_union = " UNION ALL ".join(parts)
             key_columns = WARM_TABLE_KEYS[(schema, table_name)]
             missing_keys = [key for key in key_columns if key not in columns]
             if missing_keys:
@@ -635,9 +638,19 @@ class WarmLayerStore:
                     f" UNION ALL SELECT {col_sql}, {len(parquet_globs)} AS __release_rank"
                     f" FROM ctrl.{schema}.{table_name}{where}"
                 )
+            # An absent raw ID is not an identity. Preserve all such receipts
+            # without sorting millions of unrelated captures into one window.
+            anonymous = ""
+            identified = ""
+            if (schema, table_name) == ("raw", "daily_bar"):
+                sources = shared_lake.anonymous_sources(globs)
+                original = " UNION ALL ".join(parts[i] for i in sources)
+                anonymous = f"SELECT {col_sql} FROM ({original}) WHERE id IS NULL UNION ALL"
+                identified = "WHERE id IS NOT NULL"
             parquet_selects = f"""
+                {anonymous}
                 SELECT {col_sql}
-                FROM ({parquet_union})
+                FROM ({parquet_union}) {identified}
                 QUALIFY {guard} AND row_number() OVER (
                     PARTITION BY {key_sql}
                     ORDER BY __release_rank
@@ -689,11 +702,12 @@ class WarmLayerStore:
         # ``adjust_type='none'`` rows in the current design).
         prices_qfq = self.prices_qfq_glob()
         if prices_qfq.exists():
+            price_paths = lake_files.sql_path(lake_files.qfq_files(prices_qfq))
             con.execute(
                 f"""
                 CREATE OR REPLACE VIEW market.prices_qfq AS
                 SELECT *
-                FROM read_parquet('{prices_qfq.as_posix()}/**/*.parquet', hive_partitioning=true)
+                FROM read_parquet({price_paths}, hive_partitioning=true)
                 """
             )
 

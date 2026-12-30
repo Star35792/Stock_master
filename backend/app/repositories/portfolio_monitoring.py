@@ -5,6 +5,7 @@ from pathlib import Path
 
 from duckdb import DuckDBPyConnection
 
+from app.database import lake_binding as lake_files
 from app.repositories.market.price_limit_evidence import TRUSTED_STOCK_BAR
 from app.repositories.research_monitoring import checked_release
 from app.repositories.warm_layer import WarmLayerStore
@@ -72,7 +73,7 @@ def price_rows(db: DuckDBPyConnection, path: Path, symbols: list[str], days: lis
         """SELECT symbol, trade_date, close FROM read_parquet(?, hive_partitioning=true)
            WHERE symbol IN (SELECT unnest(?)) AND trade_date BETWEEN ? AND ?
            ORDER BY symbol,trade_date""",
-        [str(path / "**" / "*.parquet"), symbols, days[0], days[-1]],
+        [lake_files.qfq_files(path), symbols, days[0], days[-1]],
     ).fetchall()
 
 

@@ -123,6 +123,40 @@ def test_missing_physical_column_is_not_a_null_observation():
     con.execute.assert_called_once()
 
 
+def test_mapped_lineage_uses_all_original_partitions_and_keeps_duplicate_ids(tmp_path, monkeypatch):
+    folder = tmp_path / "exported/v1/raw/daily_bar"
+    keys = [f"trade_year=2023/trade_month={n}/data_0.parquet" for n in (1, 2)]
+    logical = {name: [123, "a" * 64] for name in keys}
+    files = {(folder / name).as_posix(): values[1] for name, values in logical.items()}
+    store = SimpleNamespace(warm_root=tmp_path)
+    monkeypatch.setattr(lineage, "logical_files", lambda p: logical if p == folder else None)
+    monkeypatch.setattr(lineage.lake_binding, "layer_scan", lambda p: "mapped")
+    layers = compare._raw_layers(store, files)
+    with duckdb.connect() as con:
+        con.execute("""
+            ATTACH ':memory:' AS control;
+            CREATE SCHEMA control.raw;
+            CREATE TABLE control.raw.import_batch AS
+                SELECT 7 id, 'hithink_finance_dump' source_name,
+                       'success' status, 'daily_bar' dataset;
+        """)
+        cols = ", ".join(f'? AS "{key}"' for key in lineage.RAW_FIELDS)
+        con.execute(f"CREATE TABLE mapped AS SELECT {cols}", list(RAW[:-3]))
+        seen = lineage._physical_rows(con, layers, {3})
+        assert seen == {3: [("v1", RAW)]}
+        assert lineage._classify(BAR, seen[3]) == "unreported_fields"
+        con.execute("INSERT INTO mapped SELECT * REPLACE (DATE '2023-02-01' AS trade_date) "
+                    "FROM mapped")
+        # An ID repeated outside the conflict month must still block the comparison.
+        seen = lineage._physical_rows(con, layers, {3})
+        assert lineage._classify(BAR, seen[3]) == "duplicate_within_layer"
+        with pytest.raises(ValueError, match="incomplete or misidentified"):
+            lineage._physical_rows(con, {next(iter(files)): "v1"}, {3})
+        con.execute("ALTER TABLE mapped DROP COLUMN limit_up")
+        with pytest.raises(ValueError, match="lacks lineage columns"):
+            lineage._physical_rows(con, layers, {3})
+
+
 @pytest.fixture
 def db(monkeypatch):
     with duckdb.connect() as con:

@@ -74,12 +74,24 @@ def compare_account(con, selection, checked):
     return dict(signals_sha256=signals_hash, windows_sha256=replay.digest(decisions), costs=pairs)
 
 
+def _raw_layers(store, receipts):
+    """Trace by original release path, never by the location of a shared Parquet file."""
+    root = store.warm_root / "exported"
+    layers = {}
+    for path in receipts:
+        parts = Path(path).relative_to(root).parts
+        if len(parts) < 4 or parts[1:3] != ("raw", "daily_bar") or ".." in parts:
+            raise ValueError(f"unexpected raw daily receipt path: {path}")
+        layers[path] = parts[0]
+    return layers
+
+
 def run():
     period = ref.PERIODS["recent"]
     store = replay.WarmLayerStore()
     market = replay.verified_files(store, ref.RELEASE)
     receipts = replay.verified_files(store, ref.RELEASE, schema="raw")
-    layers = {p: Path(p).relative_to(store.warm_root / "exported").parts[0] for p in receipts}
+    layers = _raw_layers(store, receipts)
     with duckdb.connect(
         config={"threads": 4, "memory_limit": "5GB", "max_temp_directory_size": "0B"}
     ) as con:

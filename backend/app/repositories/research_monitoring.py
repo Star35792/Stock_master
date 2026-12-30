@@ -128,6 +128,8 @@ def market_days(
 
 
 def checked_release(store: WarmLayerStore, release: str | None, schema: str, table: str) -> str:
+    from app.repositories.warm_layer import partition_inventory
+
     tag = release or settings.research_release_tag or store.latest_release_tag
     known = {item["release_tag"] for item in store.list_releases()}
     if not tag or tag not in known:
@@ -137,7 +139,7 @@ def checked_release(store: WarmLayerStore, release: str | None, schema: str, tab
             raise ValueError(f"Incomplete warm lineage: {parent}")
         mode = store.table_mode_for(parent, schema, table)
         path = store.release_path(parent) / schema / table
-        if mode and not any(path.rglob("*.parquet")):
+        if mode and not partition_inventory(path):
             raise ValueError(f"Missing {schema}.{table} partitions: {parent}")
         if mode == "snapshot":
             break

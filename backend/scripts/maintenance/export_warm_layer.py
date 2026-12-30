@@ -29,6 +29,7 @@ from typing import Any
 import duckdb
 
 from app.repositories.warm_layer import _MAX_RELEASE_DEPTH, WarmLayerStore
+from scripts.maintenance.partition_reuse import delta_source, reuse_export
 
 logging.basicConfig(
     level=logging.INFO,
@@ -62,6 +63,8 @@ class ExportResult:
     output_dir: Path
     manifest_path: Path
     files: list[Path]
+    inherited: int = 0
+    source: str | None = None
 
 
 def _table_fingerprint(
@@ -69,11 +72,12 @@ def _table_fingerprint(
     schema: str,
     table: str,
     date_column: str,
+    relation: str | None = None,
 ) -> dict[str, Any]:
     row = con.execute(
         f"""
         SELECT COUNT(*), MIN({date_column}), MAX({date_column})
-        FROM {schema}.{table}
+        FROM {relation or f'{schema}.{table}'}
         """
     ).fetchone()
     return {
@@ -99,6 +103,8 @@ def export_table(
     date_column: str,
     warm_root: Path,
     release_tag: str,
+    relation: str | None = None,
+    inherited: int = 0,
 ) -> ExportResult:
     """把一张表按年月分区导出为 Parquet，并写 manifest。"""
     output_dir = warm_root / release_tag / schema / table
@@ -106,7 +112,7 @@ def export_table(
         raise FileExistsError(f"release table already exists; use a new release tag: {output_dir}")
     output_dir.mkdir(parents=True, exist_ok=False)
 
-    fingerprint = _table_fingerprint(con, schema, table, date_column)
+    fingerprint = _table_fingerprint(con, schema, table, date_column, relation)
     logger.info(
         "导出 %s.%s: %s 行, %s ~ %s",
         schema,
@@ -123,7 +129,7 @@ def export_table(
             SELECT *,
                    year({date_column}) AS trade_year,
                    month({date_column}) AS trade_month
-            FROM {schema}.{table}
+            FROM {relation or f'{schema}.{table}'}
         )
         TO '{output_dir.as_posix()}'
         (FORMAT PARQUET, PARTITION_BY (trade_year, trade_month),
@@ -144,10 +150,12 @@ def export_table(
         for file in files
     ]
 
+    reuse_export(warm_root, output_dir, file_manifest)
     manifest = {
         "schema": schema,
         "table": table,
         "release_tag": release_tag,
+        "inherited_rows": inherited,
         "exported_at": datetime.now(UTC).isoformat(),
         "source_db": str(DEFAULT_DB_PATH.resolve()),
         **fingerprint,
@@ -167,6 +175,8 @@ def export_table(
         output_dir=output_dir,
         manifest_path=manifest_path,
         files=files,
+        inherited=inherited,
+        source=relation,
     )
 
 
@@ -183,14 +193,21 @@ def verify_export(
         """
     ).fetchone()[0]
     source_count = con.execute(f"SELECT COUNT(*) FROM {result.schema}.{result.table}").fetchone()[0]
-    ok = int(parquet_count) == int(source_count)
+    ok = int(parquet_count) + result.inherited == int(source_count)
+    if ok and result.inherited:
+        pattern = (result.output_dir / "**/*.parquet").as_posix().replace("'", "''")
+        ok = not con.execute(f"""
+            SELECT * FROM {result.source}
+            EXCEPT ALL SELECT * FROM read_parquet('{pattern}', hive_partitioning=false) LIMIT 1
+        """).fetchone()
     if ok:
         logger.info(
-            "校验通过: %s.%s 源表 %s 行 == Parquet %s 行",
+            "校验通过，%s.%s 源表 %s 行，本次写入 %s 行，继承 %s 行",
             result.schema,
             result.table,
             source_count,
             parquet_count,
+            result.inherited,
         )
     else:
         logger.error(
@@ -302,11 +319,25 @@ def main(argv: list[str] | None = None) -> int:
     all_ok = True
     published = False
     try:
+        inherited_tables = {}
         with duckdb.connect(str(db_path), read_only=True) as con:
             for schema, table, date_column in EXPORT_TABLES:
                 if selected_tables and f"{schema}.{table}" not in selected_tables:
                     continue
                 try:
+                    name = f"{schema}.{table}"
+                    relation, inherited = name, 0
+                    if args.base_release_tag and name not in snapshot_tables:
+                        relation, inherited = delta_source(
+                            con, store, args.base_release_tag, schema, table
+                        )
+                        if inherited:
+                            inherited_tables[name] = inherited
+                            if not con.execute(f"SELECT 1 FROM {relation} LIMIT 1").fetchone():
+                                total = con.execute(f"SELECT count(*) FROM {name}").fetchone()[0]
+                                if total != inherited:
+                                    raise ValueError("invalid inherited row count")
+                                continue
                     result = export_table(
                         con,
                         schema=schema,
@@ -314,6 +345,8 @@ def main(argv: list[str] | None = None) -> int:
                         date_column=date_column,
                         warm_root=warm_root,
                         release_tag=release_tag,
+                        relation=relation,
+                        inherited=inherited,
                     )
                     results.append(result)
                     if not verify_export(con, result):
@@ -328,6 +361,7 @@ def main(argv: list[str] | None = None) -> int:
             "release_tag": release_tag,
             "base_release_tag": args.base_release_tag,
             "partial_release": bool(args.base_release_tag),
+            "inherited_rows": inherited_tables,
             "db_path": str(db_path.resolve()),
             "warm_root": str(warm_root.resolve()),
             "tables": [

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import duckdb
 
+from app.database import lake_binding as lake, shared_lake
 from app.repositories.warm_layer import WARM_TABLE_KEYS, WarmLayerStore, checkpoint_hash
 from scripts.maintenance.checkpoint_warm_layer import _layer
 
@@ -88,21 +89,33 @@ def guards():
 
 def source():
     guards()
+    return _open_source()
+
+
+def _open_source():
     store = WarmLayerStore()
     if store.latest_release_tag != TAG:
         raise ValueError("new warm head, freeze separately")
     c = store.connect(release_tag=TAG, attach_control=False)
-    c.execute(
-        "SET threads=2; SET memory_limit='3500MB'; SET max_temp_directory_size='12GB';"
-        " SET preserve_insertion_order=false; SET TimeZone='UTC';"
-        " ATTACH 'data/stock_master.duckdb' AS ctrl (READ_ONLY);"
-        " ATTACH 'data/research.duckdb' AS hist (READ_ONLY)"
-    )
+    try:
+        c.execute(
+            "SET threads=2; SET memory_limit='3500MB'; SET max_temp_directory_size='12GB';"
+            " SET preserve_insertion_order=false; SET TimeZone='UTC';"
+            " ATTACH 'data/stock_master.duckdb' AS ctrl (READ_ONLY);"
+            " ATTACH 'data/research.duckdb' AS hist (READ_ONLY)"
+        )
+    except BaseException:
+        c.close()
+        raise
     return c
 
 
 def inventory(c):
     guards()
+    return _inventory(c)
+
+
+def _inventory(c):
     store = WarmLayerStore()
     if store.latest_release_tag != TAG:
         raise ValueError("head moved")
@@ -134,7 +147,9 @@ def inventory(c):
     rid, checksum, count, lo, hi, metadata = rows[0]
     files = json.loads(metadata)["files"]
     expected = {x["path"]: [x["size_bytes"], x["sha256"]] for x in files}
-    if len(files) != len(expected) or tree(store.prices_qfq_glob()) != expected:
+    root = store.prices_qfq_glob()
+    shared = lake.binding(root, lake.QFQ)
+    if len(files) != len(expected) or (not shared and tree(root) != expected):
         raise ValueError("changed qfq file set or content")
     qfq = dict(
         release=rid,
@@ -146,7 +161,23 @@ def inventory(c):
         files=len(files),
         sha256=checkpoint_hash(expected),
     )
+    identity = {}
+    if shared:
+        factor = shared / "warm/exported" / lake.TAG / "factor/factor_value"
+        if (qfq != lake.original(shared)["qfq"]
+                or lake.binding(factor, lake.FACTOR) != shared
+                or lake.factor_layer(factor) not in layers[lake.FACTOR]):
+            raise ValueError("incomplete sealed file binding")
+        for table in lake.ROWS:
+            lake.files(shared, table)
+        identity["binding"] = dict(ready=lake.READY, factor=lake.MANIFEST,
+                                   predicate=lake.MEMBERS)
+    if shared and (shared / "warm/exported" / shared_lake.vm.RAW / shared_lake.MARKER).exists():
+        shared_lake.verify_active(shared)
+        shared_lake.validate_evidence(c, "ctrl", shared)
+        identity["shared_v3"] = shared_lake.READY
     return dict(
+        **identity,
         release=TAG,
         lineage=lineage,
         exports={k: sha(p) for k, p in summaries.items()},

@@ -137,8 +137,10 @@ def _prices(db, folders, refs):
         if folder is None:
             table, params, layer = "market.daily_bar", [], None
         else:
-            table = "read_parquet(?, hive_partitioning=true, union_by_name=true)"
-            params, layer = [folder.as_posix() + "/**/*.parquet"], folder.parent.parent.name
+            from app.database.lake_binding import layer_scan
+
+            table = layer_scan(folder, union_by_name=True)
+            params, layer = [], folder.parent.parent.name
         rows = db.execute(f"""
             SELECT symbol, trade_date, security_type, open, high, low, close,
                    quality_status, is_suspect, is_suspended, source_name, selected_raw_id

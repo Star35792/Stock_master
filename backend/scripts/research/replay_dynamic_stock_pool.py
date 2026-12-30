@@ -104,6 +104,8 @@ def verified_files(
     checksum set smaller than the read set leaves ``market_sha256`` unable to
     attest to the actual inputs.
     """
+    from app.database.shared_lake import logical_files
+
     globs = store.table_globs(schema, "daily_bar", release_tag)
     if not globs:
         raise ValueError(f"no warm daily_bar layers for release {release_tag}")
@@ -119,13 +121,18 @@ def verified_files(
             "/".join(item["path"].replace("\\", "/").split("/")[-3:]): item["sha256"]
             for item in manifest["files"]
         }
-        paths = sorted(layer.rglob("*.parquet"))
+        shared = logical_files(layer)
+        paths = ([layer / key for key in sorted(shared)] if shared
+                 else sorted(layer.rglob("*.parquet")))
         if {p.relative_to(layer).as_posix() for p in paths} != set(expected):
             raise ValueError(f"incomplete historical {schema} partitions in {tag}")
         for path in paths:
             key = path.relative_to(layer).as_posix()
-            with path.open("rb") as fh:
-                actual = hashlib.file_digest(fh, "sha256").hexdigest()
+            if shared:
+                actual = shared[key][1]
+            else:
+                with path.open("rb") as fh:
+                    actual = hashlib.file_digest(fh, "sha256").hexdigest()
             if actual != expected[key]:
                 raise ValueError(f"{schema} checksum mismatch for {tag}/{key}")
             files[path.as_posix()] = actual
