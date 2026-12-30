@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from decimal import Context, localcontext
 from hashlib import sha256
 from pathlib import Path
+from types import ModuleType
 
 from scripts.research import (
     income_breadth as breadth,
@@ -17,6 +18,7 @@ from scripts.research import (
     income_industry as industry,
     income_selection as selection,
     income_turnover as turnover,
+    income_value_decisions as value_decisions,
     lake_market,
     lake_replay_audit as audit,
 )
@@ -44,6 +46,7 @@ class Design:
     plan_sha: str
     arms: tuple[str, ...]
     limit: int
+    signals: ModuleType | None = None
 
     @property
     def names(self):
@@ -77,17 +80,36 @@ MULTIFACTOR = Design(
     "798809aa6e69deac6e2f897299e641eedd40603eb6b2043523aa9feaa16bcc99",
     decisions.ARMS,
     24_000_000,
+    decisions,
 )
+VALUATION = Design(
+    "income_valuation_v1",
+    "income-valuation",
+    "20261229-1827-income-valuation-plan",
+    "66dcc03f4ded73479e5341d4d7db43903f28bbdd0df6cd6db658b3f9fe4b81e8",
+    value_decisions.ARMS,
+    24_000_000,
+    value_decisions,
+)
+ROTATING = (decisions.risk.NAME, *value_decisions.impact.ARMS)
 BREADTH_REFERENCE = (
     "20261229-1646",
     "7229c300c8b75bb40ea92d4150b8ce412215c77428fdc682455365b34152e53a",
 )
 
 
+def registered():
+    return BREADTH, INDUSTRY, MULTIFACTOR, VALUATION
+
+
+def _require_registered(design):
+    if not any(design is d for d in registered()):
+        raise ValueError("unknown income study")
+
+
 def contract(design=BREADTH):
     """Seal the research scope and policy, independently of platform line endings."""
-    if not any(design is d for d in (BREADTH, INDUSTRY, MULTIFACTOR)):
-        raise ValueError("unknown income study")
+    _require_registered(design)
     plan = Path(__file__).resolve().parents[3] / "aiDoc" / "research" / f"{design.plan}.md"
     if sha256(plan.read_text(encoding="utf8").encode()).hexdigest() != design.plan_sha:
         raise ValueError("changed income preregistration")
@@ -151,9 +173,9 @@ class Book(audit.AuditedBook):
             self.active = holdings.Refill()
         elif setup.name in INDUSTRY.arms:
             self.active = industry.policy(setup.name)
-        elif setup.name in MULTIFACTOR.arms:
-            self.active = decisions.policy(setup.name)
-            if setup.name == decisions.risk.NAME:
+        elif design.signals and setup.name in design.arms:
+            self.active = design.signals.policy(setup.name)
+            if setup.name in ROTATING:
                 self.stocks = turnover.Ledger(supplemental=setup.supplemental)
         self.observations = observations
         self.risk = Concentration()
@@ -183,7 +205,7 @@ class Book(audit.AuditedBook):
             extra = dict(risk=self.risk.finish(self), **_orders(self, row))
             if self.sectors:
                 extra["industry"] = self.sectors.finish(self)
-            if self.setup.name == decisions.risk.NAME:
+            if self.setup.name in ROTATING:
                 extra["stocks"] = turnover.by_symbol(self, row)
             elif self.active:
                 extra["stocks"] = contributions.by_symbol(self, row)
@@ -224,7 +246,7 @@ def _check_group(section, paths, baseline, previous, design=BREADTH):
         key = cfg.name, cfg.offset, cfg.supplemental, cfg.stress
         economic = {k: v for k, v in row.items() if k not in ("interval", "audit")}
         clock = {"decisions"}
-        if cfg.name == decisions.risk.NAME:
+        if cfg.name in ROTATING:
             clock.add("off_cycle_exits")
         economic["audit"] = {k: v for k, v in row.get("audit", {}).items() if k not in clock}
         if key in daily and daily[key] != (path, economic):
@@ -247,9 +269,9 @@ def _notes(notes, group, previous, size, design=INDUSTRY):
         return notes
     if previous["calendar_sha256"] != group["calendar_sha256"]:
         raise ValueError("control observations use a different calendar")
-    if design is MULTIFACTOR:
+    if design.signals:
         if notes[:size] != previous["notes"][:size]:
-            raise ValueError("multifactor replay changed control observations")
+            raise ValueError("replay changed control observations")
         return notes[size:]
     # Only store the industry measurements for already archived controls.
     for i, (current, prior) in enumerate(zip(notes[:size], previous["notes"][:size], strict=True)):
@@ -266,7 +288,7 @@ def restore_notes(group, previous, size, design=INDUSTRY):
         return notes
     if previous["calendar_sha256"] != group["calendar_sha256"]:
         raise ValueError("different calendar for archived control observations")
-    if design is MULTIFACTOR:
+    if design.signals:
         return previous["notes"][:size] + notes
     merged = []
     for sectors, prior in zip(notes[:size], previous["notes"][:size], strict=True):
@@ -327,11 +349,12 @@ def replay(prepared, controls, design=BREADTH, *, signals=None):
     days = history.days[-audit.study.venue.SAMPLE :]
     if audit.base.digest(_panel(days, history, menus)) != audit.base.PANEL:
         raise ValueError("income inputs changed after control replay")
-    if design is MULTIFACTOR:
+    if design.signals:
         if signals is None:
-            joint, proof = decisions.prepare(history, menus)
+            joint, proof = design.signals.prepare(history, menus)
         else:
-            joint, proof = decisions.combine(menus, *signals)
+            joint, proof = design.signals.combine(menus, *signals)
+        design.signals.validate_proof(proof)
         prepared = history, joint, *prepared[2:]
     elif signals is not None:
         raise ValueError("unexpected additional factors")
@@ -339,8 +362,8 @@ def replay(prepared, controls, design=BREADTH, *, signals=None):
     trial = audit.run(design.names, books, prepared=prepared)
     print("candidate execution seconds", trial["seconds"]["execution"], flush=True)
     result = _receipt(reference, trial, books.observations, design)
-    if design is MULTIFACTOR:
-        decisions.verify(joint, proof)
+    if design.signals:
+        design.signals.verify(joint, proof)
         result["signals"] = proof
     return result
 
@@ -354,8 +377,7 @@ def run(design=BREADTH):
 
 
 def receipt_path(stamp, design=BREADTH):
-    if not any(design is d for d in (BREADTH, INDUSTRY, MULTIFACTOR)):
-        raise ValueError("unknown income study")
+    _require_registered(design)
     if not re.fullmatch(r"[0-9]{8}-[0-9]{4}", stamp):
         raise ValueError("expected a local minute stamp")
     return audit.FOLDER / f"{stamp}-lake-{design.label}.json.gz"

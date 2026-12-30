@@ -4,6 +4,7 @@ from decimal import localcontext
 from itertools import product
 
 from scripts.research import income_study as study
+from scripts.research.income_value_decisions import impact, valuation
 
 LABELS = {
     study.OLD: "old",
@@ -23,6 +24,12 @@ LABELS = {
     study.decisions.demand.NAME: "K",
     study.decisions.demand.MATCHED: "D",
     study.decisions.risk.NAME: "V",
+    valuation.NAME: "Q",
+    valuation.CONTROL: "N",
+    valuation.PRICE: "P",
+    valuation.LATEST: "Y",
+    impact.NAME: "L",
+    impact.CONTROL: "X",
 }
 
 
@@ -133,6 +140,11 @@ def render(report):
         choices = (
             "H 为八只补空位。M 为分组打分，C 为同覆盖三项，T 为新排序定期调整。"
             "K 为成交承接，D 为同数量，V 为持仓风险退出。"
+        )
+    if valuation.NAME in report["decisions"]:
+        choices = (
+            "H 为八只补空位。Q 比较同股历史股息率，N 为同覆盖原排序，P 只比价格，"
+            "Y 只看最近年股息率。L 按成交额衡量下跌冲击，X 保留同一窗口但不按成交额缩放。"
         )
     with localcontext(prec=64):
         sector_tables = ()

@@ -14,6 +14,7 @@ from scripts.research import (
 )
 from scripts.research.income_decisions import demand, panel, risk as risk_exit
 from scripts.research.income_study import BASE, HOLD, OLD
+from scripts.research.income_value_decisions import impact, valuation
 
 TESTED = (breadth.FULL, study.selection.NAME, study.holdings.NAME)
 DIAGNOSTICS = (
@@ -106,14 +107,25 @@ def _validate_note(row, note):
     if row["name"] in (BASE, OLD, panel.SCHEDULED):
         return
     stocks = note["stocks"]
-    rotating = row["name"] == risk_exit.NAME
+    rotating = row["name"] in study.ROTATING
+    if row["name"] in valuation.ARMS:
+        journal = row["journal"]
+        unvalued = {tuple(item) for item in journal["unvalued"]}
+        if (
+            len(unvalued) != len(journal["unvalued"])
+            or len(unvalued) != row["audit"].get("unvalued_entries", 0)
+            or not unvalued <= {(d, s) for d, _, s, *_ in journal["entries"]}
+        ):
+            raise ValueError("unmatched unvalued purchase")
     held = {s: p["shares"] for s, p in stocks.items() if p["shares"] or not rotating}
     if rotating:
         journal, a = row["journal"], row["audit"]
         if (
             sum((D(p["tax"]) for p in stocks.values()), D()) != D(row["tax"])
             or len(journal["exits"]) != a.get("exit_signals", 0)
-            or len(journal["anchors"]) != len(journal["entries"])
+            or (
+                row["name"] == risk_exit.NAME and len(journal["anchors"]) != len(journal["entries"])
+            )
             or len(journal["entries"]) != len(held) + a.get("exit_fills", 0)
             or any(
                 p["bought"] + p["grants"] - p["sold"] != p["shares"]
@@ -144,13 +156,15 @@ def restore(receipt):
     """Reattach the immutable controls without trusting precomputed group summaries."""
     seal = receipt["contract"]
     design = next(
-        (d for d in (study.INDUSTRY, study.MULTIFACTOR) if seal.get("version") == d.version),
-        study.BREADTH,
+        (d for d in study.registered() if seal.get("version") == d.version),
+        None,
     )
-    if seal != study.contract(design):
+    if design is None or seal != study.contract(design):
         raise ValueError("changed income contract")
-    if design is study.MULTIFACTOR:
-        study.decisions.validate_proof(receipt["signals"])
+    if design.signals:
+        design.signals.validate_proof(receipt["signals"])
+    elif "signals" in receipt:
+        raise ValueError("unexpected additional signals")
     source = study.source()
     original = source["result"]
     if receipt["proof"] != source["proof"]:
@@ -287,6 +301,45 @@ def _compare(result, grids, books, name, ref, interval):
     return dict(name=name, reference=ref, interval=interval, **_stability(periods))
 
 
+def _comparisons(version):
+    """Required comparisons determine the decision. Diagnostics can never replace them."""
+    additional = {}
+    if version == study.BREADTH.version:
+        tested, diagnostics = TESTED, DIAGNOSTICS
+    elif version == study.INDUSTRY.version:
+        tested = study.INDUSTRY.arms
+        diagnostics = ((HOLD, BASE), (study.industry.UNIQUE, study.industry.PRIORITY))
+    elif version == study.MULTIFACTOR.version:
+        tested = (panel.NAME, demand.NAME, risk_exit.NAME)
+        additional = {panel.NAME: (panel.CONTROL,), demand.NAME: (demand.MATCHED,)}
+        diagnostics = (
+            (panel.NAME, panel.CONTROL),
+            (panel.CONTROL, HOLD),
+            (panel.SCHEDULED, BASE),
+            (panel.NAME, panel.SCHEDULED),
+            (demand.NAME, demand.MATCHED),
+            (demand.MATCHED, HOLD),
+            (HOLD, BASE),
+        )
+    elif version == study.VALUATION.version:
+        tested = (valuation.NAME, impact.NAME)
+        additional = {valuation.NAME: valuation.ARMS[1:], impact.NAME: (impact.CONTROL,)}
+        diagnostics = (
+            *((valuation.NAME, other) for other in additional[valuation.NAME]),
+            (valuation.CONTROL, HOLD),
+            (valuation.PRICE, valuation.CONTROL),
+            (valuation.LATEST, valuation.CONTROL),
+            (impact.NAME, impact.CONTROL),
+            (impact.CONTROL, HOLD),
+            (HOLD, BASE),
+        )
+    else:
+        raise ValueError("unknown income comparison")
+    required = {n: (BASE, HOLD, *additional.get(n, ())) for n in tested}
+    pairs = (*product(tested, (BASE, HOLD)), *diagnostics)
+    return required, pairs
+
+
 def summarize(receipt):
     """No pooling of starts across either settlement, clock or calendar window."""
     with localcontext(prec=256):
@@ -306,22 +359,7 @@ def summarize(receipt):
                     for k, group in grid.items()
                 ]
             )
-        tested, diagnostics = TESTED, DIAGNOSTICS
-        if result["version"] == study.INDUSTRY.version:
-            tested = study.INDUSTRY.arms
-            diagnostics = ((HOLD, BASE), (study.industry.UNIQUE, study.industry.PRIORITY))
-        if result["version"] == study.MULTIFACTOR.version:
-            tested = (panel.NAME, demand.NAME, risk_exit.NAME)
-            diagnostics = (
-                (panel.NAME, panel.CONTROL),
-                (panel.CONTROL, HOLD),
-                (panel.SCHEDULED, BASE),
-                (panel.NAME, panel.SCHEDULED),
-                (demand.NAME, demand.MATCHED),
-                (demand.MATCHED, HOLD),
-                (HOLD, BASE),
-            )
-        pairs = (*product(tested, (BASE, HOLD)), *diagnostics)
+        required, pairs = _comparisons(result["version"])
         contrasts = [
             _compare(result, grids, books, name, ref, interval)
             for interval in (60, 20)
@@ -330,10 +368,9 @@ def summarize(receipt):
         primary = {
             (r["name"], r["reference"]): r["passed"] for r in contrasts if r["interval"] == 60
         }
-        decisions = {n: primary[n, BASE] and primary[n, HOLD] for n in tested}
-        if result["version"] == study.MULTIFACTOR.version:
-            decisions[panel.NAME] &= primary[panel.NAME, panel.CONTROL]
-            decisions[demand.NAME] &= primary[demand.NAME, demand.MATCHED]
+        decisions = {
+            n: all(primary[n, ref] for ref in references) for n, references in required.items()
+        }
         return dict(
             contract=receipt["contract"],
             body_sha256=study.digest(receipt),
@@ -351,6 +388,7 @@ def main():
     source.add_argument("--read", nargs=2, metavar=("STAMP", "PACKED_SHA256"))
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument("--industry", action="store_true", help="the separate industry study")
+    variant.add_argument("--valuation", action="store_true", help="relative yield and impact exits")
     variant.add_argument(
         "--multifactor", action="store_true", help="grouped scores, demand and risk exits"
     )
@@ -362,6 +400,8 @@ def main():
     design = study.INDUSTRY if args.industry else study.BREADTH
     if args.multifactor:
         design = study.MULTIFACTOR
+    elif args.valuation:
+        design = study.VALUATION
     if args.store is not None:
         if not args.replay:
             parser.error("--store requires --replay")
