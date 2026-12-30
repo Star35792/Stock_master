@@ -44,7 +44,7 @@ HISTORY = {
 
 def build_history(
     con: duckdb.DuckDBPyConnection, *, break_ambiguous_actions: bool = False,
-    include_label_bars: bool = False,
+    include_label_bars: bool = False, ordered_market: bool = False,
 ) -> None:
     """Inputs are market.daily_bar, security, sessions and actions views."""
     # An incomplete rights record cannot justify a zero adjustment. Only
@@ -142,7 +142,7 @@ def build_history(
               ON b.symbol=a.symbol AND b.trade_date>=a.effective
         """)
     con.execute("DROP TABLE observed")
-    con.execute(_metrics_sql(list(KNOWN_FACTORS), continuous=True))
+    con.execute(_metrics_sql(list(KNOWN_FACTORS), continuous=True, ordered_market=ordered_market))
     con.execute("DROP TABLE base")
     columns = ", ".join(
         f"CASE WHEN observations >= {HISTORY[name]} THEN "

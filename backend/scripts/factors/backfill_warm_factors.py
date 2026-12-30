@@ -229,7 +229,9 @@ _MARKET_RETURN_TYPES = "('stock', 'etf')"
 _BETA_WINDOW = 60
 
 
-def _metrics_sql(factors: list[str], *, continuous: bool = False) -> str:
+def _metrics_sql(
+    factors: list[str], *, continuous: bool = False, ordered_market: bool = False
+) -> str:
     """Build the wide per-symbol metric table for the requested factors."""
     wanted = set(factors)
     # Only the historical replay supplies contiguous calendar segments.
@@ -297,9 +299,12 @@ def _metrics_sql(factors: list[str], *, continuous: bool = False) -> str:
     beta_sums = ""
     beta_layer = ""
     if needs_market:
+        # The tenth decimal place of beta can change when parallel partial sums merge
+        # in a different order. Stock-day uniqueness is checked before this query.
+        market_mean = "avg(ret ORDER BY symbol)" if ordered_market else "avg(ret)"
         market_ctes = f"""
             , market_ret AS (
-                SELECT trade_date, avg(ret) AS mkt_ret
+                SELECT trade_date, {market_mean} AS mkt_ret
                 FROM numbered
                 WHERE security_type IN {_MARKET_RETURN_TYPES}
                 GROUP BY trade_date

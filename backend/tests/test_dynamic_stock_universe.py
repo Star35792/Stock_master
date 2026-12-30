@@ -65,6 +65,42 @@ def _history_inputs(con, count):
     """)
 
 
+def _ordered_panel(*, reverse, threads):
+    with duckdb.connect(config={"threads": threads}) as con:
+        _history_inputs(con, 61)
+        # Nearly cancelling daily returns amplify any change in market summation order.
+        order = "DESC" if reverse else "ASC"
+        con.execute(f"""
+            CREATE OR REPLACE TABLE security AS
+                SELECT (100+i)::VARCHAR symbol, 'stock' security_type,
+                       DATE '2010-01-01' list_date, NULL::DATE delist_date FROM range(33) r(i);
+            CREATE OR REPLACE TABLE market.daily_bar AS
+                SELECT symbol, trade_date, security_type, 'trusted' quality_status,
+                       'none' adjust_type, false is_suspended, false is_suspect, 10 AS open,
+                       (CASE WHEN seq<61 THEN 10 WHEN symbol<'116' THEN 11.25
+                             WHEN symbol>'116' THEN 8.75 ELSE 10.02 END)::DECIMAL(14,4) AS close,
+                       100 volume, 1000 amount
+                FROM sessions CROSS JOIN security ORDER BY symbol {order}, trade_date {order}
+        """)
+        build_history(con, break_ambiguous_actions=True, ordered_market=True)
+        return con.execute("""
+            SELECT symbol, beta_60, residual_volatility_60 FROM panel
+            WHERE seq=61 ORDER BY symbol
+        """).fetchall()
+
+
+def test_ordered_market_average_is_reproducible_and_opt_in():
+    fields = ["beta_60", "residual_volatility_60"]
+    clause = "avg(ret ORDER BY symbol)"
+    assert clause in universe._metrics_sql(fields, continuous=True, ordered_market=True)
+    assert clause not in universe._metrics_sql(fields, continuous=True)
+    assert clause not in universe._metrics_sql(fields)
+    sample = _ordered_panel(reverse=False, threads=2)
+    assert len(sample) == 33 and all(None not in row for row in sample)
+    assert sample == _ordered_panel(reverse=True, threads=1)
+    assert sample == _ordered_panel(reverse=True, threads=2)
+
+
 def history(con, count, *, invalid_rights=False, zero_volume=False):
     _history_inputs(con, count)
     if invalid_rights:

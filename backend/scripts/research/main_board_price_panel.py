@@ -278,7 +278,7 @@ def _segment(
         ):
             raise ValueError("changed stock catalog, segment calendar or source")
         scope.verify_days(con, days)
-        ref.build_history(con, break_ambiguous_actions=True)
+        ref.build_history(con, break_ambiguous_actions=True, ordered_market=full_factors)
         result = _panel(
             con, days, universe, h.tape, first, observe, selection_inputs=selection_inputs,
             tracked=tracked, full_factors=full_factors,
