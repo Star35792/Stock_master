@@ -53,7 +53,18 @@ def test_old_report_version_while_exchange_closed_for_may_holiday(monkeypatch, s
         records[f"{A}/{key[1]}"] = r.notices._case(key, entry, [(first, 3), (revision, 4)])
     expected = f.store.digest(records)
     monkeypatch.setattr(r.notices, "COMPARISON", expected)
-    monkeypatch.setattr(r.notices, "compare", lambda *_, **__: dict(
+    # Bind the synthetic issuer's exact expected edition and receipt, not production hashes.
+    amended = dict(m.directory)
+    amended[A, 2019] = replace(amended[A, 2019], invalidated=stop)
+    changes = [(f"{A}/2019", None, stop, ((stop, revision.article, 4),))]
+    monkeypatch.setattr(r.notices, "SCREENED_DIRECTORY", r.notices.issuer.signature(amended))
+    monkeypatch.setattr(r.notices, "SCREEN_BINDING", dict(
+        r.notices.SCREEN_BINDING, comparison_sha256=expected,
+        changes_sha256=f.store.digest(changes),
+    ))
+    # screened_directory now takes its comparison directly from the directory helper.
+    monkeypatch.setattr(r.notices, "_catalogue", lambda cohort: ())
+    monkeypatch.setattr(r.notices, "_compare_directory", lambda *_, **__: dict(
         receipts=dict(receipts_sha256=r.notices.RECEIPTS), coverage={},
         comparison_sha256=expected, queried=len(records), by_key=records,
     ))
