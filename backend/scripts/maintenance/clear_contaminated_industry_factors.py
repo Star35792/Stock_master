@@ -101,6 +101,8 @@ def main() -> int:
             return 0
 
         if backup_path:
+            if backup_path.exists() or backup_path.is_symlink():
+                raise FileExistsError("choose a fresh evidence path for an industry export")
             backup_path.parent.mkdir(parents=True, exist_ok=True)
             db.execute(
                 text(

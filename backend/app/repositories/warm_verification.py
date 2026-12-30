@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from app.database import lake_binding as lake_files, shared_lake
+from app.database import lake_binding as lake_files, parquet_registry, shared_lake
 from app.repositories.warm_layer import checkpoint_hash, partition_inventory
 
 
@@ -86,8 +86,9 @@ def verified_layers(conn, store, tag, schema, table):
         name = path.parents[1].name
         if path.resolve() != path or name not in summaries:
             raise ValueError(f"unverified layer: {path}")
+        registered = parquet_registry.registered(path)
         if (name not in pinned and not (path / "manifest.json").is_file()
-                and not shared_lake.binding(path)):
+                and not registered and not shared_lake.binding(path)):
             raise ValueError(f"missing parent manifest: {path}")
         actual = checked_layer(conn, path, summaries[name])
         if name in pinned and pinned[name] != actual:

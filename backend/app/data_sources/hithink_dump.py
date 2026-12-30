@@ -17,6 +17,7 @@ import duckdb
 
 from app.config.settings import settings
 from app.data_sources.hithink import HithinkFinanceError
+from app.database import parquet_registry
 
 
 class HithinkDumpKind(StrEnum):
@@ -63,6 +64,8 @@ class HithinkDumpDataSource:
         self.timeout_seconds = timeout_seconds or settings.hithink_finance_timeout_seconds
 
     def download(self, kind: HithinkDumpKind) -> HithinkDump:
+        if parquet_registry.protected_cache(self.cache_dir):
+            raise HithinkFinanceError("historical DuckLake evidence is not a download cache")
         if not self.api_key:
             raise HithinkFinanceError("HITHINK_FINANCE_API_KEY is required")
         request = Request(
@@ -121,6 +124,15 @@ class HithinkDumpDataSource:
                     if not _matches(current, digest.digest()):
                         partial.replace(current)
             elif not _matches(target, digest.digest()):
+                # A later download may return to the sealed version. Keep the
+                # public cache path but reuse the original bytes in that case.
+                cache = self.cache_dir.resolve()
+                anchor = cache.parent / parquet_registry.ROOT / "seeds" / target.name
+                if (cache == cache.parent / "hithink_dumps" and anchor.is_file()
+                        and anchor.resolve() == anchor.absolute()
+                        and _matches(anchor, digest.digest())):
+                    partial.unlink()
+                    partial.hardlink_to(anchor)
                 partial.replace(target)
         except (HTTPError, URLError) as exc:
             raise HithinkFinanceError(f"HiThink dump download failed: {exc}") from exc

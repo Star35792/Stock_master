@@ -26,6 +26,7 @@ SHARED_CONTROL = (
 # Reviewed complete inventory after binary evidence and physical file sharing.
 # Restrict the exception to the already sealed snapshot, never lake creation.
 BOUND_INVENTORY = "a849a71b91e70a0d82cec810548db9e315b74208433a2ead0a82740942397da5"
+SHARED_V5FILES_INVENTORY = "dd666f25cc795e6ecb8530073dd4a3e419c9b7b635b8fd6c2968b2d66e8a81ad"
 SHARED_V5A_INVENTORY = "1aa7f5c6399cf8706c48e15dcf6310ade3594bda719cd32d3124ac6cac7023c8"
 SHARED_V4C_INVENTORY = "561936e42a6b1f6eb056e2678e76ff06aa2a94155dc43fd64c2bd41401762fc3"
 SHARED_V4A_INVENTORY = "72edb7346f2b67c90a6bef76986219afae912e89413545d828a223961df05eda"
@@ -331,7 +332,7 @@ def matches_ready_source(data, receipt):
         return False
     if src.checkpoint_hash(data) in (
         BOUND_INVENTORY, SHARED_V3_INVENTORY, SHARED_V4B_INVENTORY,
-        SHARED_V4A_INVENTORY, SHARED_V4C_INVENTORY, SHARED_V5A_INVENTORY,
+        SHARED_V4A_INVENTORY, SHARED_V4C_INVENTORY, SHARED_V5A_INVENTORY, SHARED_V5FILES_INVENTORY,
     ):
         return True
     sources = data.get("source", {})

@@ -259,6 +259,8 @@ V1 暂不引入以下设计：
 
 `shared_lake/v5a` 在 `main.ic_bounds` 按证券与因子保存起止交易日，在 `ic_attributes` 保存原版名称、运行 ID 与两个时间戳，在 `ic_exception` 按证券、交易日和因子保存差异原值（DECIMAL(24,10)）。共 32,865 个范围、一组属性、一行例外。11 月两版发布的相同记录直接按封存清单复用，不新增事实表。主库和研究库的表结构、业务主键不变。
 
+`shared_lake/v5files` 外部登记目录有 15 张物理表。八张 `blocks` 对应温层七类结构和无行号的因子变体。三张 `vendor` 分别是同花顺日线、复权和事件。四张 `quarantine` 分别是修复失败的原始日线、标准日线、复权及隔离行业因子。硬链接别名和版本映射见[历史文件目录](../relations/system-map.md#历史文件目录)。
+
 ### 控制面大表的两种物理布局
 
 新库仍由 ORM 建表。显式运行[离线归档](../relations/trusted-daily-data-center.md#控制面大表归档)后，原名保留为同列、同类型的 DuckDB 持久视图。历史来自独占 Parquet 或经全列验证的 DuckLake 131 固定文件集合。增量仍归本表所有。读者继续按原名查询，写者由 `app.database.control_archive.write_table` 在当前 catalog 内选择物理表。

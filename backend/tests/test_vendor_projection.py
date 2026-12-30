@@ -27,6 +27,49 @@ def _respond(monkeypatch, payload):
     monkeypatch.setattr(vendor, "urlopen", fake)
 
 
+@pytest.mark.parametrize("kind", [
+    vendor.HithinkDumpKind.RECENT_DAILY, vendor.HithinkDumpKind.ADJUSTMENT_FACTORS,
+])
+def test_registered_download_keeps_immutable_seed_on_revision_and_reversion(
+    tmp_path, monkeypatch, kind,
+):
+    from app.database import parquet_registry
+
+    cache = tmp_path / "hithink_dumps"
+    cache.mkdir()
+    target = cache / (kind.value + ".parquet")
+    anchor = tmp_path / parquet_registry.ROOT / "seeds" / target.name
+    anchor.parent.mkdir(parents=True)
+    anchor.write_bytes(b"original")
+    target.hardlink_to(anchor)
+    source = vendor.HithinkDumpDataSource(api_key="dummy", cache_dir=cache)
+    for body in (b"original", b"revised", b"revised", b"original"):
+        _respond(monkeypatch, body)
+        assert source.download(kind).path == target
+        assert target.read_bytes() == body
+        assert target.samefile(anchor) == (body == b"original")
+        assert anchor.read_bytes() == b"original"
+        assert not list(cache.glob("*.part"))
+
+
+@pytest.mark.parametrize("kind", [
+    vendor.HithinkDumpKind.RECENT_DAILY, vendor.HithinkDumpKind.ADJUSTMENT_FACTORS,
+])
+def test_custom_cache_never_replaces_registered_evidence(tmp_path, monkeypatch, kind):
+    from app.database import parquet_registry as reg
+
+    monkeypatch.setattr(vendor, "urlopen", lambda *a, **k: pytest.fail("unexpected download"))
+    for cache in [tmp_path / reg.ROOT / "seeds",
+                  *(tmp_path / "hithink_dumps" / sub for sub in reg.BOUNDED)]:
+        cache.mkdir(parents=True)
+        evidence = cache / f"{kind.value}.parquet"
+        evidence.write_bytes(b"sealed")
+        source = vendor.HithinkDumpDataSource(api_key="dummy", cache_dir=cache / ".." / cache.name)
+        with pytest.raises(vendor.HithinkFinanceError, match="evidence"):
+            source.download(kind)
+        assert evidence.read_bytes() == b"sealed"
+
+
 def test_download_keeps_original_and_rotates_only_one_cache(tmp_path, monkeypatch):
     source = vendor.HithinkDumpDataSource(api_key="dummy", cache_dir=tmp_path)
     seed = tmp_path / "daily-k.parquet"

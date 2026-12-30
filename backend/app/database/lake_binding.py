@@ -129,14 +129,14 @@ def qfq_files(folder: Path) -> str | list[str]:
 
 
 def layer_scan(folder: Path, *, union_by_name: bool = False) -> str:
-    from app.database import shared_lake
+    from app.database import parquet_registry, shared_lake
 
     if entry := shared_lake.binding(folder):
         return entry[1]
     if data := binding(folder, FACTOR):
         return projection(data, FACTOR)
     options = ", union_by_name=true" if union_by_name else ""
-    pattern = sql_path(folder.as_posix() + '/**/*.parquet')
+    pattern = sql_path(parquet_registry.registered(folder) or folder.as_posix() + '/**/*.parquet')
     return f"read_parquet({pattern}, hive_partitioning=true{options})"
 
 

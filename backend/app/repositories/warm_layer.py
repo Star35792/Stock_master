@@ -37,7 +37,7 @@ from typing import Any
 import duckdb
 
 from app.config.settings import settings
-from app.database import lake_binding as lake_files, shared_lake
+from app.database import lake_binding as lake_files, parquet_registry, shared_lake
 
 WARM_TABLES: frozenset[tuple[str, str]] = frozenset(
     {
@@ -143,6 +143,7 @@ def checkpoint_hash(value: Any) -> str:
 
 def partition_inventory(path: Path) -> list[tuple[str, int]]:
     """Identify every referenced partition, including those without a legacy manifest."""
+    parquet_registry.registered(path)
     if files := shared_lake.logical_files(path):
         return sorted((name, size) for name, (size, _) in files.items())
     if lake_files.factor_layer(path):
@@ -326,6 +327,11 @@ class WarmLayerStore:
             inputs = {*market_history.SOURCES.values(), *raw_history.SOURCES.values()}
             for tag in sorted({key.split("/")[0] for key in inputs}):
                 tags.extend(self.release_sources(tag))
+        for tag in parquet_registry.retained(data):
+            if tag == parquet_registry.FAILED:
+                tags.append(tag)  # Quarantined evidence, never an input or a logical parent.
+            else:
+                tags.extend(self.release_sources(tag))
         if release_members.active(data):
             # Retain the complete sealed set even when a later snapshot supersedes a table.
             for tag in sorted({k.split("/")[0] for k in (
@@ -384,6 +390,7 @@ class WarmLayerStore:
         while current and current not in seen and len(chain) < _MAX_RELEASE_DEPTH:
             if not _RELEASE_TAG.fullmatch(current):
                 raise ValueError(f"invalid warm release tag: {current}")
+            parquet_registry.check_tag(self.warm_root.parent, current)
             if chain and not (self.release_path(current) / "export_summary.json").is_file():
                 raise ValueError(f"missing warm release parent: {current}")
             seen.add(current)
@@ -461,6 +468,7 @@ class WarmLayerStore:
                     # Keep the legacy explicit fallback when no snapshot was reached.
                     continue
             path = self._exported_root() / candidate / schema / table
+            parquet_registry.registered(path)
             if not path.is_dir():
                 shared_lake.binding(path)  # Missing sealed folders cannot fall through to a parent.
             if (candidate == lake_files.TAG and (schema, table) == ("factor", "factor_value")
