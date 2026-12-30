@@ -7,7 +7,7 @@ note: >-
 ---
 # 一次性快照 · 回测、实验和清单
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 155 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 156 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -166,3 +166,4 @@ note: >-
 | [`research/20261229-1651-income-breadth-results.md`](research/20261229-1651-income-breadth-results.md) | evidence | 2026-12-29 | — | — |
 | [`research/20261229-1653-income-industry-plan.md`](research/20261229-1653-income-industry-plan.md) | plan | 2026-12-29 | — | — |
 | [`research/20261229-1732-income-multifactor-plan.md`](research/20261229-1732-income-multifactor-plan.md) | plan | 2026-12-29 | — | — |
+| [`research/20261229-1822-income-industry-results.md`](research/20261229-1822-income-industry-results.md) | evidence | 2026-12-29 | — | — |
