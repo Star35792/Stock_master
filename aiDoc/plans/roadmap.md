@@ -309,7 +309,7 @@ V4 已交付研究合同、OOS 不重叠守卫、批量运行、基准/跨运行
 
 ## 推荐近期执行顺序
 
-[五万元纯股](../research/20261229-1651-income-breadth-results.md)八只改五只，累计多 13.84 点，19/20 户回撤加深。[同业限制](../research/20261229-1822-income-industry-results.md)、[估值和下跌冲击](../research/20261229-1908-income-valuation-results.md)、[十七项打分](../research/20261229-1931-income-multifactor-results.md)、[分步筛选和替代](../research/20261229-1935-income-sequence-results.md)均未通过。[年报双降退出](../research/20261229-1959-income-filings-results.md)连续期多赚 17.44 点，回撤改善 0.82 点，仅 1/6 段达标。[股息回投](../research/20261229-2011-income-relative-results.md)20 户增收，回撤全加深。[按波动调整一手](../research/20261229-2012-income-sizing-results.md)压力下少 0.81 点。
+[五万元纯股](../research/20261229-1651-income-breadth-results.md)八只改五只，累计多 13.84 点，19/20 户回撤加深。[同业限制](../research/20261229-1822-income-industry-results.md)、[估值和下跌冲击](../research/20261229-1908-income-valuation-results.md)、[十七项打分](../research/20261229-1931-income-multifactor-results.md)、[分步筛选和替代](../research/20261229-1935-income-sequence-results.md)均未通过。[年报双降退出](../research/20261229-1959-income-filings-results.md)连续期多赚 17.44 点，回撤改善 0.82 点，仅 1/6 段达标。[股息回投](../research/20261229-2011-income-relative-results.md)20 户增收，回撤全加深。[按波动调整一手](../research/20261229-2012-income-sizing-results.md)压力下少 0.81 点。[按经营改善换股](../research/20261229-2032-income-growth-results.md)少 21.50 点。
 
 策略研究优先[五万元个人费率纯股对照](../research/20261228-1630-pure-stock-plan.md)。量化研究负责人牵头，先检验选股与留仓，再按共同起点比较净收益、最大回撤和夏普。[量化维度补全计划](20261217-1454-quant-dimension-expansion-plan.md)的因子衰减、市场状态、组合风险、拥挤度、成本和归因支持上述研究。P6 仍在 P4 后单独评审，V4–V6 持续维护。
 
