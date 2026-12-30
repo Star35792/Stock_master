@@ -12,6 +12,7 @@ from scripts.research import (
     income_study as study,
     income_tables,
 )
+from scripts.research.income_decisions import demand, panel, risk as risk_exit
 from scripts.research.income_study import BASE, HOLD, OLD
 
 TESTED = (breadth.FULL, study.selection.NAME, study.holdings.NAME)
@@ -102,15 +103,30 @@ def _validate_note(row, note):
             or effective > count + D("1e-23")
         ):
             raise ValueError("inconsistent stock breadth")
-    if row["name"] in (BASE, OLD):
+    if row["name"] in (BASE, OLD, panel.SCHEDULED):
         return
     stocks = note["stocks"]
+    rotating = row["name"] == risk_exit.NAME
+    held = {s: p["shares"] for s, p in stocks.items() if p["shares"] or not rotating}
+    if rotating:
+        journal, a = row["journal"], row["audit"]
+        if (
+            sum((D(p["tax"]) for p in stocks.values()), D()) != D(row["tax"])
+            or len(journal["exits"]) != a.get("exit_signals", 0)
+            or len(journal["anchors"]) != len(journal["entries"])
+            or len(journal["entries"]) != len(held) + a.get("exit_fills", 0)
+            or any(
+                p["bought"] + p["grants"] - p["sold"] != p["shares"]
+                or D(p["price_pnl"]) + D(p["dividend"]) - D(p["tax"]) - D(p["friction"])
+                != D(p["net"])
+                for p in stocks.values()
+            )
+        ):
+            raise ValueError("inconsistent risk exit, tax or inventory")
     if (
-        D(row["tax"])
-        or row["journal"]["exits"]
-        or len(stocks) > breadth.BUDGETS.get(row["name"], compare.orders.DEFAULT_BUDGET).seats
-        or compare.costs.holdings_sha256({s: p["shares"] for s, p in stocks.items()})
-        != row["holdings_sha256"]
+        (not rotating and (D(row["tax"]) or row["journal"]["exits"]))
+        or len(held) > breadth.BUDGETS.get(row["name"], compare.orders.DEFAULT_BUDGET).seats
+        or compare.costs.holdings_sha256(held) != row["holdings_sha256"]
         or sum(p["fills"] for p in stocks.values()) != row["trades"]
         or any(
             sum((D(p[key]) for p in stocks.values()), D()) != D(row[field])
@@ -127,9 +143,14 @@ def _validate_note(row, note):
 def restore(receipt):
     """Reattach the immutable controls without trusting precomputed group summaries."""
     seal = receipt["contract"]
-    design = study.INDUSTRY if seal.get("version") == study.INDUSTRY.version else study.BREADTH
+    design = next(
+        (d for d in (study.INDUSTRY, study.MULTIFACTOR) if seal.get("version") == d.version),
+        study.BREADTH,
+    )
     if seal != study.contract(design):
         raise ValueError("changed income contract")
+    if design is study.MULTIFACTOR:
+        study.decisions.validate_proof(receipt["signals"])
     source = study.source()
     original = source["result"]
     if receipt["proof"] != source["proof"]:
@@ -148,7 +169,7 @@ def restore(receipt):
         section = {k: before[k] for k in study.CALENDAR}
         section["accounts"] = before["accounts"] + new["accounts"]
         study._check_group(section, paths + new["paths"], before, paths, design)
-        notes = study.restore_notes(new, prior, len(paths))
+        notes = study.restore_notes(new, prior, len(paths), design)
         checked = []
         for row, note in zip(section["accounts"], notes, strict=True):
             _validate_note(row, note)
@@ -200,7 +221,7 @@ def _details(layer, left, right):
         values = {
             k: D(a[k]) - D(b[k]) if a[k] is not None and b[k] is not None else None for k in METRICS
         }
-        if a["name"] != BASE and b["name"] != BASE:
+        if not {a["name"], b["name"]} & {BASE, panel.SCHEDULED}:
             split = contributions.split(a["observation"]["stocks"], b["observation"]["stocks"])
             if split["delta"] != values["total"] * compare.account.INITIAL:
                 raise ValueError("paired stock contributions diverged from net equity")
@@ -289,6 +310,17 @@ def summarize(receipt):
         if result["version"] == study.INDUSTRY.version:
             tested = study.INDUSTRY.arms
             diagnostics = ((HOLD, BASE), (study.industry.UNIQUE, study.industry.PRIORITY))
+        if result["version"] == study.MULTIFACTOR.version:
+            tested = (panel.NAME, demand.NAME, risk_exit.NAME)
+            diagnostics = (
+                (panel.NAME, panel.CONTROL),
+                (panel.CONTROL, HOLD),
+                (panel.SCHEDULED, BASE),
+                (panel.NAME, panel.SCHEDULED),
+                (demand.NAME, demand.MATCHED),
+                (demand.MATCHED, HOLD),
+                (HOLD, BASE),
+            )
         pairs = (*product(tested, (BASE, HOLD)), *diagnostics)
         contrasts = [
             _compare(result, grids, books, name, ref, interval)
@@ -299,12 +331,16 @@ def summarize(receipt):
             (r["name"], r["reference"]): r["passed"] for r in contrasts if r["interval"] == 60
         }
         decisions = {n: primary[n, BASE] and primary[n, HOLD] for n in tested}
+        if result["version"] == study.MULTIFACTOR.version:
+            decisions[panel.NAME] &= primary[panel.NAME, panel.CONTROL]
+            decisions[demand.NAME] &= primary[demand.NAME, demand.MATCHED]
         return dict(
             contract=receipt["contract"],
             body_sha256=study.digest(receipt),
             levels=levels,
             contrasts=contrasts,
             decisions=decisions,
+            **({"signals": receipt["signals"]} if "signals" in receipt else {}),
         )
 
 
@@ -313,13 +349,19 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--replay", action="store_true", help="read the frozen DuckLake snapshot")
     source.add_argument("--read", nargs=2, metavar=("STAMP", "PACKED_SHA256"))
-    parser.add_argument("--industry", action="store_true", help="the separate industry study")
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--industry", action="store_true", help="the separate industry study")
+    variant.add_argument(
+        "--multifactor", action="store_true", help="grouped scores, demand and risk exits"
+    )
     parser.add_argument("--store", help="persist a verified replay under local yyyyMMdd-HHmm")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--detail", action="store_true", help="full paired evidence as JSON")
     output.add_argument("--tables", action="store_true", help="60-day study tables as Markdown")
     args = parser.parse_args()
     design = study.INDUSTRY if args.industry else study.BREADTH
+    if args.multifactor:
+        design = study.MULTIFACTOR
     if args.store is not None:
         if not args.replay:
             parser.error("--store requires --replay")

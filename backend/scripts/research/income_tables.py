@@ -17,6 +17,12 @@ LABELS = {
     study.holdings.NAME: "A",
     study.industry.UNIQUE: "I",
     study.industry.PRIORITY: "J",
+    study.decisions.panel.NAME: "M",
+    study.decisions.panel.CONTROL: "C",
+    study.decisions.panel.SCHEDULED: "T",
+    study.decisions.demand.NAME: "K",
+    study.decisions.demand.MATCHED: "D",
+    study.decisions.risk.NAME: "V",
 }
 
 
@@ -123,6 +129,11 @@ def render(report):
         if industry
         else "H 为八只补空位，F 改为五只。D3、D5、D8 均限 60% 买入总预算。S 仅重排，A 仅补买旧仓。"
     )
+    if study.decisions.panel.NAME in report["decisions"]:
+        choices = (
+            "H 为八只补空位。M 为分组打分，C 为同覆盖三项，T 为新排序定期调整。"
+            "K 为成交承接，D 为同数量，V 为持仓风险退出。"
+        )
     with localcontext(prec=64):
         sector_tables = ()
         if industry:

@@ -115,8 +115,11 @@ def split(left, right):
             total(left, left, key) - total(right, right, key)
             for key in ("price_pnl", "dividend", "friction")
         )
+        tax = sum((D(t.get("tax", 0)) for t in left.values()), D()) - sum(
+            (D(t.get("tax", 0)) for t in right.values()), D()
+        )
         delta = shared + a - b
-        if delta != price + dividend - fee:
+        if delta != price + dividend - fee - tax:
             raise ValueError("unreconciled stock contribution difference")
     return dict(
         common=common,
@@ -129,4 +132,7 @@ def split(left, right):
         price_delta=price,
         dividend_delta=dividend,
         friction_delta=fee,
+        **(
+            {"tax_delta": tax} if any("tax" in x for x in (*left.values(), *right.values())) else {}
+        ),
     )
