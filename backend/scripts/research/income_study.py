@@ -17,6 +17,7 @@ from scripts.research import (
     income_holdings as holdings,
     income_industry as industry,
     income_selection as selection,
+    income_sequence as sequence,
     income_turnover as turnover,
     income_value_decisions as value_decisions,
     lake_market,
@@ -91,7 +92,16 @@ VALUATION = Design(
     24_000_000,
     value_decisions,
 )
-ROTATING = (decisions.risk.NAME, *value_decisions.impact.ARMS)
+SEQUENCE = Design(
+    "income_sequence_v1",
+    "income-sequence",
+    "20261229-1854-income-sequence-plan",
+    "c9c9f435eab96224b0091e380b7aa4314886e430b0cb0a1b20ad1a8c78c723f2",
+    sequence.ARMS,
+    24_000_000,
+    sequence,
+)
+ROTATING = (decisions.risk.NAME, *value_decisions.impact.ARMS, *sequence.opportunity.ARMS)
 BREADTH_REFERENCE = (
     "20261229-1646",
     "7229c300c8b75bb40ea92d4150b8ce412215c77428fdc682455365b34152e53a",
@@ -99,7 +109,7 @@ BREADTH_REFERENCE = (
 
 
 def registered():
-    return BREADTH, INDUSTRY, MULTIFACTOR, VALUATION
+    return BREADTH, INDUSTRY, MULTIFACTOR, VALUATION, SEQUENCE
 
 
 def _require_registered(design):

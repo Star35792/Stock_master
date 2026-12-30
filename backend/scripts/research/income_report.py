@@ -13,6 +13,7 @@ from scripts.research import (
     income_tables,
 )
 from scripts.research.income_decisions import demand, panel, risk as risk_exit
+from scripts.research.income_sequence import lowvol, opportunity
 from scripts.research.income_study import BASE, HOLD, OLD
 from scripts.research.income_value_decisions import impact, valuation
 
@@ -333,6 +334,18 @@ def _comparisons(version):
             (impact.CONTROL, HOLD),
             (HOLD, BASE),
         )
+    elif version == study.SEQUENCE.version:
+        tested = (lowvol.NAME, opportunity.NAME)
+        additional = {lowvol.NAME: lowvol.ARMS[1:], opportunity.NAME: (opportunity.CONTROL,)}
+        diagnostics = (
+            (lowvol.NAME, lowvol.CONTROL),
+            (lowvol.NAME, lowvol.SHORT),
+            (lowvol.CONTROL, HOLD),
+            (lowvol.SHORT, lowvol.CONTROL),
+            (opportunity.NAME, opportunity.CONTROL),
+            (opportunity.CONTROL, HOLD),
+            (HOLD, BASE),
+        )
     else:
         raise ValueError("unknown income comparison")
     required = {n: (BASE, HOLD, *additional.get(n, ())) for n in tested}
@@ -387,21 +400,26 @@ def main():
     source.add_argument("--replay", action="store_true", help="read the frozen DuckLake snapshot")
     source.add_argument("--read", nargs=2, metavar=("STAMP", "PACKED_SHA256"))
     variant = parser.add_mutually_exclusive_group()
-    variant.add_argument("--industry", action="store_true", help="the separate industry study")
-    variant.add_argument("--valuation", action="store_true", help="relative yield and impact exits")
-    variant.add_argument(
-        "--multifactor", action="store_true", help="grouped scores, demand and risk exits"
-    )
+    for design, help_text in (
+        (study.INDUSTRY, "the separate industry study"),
+        (study.VALUATION, "relative yield and impact exits"),
+        (study.MULTIFACTOR, "grouped scores, demand and risk exits"),
+        (study.SEQUENCE, "sequential yield and volatility screens, replacement decisions"),
+    ):
+        variant.add_argument(
+            "--" + design.label.removeprefix("income-"),
+            dest="design",
+            action="store_const",
+            const=design,
+            help=help_text,
+        )
+    parser.set_defaults(design=study.BREADTH)
     parser.add_argument("--store", help="persist a verified replay under local yyyyMMdd-HHmm")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--detail", action="store_true", help="full paired evidence as JSON")
     output.add_argument("--tables", action="store_true", help="60-day study tables as Markdown")
     args = parser.parse_args()
-    design = study.INDUSTRY if args.industry else study.BREADTH
-    if args.multifactor:
-        design = study.MULTIFACTOR
-    elif args.valuation:
-        design = study.VALUATION
+    design = args.design
     if args.store is not None:
         if not args.replay:
             parser.error("--store requires --replay")

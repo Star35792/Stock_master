@@ -4,6 +4,7 @@ from decimal import localcontext
 from itertools import product
 
 from scripts.research import income_study as study
+from scripts.research.income_sequence import lowvol, opportunity
 from scripts.research.income_value_decisions import impact, valuation
 
 LABELS = {
@@ -30,6 +31,11 @@ LABELS = {
     valuation.LATEST: "Y",
     impact.NAME: "L",
     impact.CONTROL: "X",
+    lowvol.NAME: "G",
+    lowvol.CONTROL: "R",
+    lowvol.SHORT: "U",
+    opportunity.NAME: "E",
+    opportunity.CONTROL: "Z",
 }
 
 
@@ -145,6 +151,11 @@ def render(report):
         choices = (
             "H 为八只补空位。Q 比较同股历史股息率，N 为同覆盖原排序，P 只比价格，"
             "Y 只看最近年股息率。L 按成交额衡量下跌冲击，X 保留同一窗口但不按成交额缩放。"
+        )
+    if lowvol.NAME in report["decisions"]:
+        choices = (
+            "H 为八只补空位。G 先选高股息再筛 240 日低波，R 不筛低波，U 改筛 20 日低波。"
+            "E 在持股趋势转弱且替代优势覆盖费用时退出，Z 不限持股动量方向。"
         )
     with localcontext(prec=64):
         sector_tables = ()
