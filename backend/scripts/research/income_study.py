@@ -20,6 +20,7 @@ from scripts.research import (
     income_relative as relative,
     income_selection as selection,
     income_sequence as sequence,
+    income_sizing as sizing,
     income_turnover as turnover,
     income_value_decisions as value_decisions,
     lake_market,
@@ -121,11 +122,21 @@ RELATIVE = Design(
     24_000_000,
     relative,
 )
+SIZING = Design(
+    "income_sizing_v1",
+    "income-sizing",
+    "20261229-1937-income-sizing-plan",
+    "c57db54d75f3b52ddb624bfcbf3f2a87a003a48fe75ea2410462292ccd4ed71b",
+    sizing.ARMS,
+    24_000_000,
+    sizing,
+)
 ROTATING = (
     decisions.risk.NAME,
     *value_decisions.impact.ARMS,
     *sequence.opportunity.ARMS,
     *filings.exits.ARMS,
+    *sizing.ARMS,
 )
 BREADTH_REFERENCE = (
     "20261229-1646",
@@ -134,7 +145,7 @@ BREADTH_REFERENCE = (
 
 
 def registered():
-    return BREADTH, INDUSTRY, MULTIFACTOR, VALUATION, SEQUENCE, FILINGS, RELATIVE
+    return BREADTH, INDUSTRY, MULTIFACTOR, VALUATION, SEQUENCE, FILINGS, RELATIVE, SIZING
 
 
 def _require_registered(design):
@@ -241,7 +252,9 @@ class Book(audit.AuditedBook):
             if self.sectors:
                 extra["industry"] = self.sectors.finish(self)
             if self.setup.name in ROTATING:
-                extra["stocks"] = turnover.by_symbol(self, row)
+                extra["stocks"] = turnover.by_symbol(
+                    self, row, allow_partial=self.setup.name in SIZING.arms
+                )
             elif self.active:
                 extra["stocks"] = contributions.by_symbol(self, row)
         group[self.setup] = extra

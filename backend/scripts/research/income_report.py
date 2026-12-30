@@ -15,6 +15,7 @@ from scripts.research import (
 from scripts.research.income_decisions import demand, panel, risk as risk_exit
 from scripts.research.income_relative import beta, payout
 from scripts.research.income_sequence import lowvol, opportunity
+from scripts.research.income_sizing import resize
 from scripts.research.income_study import BASE, HOLD, OLD
 from scripts.research.income_value_decisions import impact, valuation
 
@@ -122,6 +123,8 @@ def _validate_note(row, note):
     held = {s: p["shares"] for s, p in stocks.items() if p["shares"] or not rotating}
     if rotating:
         journal, a = row["journal"], row["audit"]
+        if row["name"] in resize.ARMS:
+            study.sizing.validate_trades(row, stocks)
         if (
             sum((D(p["tax"]) for p in stocks.values()), D()) != D(row["tax"])
             or len(journal["exits"]) != a.get("exit_signals", 0)
@@ -362,6 +365,17 @@ def _comparisons(version):
             (payout.CONTROL, HOLD),
             (HOLD, BASE),
         )
+    elif version == study.SIZING.version:
+        return (
+            {resize.NAME: (BASE, HOLD, resize.ADD, resize.CUT, resize.CONTROL)},
+            (
+                *product(resize.ARMS, (BASE, HOLD)),
+                (resize.NAME, resize.ADD),
+                (resize.NAME, resize.CUT),
+                (resize.NAME, resize.CONTROL),
+                (HOLD, BASE),
+            ),
+        )
     else:
         raise ValueError("unknown income comparison")
     required = {n: (BASE, HOLD, *additional.get(n, ())) for n in tested}
@@ -423,6 +437,7 @@ def main():
         (study.SEQUENCE, "sequential yield and volatility screens, replacement decisions"),
         (study.FILINGS, "operating deterioration at original annual disclosures"),
         (study.RELATIVE, "relative entry strength and reinvestment of paid dividends"),
+        (study.SIZING, "size each account one lot at a time without closing positions"),
     ):
         variant.add_argument(
             "--" + design.label.removeprefix("income-"),

@@ -7,6 +7,7 @@ from scripts.research import income_study as study
 from scripts.research.income_filings import entry, exits
 from scripts.research.income_relative import beta, payout
 from scripts.research.income_sequence import lowvol, opportunity
+from scripts.research.income_sizing import resize
 from scripts.research.income_value_decisions import impact, valuation
 
 LABELS = {
@@ -50,6 +51,10 @@ LABELS = {
     beta.CONTROL: "RM",
     payout.NAME: "RA",
     payout.CONTROL: "RC",
+    resize.ADD: "VA",
+    resize.CUT: "VS",
+    resize.NAME: "VT",
+    resize.CONTROL: "VC",
 }
 
 
@@ -181,6 +186,11 @@ def render(report):
         choices = (
             "H 为八只补空位。RB 用市场贝塔判断相对强度，RM 改用市场均值。"
             "RA 在已收股息允许时按组合派息与下行风险之比加一手，RC 以股息率排序。"
+        )
+    if resize.NAME in report["decisions"]:
+        choices = (
+            "H 为八只补空位。VA 仅在低波动时增加一手，VS 仅在高波动时减一手。"
+            "VT 双向调整，VC 按固定持股比例调整。这四组均保留原持股。"
         )
     with localcontext(prec=64):
         sector_tables = ()

@@ -1,4 +1,4 @@
-"""Ex-post CNY attribution for pure stock accounts with full exits and re-entry."""
+"""Ex-post CNY attribution for pure stock accounts with sales or re-entry."""
 
 from collections import defaultdict
 from dataclasses import dataclass
@@ -43,7 +43,7 @@ class Ledger(stocks.Ledger):
             self.flows[line.symbol].tax += line.tax
 
 
-def by_symbol(book, row) -> dict[str, dict]:
+def by_symbol(book, row, *, allow_partial=False) -> dict[str, dict]:
     """After successful outcome, before encoding. Deduct debits only, never pending tax."""
     ledger = book.stocks
     if (
@@ -89,11 +89,12 @@ def by_symbol(book, row) -> dict[str, dict]:
             flow = ledger.flows[symbol]
             shares = book.holdings.get(symbol, 0)
             if (
-                flow.partial
+                (flow.partial and not allow_partial)
                 or (flow.bought, flow.sold) != (item["bought"], item["sold"])
                 or shares != flow.bought + flow.grants - flow.sold
             ):
-                raise ValueError(f"expected full entries and exits for {symbol}")
+                scope = "reconciled trades" if allow_partial else "full entries and exits"
+                raise ValueError(f"expected {scope} for {symbol}")
             if shares:
                 item["price_pnl"] += shares * book.prices[symbol]
             item.update(
