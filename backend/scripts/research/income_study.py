@@ -21,6 +21,7 @@ from scripts.research import (
     income_selection as selection,
     income_sequence as sequence,
     income_sizing as sizing,
+    income_structure as structure,
     income_turnover as turnover,
     income_value_decisions as value_decisions,
     lake_market,
@@ -131,12 +132,22 @@ SIZING = Design(
     24_000_000,
     sizing,
 )
+STRUCTURE = Design(
+    "income_structure_v1",
+    "income-structure",
+    "20261229-1955-income-structure-plan",
+    "c52444403ab03ff2c51621070a38ab6fe3681c4084a4ef7a37e7304944999a45",
+    structure.ARMS,
+    24_000_000,
+    structure,
+)
 ROTATING = (
     decisions.risk.NAME,
     *value_decisions.impact.ARMS,
     *sequence.opportunity.ARMS,
     *filings.exits.ARMS,
     *sizing.ARMS,
+    *structure.rules.EXIT,
 )
 BREADTH_REFERENCE = (
     "20261229-1646",
@@ -145,7 +156,7 @@ BREADTH_REFERENCE = (
 
 
 def registered():
-    return BREADTH, INDUSTRY, MULTIFACTOR, VALUATION, SEQUENCE, FILINGS, RELATIVE, SIZING
+    return BREADTH, INDUSTRY, MULTIFACTOR, VALUATION, SEQUENCE, FILINGS, RELATIVE, SIZING, STRUCTURE
 
 
 def _require_registered(design):

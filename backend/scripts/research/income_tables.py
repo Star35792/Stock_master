@@ -8,6 +8,7 @@ from scripts.research.income_filings import entry, exits
 from scripts.research.income_relative import beta, payout
 from scripts.research.income_sequence import lowvol, opportunity
 from scripts.research.income_sizing import resize
+from scripts.research.income_structure import rules as structure
 from scripts.research.income_value_decisions import impact, valuation
 
 LABELS = {
@@ -55,6 +56,12 @@ LABELS = {
     resize.CUT: "VS",
     resize.NAME: "VT",
     resize.CONTROL: "VC",
+    structure.PULLBACK: "PQ",
+    structure.WINDOW: "PW",
+    structure.MATCHED: "PM",
+    structure.BREAKOUT: "PB",
+    structure.SELL: "PS",
+    structure.STALL: "PL",
 }
 
 
@@ -191,6 +198,12 @@ def render(report):
         choices = (
             "H 为八只补空位。VA 仅在低波动时增加一手，VS 仅在高波动时减一手。"
             "VT 双向调整，VC 按固定持股比例调整。这四组均保留原持股。"
+        )
+    if structure.PULLBACK in report["decisions"]:
+        choices = (
+            "H 为八只补空位。PQ 等上升趋势中缩量回调或突破回踩，PW 仅限窗口可算，"
+            "PM 取可算中与 PQ 同样数量的前排，PB 要求放量突破。"
+            "PS 在放量滞涨且趋势与收盘走弱时卖出，PL 只看放量滞涨。"
         )
     with localcontext(prec=64):
         sector_tables = ()

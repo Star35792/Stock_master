@@ -16,6 +16,7 @@ from scripts.research.income_decisions import demand, panel, risk as risk_exit
 from scripts.research.income_relative import beta, payout
 from scripts.research.income_sequence import lowvol, opportunity
 from scripts.research.income_sizing import resize
+from scripts.research.income_structure import rules as structure
 from scripts.research.income_study import BASE, HOLD, OLD
 from scripts.research.income_value_decisions import impact, valuation
 
@@ -376,6 +377,19 @@ def _comparisons(version):
                 (HOLD, BASE),
             ),
         )
+    elif version == study.STRUCTURE.version:
+        return (
+            {
+                structure.PULLBACK: (BASE, HOLD, *structure.ENTRY[1:]),
+                structure.SELL: (BASE, HOLD, structure.STALL),
+            },
+            (
+                *product(structure.ARMS, (BASE, HOLD)),
+                *((structure.PULLBACK, other) for other in structure.ENTRY[1:]),
+                structure.EXIT,
+                (HOLD, BASE),
+            ),
+        )
     else:
         raise ValueError("unknown income comparison")
     required = {n: (BASE, HOLD, *additional.get(n, ())) for n in tested}
@@ -438,6 +452,7 @@ def main():
         (study.FILINGS, "operating deterioration at original annual disclosures"),
         (study.RELATIVE, "relative entry strength and reinvestment of paid dividends"),
         (study.SIZING, "size each account one lot at a time without closing positions"),
+        (study.STRUCTURE, "buy pullbacks and test volume stalls as separate sell signals"),
     ):
         variant.add_argument(
             "--" + design.label.removeprefix("income-"),
