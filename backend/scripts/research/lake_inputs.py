@@ -176,10 +176,14 @@ def _inventory(c):
         shared_lake.verify_active(shared)
         shared_lake.validate_evidence(c, "ctrl", shared)
         identity["shared_v3"] = shared_lake.READY
-        from app.database import legacy_layers
+        from app.database import legacy_layers, originals
 
         if ready := legacy_layers.active(shared):
             identity["shared_v4b"] = ready
+        if originals.installed(c, "ctrl"):
+            if not ready:
+                raise ValueError("missing original document parent")
+            identity["shared_v4a"] = originals.READY
     return dict(
         **identity,
         release=TAG,

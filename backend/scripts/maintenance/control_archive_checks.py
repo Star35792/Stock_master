@@ -47,7 +47,17 @@ class SharedArchive(dict[str, Path]):
 
 
 def evidence_layout(con, catalog, tables, views, data=None):
-    """Allow exactly the five bound evidence views, never arbitrary read_parquet."""
+    """Normalize only recognized layouts, after verifying every view definition."""
+    from app.database import originals
+
+    if originals.TABLES & tables or originals.VIEWS & views.keys():
+        if (not originals.TABLES.issubset(tables) or not originals.VIEWS.issubset(views)
+                or {BODY, HISTORY} & tables):
+            raise ValueError("incomplete original document layout")
+        tables.difference_update(originals.TABLES)
+        tables.update((BODY, HISTORY))
+        for name in originals.VIEWS:
+            views.pop(name)
     expected = {f"metadata.{name}" for name in TABLES}
     hot = {name + "_hot" for name in expected}
     marked = con.execute("""
@@ -72,6 +82,13 @@ def evidence_layout(con, catalog, tables, views, data=None):
     return True
 
 
+def dictionary_view(name, sql):
+    return name + "_refs" in sql and (
+        (HISTORY in sql and BODY + " " in sql)
+        or (name == "raw.vendor_snapshot" and "metadata.original_payload" in sql)
+    )
+
+
 def archive_files(con: Connection, catalog: str, owner: Path) -> dict[str, Path]:
     root = owner.parent / "control_parquet"
     names = tables(con, catalog)
@@ -85,8 +102,7 @@ def archive_files(con: Connection, catalog: str, owner: Path) -> dict[str, Path]
             sql = views.pop(name, "")
             if (
                 BODY not in names or name + "_refs" not in names
-                or HISTORY not in names or HISTORY not in sql
-                or name + "_refs" not in sql or BODY + " " not in sql
+                or HISTORY not in names or not dictionary_view(name, sql)
             ):
                 raise ValueError("incomplete JSON reference layout")
     if not views and names.issuperset(KEYS):

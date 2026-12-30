@@ -10,6 +10,8 @@
 
 [早期版本](trusted-daily-data-center.md#第四期早期版本去重)还引用 `shared_lake/v4b` 快照 1。清理按 `WarmLayerStore.release_dependencies` 保留物理依赖，历史研究按 `release_sources` 核对原父链和检查点成员。物理共享不扩大历史可见范围。
 
+[原件与参数](trusted-daily-data-center.md#第四期原件与参数)通过 `metadata.original_index` 引用 4A 封存的原件、第三期结构化证据或唯一的本地事务增量。原始快照和因子运行仍按原名读取，重复正文只新增业务引用。
+
 ## 主数据链路
 
 ```text

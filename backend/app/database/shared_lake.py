@@ -125,7 +125,11 @@ def validate_evidence(c, catalog, data):
         return
     info = receipt(data)
     expected = scans(data, info, evidence_only=True)
-    if "snapshot" in info and view_digest(c, catalog) != info["views"]:
+    from app.database import originals
+
+    if originals.installed(c, catalog):
+        originals.validate(c, catalog, data)
+    elif "snapshot" in info and view_digest(c, catalog) != info["views"]:
         raise ValueError("unexpected shared evidence definition")
     if views.keys() != expected.keys():
         raise ValueError("incomplete evidence binding")

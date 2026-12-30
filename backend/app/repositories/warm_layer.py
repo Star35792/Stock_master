@@ -515,10 +515,12 @@ class WarmLayerStore:
                       AND (
                         (table_type = 'BASE TABLE' AND table_name NOT IN
                             ('factor_value_hot', 'security_status_event_hot',
-                             'factor_run_refs', 'vendor_snapshot_refs'))
+                             'factor_run_refs', 'vendor_snapshot_refs', 'original_index',
+                             'original_recipes', 'original_blocks'))
                         OR (table_schema, table_name) IN
                             (('factor', 'factor_value'), ('market', 'security_status_event'),
-                             ('factor', 'factor_run'), ('raw', 'vendor_snapshot'))
+                             ('factor', 'factor_run'), ('raw', 'vendor_snapshot'),
+                             ('metadata', 'json_body'), ('metadata', 'json_body_history'))
                       )
                     ORDER BY table_name
                     """

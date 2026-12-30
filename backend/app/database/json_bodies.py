@@ -29,9 +29,9 @@ def hydrated(alias: str) -> str:
                 ELSE CAST('{{"pdf_base64": "' || to_base64({prefix}pdf) || '"}}' AS JSON) END"""
 
 
-def view_sql(name: str, *, evidence=False) -> str:
+def view_sql(name: str, *, evidence=False, unified=False) -> str:
     if evidence and name == "raw.vendor_snapshot":
-        return parts.raw_view(hydrated("b"))
+        return parts.raw_view(hydrated("b"), unified=unified)
     fields = [FIELDS[name]]
     if name == "factor.factor_run":
         fields.append("parameters")
@@ -66,7 +66,7 @@ def view_sql(name: str, *, evidence=False) -> str:
     """
 
 
-def create_layout(run, *, restore=False):
+def create_layout(run, *, restore=False, restore_originals=False):
     """Transform two EMPTY tables in the current catalog, before loading any data."""
     if not restore:
         run(f"CREATE SEQUENCE {SEQUENCE}")
@@ -111,9 +111,10 @@ def create_layout(run, *, restore=False):
         if not restore:
             run(view_sql(name))
     if restore:
-        run(f"DROP TABLE {HISTORY}")
-        run(f"DROP TABLE {BODY}")
-        run(f"DROP SEQUENCE {SEQUENCE}")
+        if not restore_originals:
+            run(f"DROP TABLE {HISTORY}")
+            run(f"DROP TABLE {BODY}")
+            run(f"DROP SEQUENCE {SEQUENCE}")
 
 
 def physical_name(conn: Connection, name: str) -> str:
@@ -130,6 +131,12 @@ def physical_name(conn: Connection, name: str) -> str:
     )
     if sql is None:
         return name
+    if ("metadata.original_payload" in sql and name == "raw.vendor_snapshot"
+            and name + "_refs" in sql):
+        from app.database import originals
+
+        if originals.enabled(conn):
+            return name + "_refs"
     if name + "_refs" not in sql or HISTORY not in sql or BODY + " " not in sql:
         raise ValueError(f"unexpected JSON view: {name}")
     return name + "_refs"
@@ -157,7 +164,8 @@ def pdf_bytes(raw: str) -> bytes | None:
     return None
 
 
-def intern(conn: Connection, raw: str | None, binary: bool | None = None) -> int | None:
+def intern(conn: Connection, raw: str | None, binary: bool | None = None,
+           *, parameter: bool = False) -> int | None:
     """Use the original JSON text. SQL NULL has no body, JSON null has one."""
     if raw is None:
         return None
@@ -166,6 +174,10 @@ def intern(conn: Connection, raw: str | None, binary: bool | None = None) -> int
         binary = binary_layout(conn)
     evidence = binary and parts.enabled(conn)
     if evidence:
+        from app.database import originals
+
+        if originals.enabled(conn):
+            return originals.intern(conn, raw, key, parameter=parameter)
         existing = conn.execute(text(f"""
             SELECT id FROM {BODY} WHERE digest=:key
             AND id IN (SELECT owner_id FROM metadata.evidence_parts)
@@ -264,7 +276,9 @@ def _route_writes(conn, statement, many, one, options):
             if field not in values and not (statement.is_insert and field == "parameters"):
                 continue
             encode = table.c[field].type.dialect_impl(conn.dialect).bind_processor(conn.dialect)
-            result[field] = intern(conn, encode(values.get(field, {})), binary)
+            result[field] = intern(
+                conn, encode(values.get(field, {})), binary, parameter=name == "factor.factor_run"
+            )
         return result
 
     def replace(node):

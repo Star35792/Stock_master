@@ -239,6 +239,14 @@ V1 暂不引入以下设计：
 
 `shared_lake/v4b` 的六张只读表只服务固定的早期发布。`capture_headers` 保存批次边界和采集属性，`capture_members` 保存同版选中行 ID、批内序号及可空的批次 25 原 ID，`vendor_members` 保存供应商 ID、来源属性、时间与无法重算的哈希。`raw_residue` 保存例外行，`residue_copies` 为重复内容保存独立 ID、批次和时间。`factor_members` 按因子名称与版本记录原运行 ID、更新时间及创建时间。对外列序、定点精度、空值与重复数保持不变。
 
+### 第四期原件登记
+
+[4A 离线切换](../relations/trusted-daily-data-center.md#第四期原件与参数)后，`metadata.json_body` 和 `json_body_history` 改为同名兼容视图。快照与因子运行的引用表、序列和接口不变。
+
+- `metadata.original_index` 保留原正负 ID 主键和唯一 SHA-256。已封存的正文标记为 `sealed`，第三期结构化引用及本地独有短正文为 `local`，新组装的正文为 `recipe`。SQL NULL 不登记，JSON null 有正文。
+- `original_recipes` 记录正文 ID、类型、原始间隔与有序引用，`original_blocks` 按摘要唯一存储新片段。正序号引用相应类型的封存字典，负序号引用本地字典。每份组装记录的间隔数必须比引用数多一。
+- 只读 `original_payload` 和 `original_dictionaries` 连接 `filing`、`response`、`parameters` 三组数据和字典。业务视图照常返回 JSON，写入经原 ORM 事务。显式还原会把现有引用与后续增量重新展开为业务列。
+
 ### 控制面大表的两种物理布局
 
 新库仍由 ORM 建表。显式运行[离线归档](../relations/trusted-daily-data-center.md#控制面大表归档)后，原名保留为同列、同类型的 DuckDB 持久视图。历史来自独占 Parquet 或经全列验证的 DuckLake 131 固定文件集合。增量仍归本表所有。读者继续按原名查询，写者由 `app.database.control_archive.write_table` 在当前 catalog 内选择物理表。

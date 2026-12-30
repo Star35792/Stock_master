@@ -16,10 +16,16 @@ from pathlib import Path
 import duckdb
 
 from app.config.settings import settings
+from app.database import originals
 from app.database.json_bodies import BODY, FIELDS, HISTORY, SEQUENCE, create_layout, hydrated
 from app.utils.duckdb_write_lock import duckdb_write_lock
 from scripts.maintenance import evidence_parts as parts
-from scripts.maintenance.control_archive_checks import digest, evidence_layout, literal
+from scripts.maintenance.control_archive_checks import (
+    dictionary_view,
+    digest,
+    evidence_layout,
+    literal,
+)
 from scripts.maintenance.parquet_control_plane import _clean_stat, _configure
 
 
@@ -32,18 +38,18 @@ def _layout(c, catalog):
         SELECT schema_name || '.' || view_name, sql FROM duckdb_views()
         WHERE database_name=? AND NOT internal
     """, [catalog]).fetchall())
+    if evidence_layout(c, catalog, tables, views):
+        tables.difference_update(parts.HOT)
     shared = BODY in tables
     if shared != (HISTORY in tables):
         raise ValueError("incomplete JSON dictionary")
-    if evidence_layout(c, catalog, tables, views):
-        tables.difference_update(parts.HOT)
     for name, field in FIELDS.items():
         physical = name + "_refs" if shared else name
         if physical not in tables or (name in views) != shared:
             raise ValueError(f"incomplete layout: {name}")
         if shared:
             sql = views.pop(name)
-            if physical not in sql or BODY + " " not in sql or HISTORY not in sql:
+            if not dictionary_view(name, sql):
                 raise ValueError(f"unexpected view: {name}")
         columns = dict((d[0], str(d[1])) for d in c.execute(
             f"SELECT * FROM {catalog}.{name} LIMIT 0"
@@ -136,7 +142,13 @@ def _build(c, candidate, tables, restore):
     evidence = restore and parts.is_installed(c, "src")
     if evidence:
         parts.restore_layout(c)
-    create_layout(c.execute, restore=restore)
+    documents = evidence and originals.installed(c, "src")
+    create_layout(c.execute, restore=restore, restore_originals=documents)
+    if documents:
+        from scripts.maintenance.original_control import uninstall
+
+        uninstall(c)
+        c.execute(f"DROP SEQUENCE {SEQUENCE}")
     for name in sorted(tables):
         c.execute(f"INSERT INTO dst.{name} BY NAME SELECT * FROM src.{name}")
     if restore:
@@ -159,7 +171,7 @@ def _ddl(c, catalog):
             WHERE database_name=?
         """, [catalog]).fetchall():
             full = f"{schema}.{obj}"
-            if full in (BODY, HISTORY, "main." + SEQUENCE) or full in parts.HOT:
+            if full in (BODY, HISTORY, "main." + SEQUENCE) or full in parts.HOT | originals.TABLES:
                 continue
             for name, col in FIELDS.items():
                 if full == name + "_refs":
@@ -179,6 +191,15 @@ def _body_digests(c, db, binary):
     c.execute(f"CREATE TEMP TABLE {db}_hashes (id BIGINT, digest VARCHAR)")
     for name in [HISTORY, BODY]:
         source = f"{db}.{name}"
+        if originals.installed(c, db):
+            # Sealed views have no stable rowid. Their files are explicitly
+            # bounded by the offline writer. Hash in the streaming projection.
+            scope = "id>0 AND NOT is_part" if name == BODY else "NOT is_part"
+            c.execute(f"""
+                INSERT INTO {db}_hashes SELECT id,sha256(({value})::VARCHAR)
+                FROM {source} h WHERE {scope}
+            """)
+            continue
         maximum = c.execute(f"SELECT max(rowid) FROM {source}").fetchone()[0]
         chunk = 512 if binary else 8192
         for start in range(0, (maximum or 0) + 1, chunk):

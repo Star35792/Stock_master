@@ -237,6 +237,11 @@ def verify_refs(c) -> dict[str, int]:
         after["tables"].pop(name)
     for name in VIEWS:
         after["views"].pop(name)
+    return compare_catalogs(c, before, after)
+
+
+def compare_catalogs(c, before, after):
+    """Callers remove only the relations they independently checked."""
     for kind in before:
         if before[kind] != after[kind]:
             diff = before[kind].items() ^ after[kind].items()

@@ -463,7 +463,8 @@ def checkpoint_duckdb(bind: Engine) -> None:
 
 
 _data = Path(settings.metadata_db_path).parent
-if any((_data / name).exists() for name in (".retiring-131", ".retiring-v3", ".retiring-v4b")):
+_switches = (".retiring-131", ".retiring-v3", ".retiring-v4b", ".retiring-v4a")
+if any((_data / name).exists() for name in _switches):
     raise RuntimeError("DuckLake switch in progress or interrupted, verify the transition receipt")
 _data.mkdir(parents=True, exist_ok=True)
 engine = create_engine(settings.database_url)

@@ -200,7 +200,11 @@ def body_sql(db: str = "", ids_sql: str | None = None) -> str:
     """
 
 
-def raw_view(original):
+def raw_view(original, *, unified=False):
+    documents = "metadata.original_payload" if unified else """(
+            SELECT id, body, pdf, is_part FROM metadata.json_body WHERE id > 0
+            UNION ALL SELECT id, body, pdf, is_part FROM metadata.json_body_history
+        )"""
     # Keep the assembly in the outer projection so ID and batch predicates
     # run first. Only a single matching observation needs to hydrate on reads.
     return f"""
@@ -211,10 +215,7 @@ def raw_view(original):
             WHEN b.is_part THEN {_RENDER}
             ELSE {original}
         END AS raw_payload)
-        FROM raw.vendor_snapshot_refs r LEFT JOIN (
-            SELECT id, body, pdf, is_part FROM metadata.json_body WHERE id > 0
-            UNION ALL SELECT id, body, pdf, is_part FROM metadata.json_body_history
-        ) b ON r.raw_payload=b.id
+        FROM raw.vendor_snapshot_refs r LEFT JOIN {documents} b ON r.raw_payload=b.id
         LEFT JOIN metadata.evidence_parts p ON r.raw_payload=p.owner_id
         {_joins("metadata.evidence_")}
     """
@@ -262,7 +263,7 @@ def read(conn, body_id):
     ).scalar_one()
 
 
-def store(conn, raw, key):
+def store(conn, raw, key, *, registry="metadata.json_body"):
     parsed = split(raw)
     if parsed is None:
         return None
@@ -272,8 +273,10 @@ def store(conn, raw, key):
         known = _item_ids(conn, "evidence_vendor_items", (entry[2] for entry in data))
     elif kind == "revision":
         known = _item_ids(conn, "evidence_revisions", [data])
-    owner = conn.scalar(text("""
-        INSERT INTO metadata.json_body(digest, is_part) VALUES (:key, true) RETURNING id
+    if registry not in {"metadata.json_body", "metadata.original_index"}:
+        raise ValueError("unexpected registry")
+    owner = conn.scalar(text(f"""
+        INSERT INTO {registry}(digest, is_part) VALUES (:key, true) RETURNING id
     """), {"key": key})
     rows = {table: [] for table in TABLES}
     collect(rows, owner, parsed, lambda table, value: known[value])

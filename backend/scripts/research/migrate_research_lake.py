@@ -26,6 +26,7 @@ SHARED_CONTROL = (
 # Reviewed complete inventory after binary evidence and physical file sharing.
 # Restrict the exception to the already sealed snapshot, never lake creation.
 BOUND_INVENTORY = "a849a71b91e70a0d82cec810548db9e315b74208433a2ead0a82740942397da5"
+SHARED_V4A_INVENTORY = "72edb7346f2b67c90a6bef76986219afae912e89413545d828a223961df05eda"
 SHARED_V4B_INVENTORY = "775b18028486ba044b3b25548d47e6c99696a0a594c4d0274eb60dfdaba7e04a"
 SHARED_V3_INVENTORY = "db2ff8fb1406a99ac4e9191b7f6b3a57d9f1c06184062c1c9270a125b150312c"
 LARGE = {
@@ -326,7 +327,9 @@ def matches_ready_source(data, receipt):
         return True
     if receipt["source"] != PIN or receipt["snapshot"] != 131:
         return False
-    if src.checkpoint_hash(data) in (BOUND_INVENTORY, SHARED_V3_INVENTORY, SHARED_V4B_INVENTORY):
+    if src.checkpoint_hash(data) in (
+        BOUND_INVENTORY, SHARED_V3_INVENTORY, SHARED_V4B_INVENTORY, SHARED_V4A_INVENTORY
+    ):
         return True
     sources = data.get("source", {})
     if sources.get("stock_master.duckdb") != list(SHARED_CONTROL):
