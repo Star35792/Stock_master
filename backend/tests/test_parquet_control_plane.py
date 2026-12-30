@@ -53,6 +53,47 @@ def _values(path):
         ).fetchall()
 
 
+def test_borrowed_archive_survives_promote_fold_and_restore(database, monkeypatch):
+    from app.database import lake_binding as lake
+
+    archive.migrate(database, apply=True)
+    with duckdb.connect(str(database)) as c:
+        paths = dict(c.execute("SELECT name,path FROM control_archive.files").fetchall())
+        hashes = {Path(p): digest(Path(p)) for p in paths.values()}
+        monkeypatch.setattr(lake, "ROWS", {lake.FACTOR: 2, lake.STATUS: 1})
+        monkeypatch.setattr(lake, "receipt", lambda data: {})
+        monkeypatch.setattr(lake, "files", lambda data, name: [paths[name]])
+        monkeypatch.setattr(lake, "MEMBERS", "run_id IS NOT NULL")
+        for name, query in lake.control_views(database.parent).items():
+            c.execute(f"CREATE OR REPLACE VIEW {name} AS {query}")
+        c.execute("UPDATE control_archive.files SET path=?,sha256=?", [
+            (database.parent / lake.GENERATION / "READY.json").as_posix(), lake.READY,
+        ])
+    engine = create_engine(f"duckdb:///{database}")
+    with Session(engine) as db:
+        factors.upsert_values(db, [dict(ROW, run_id=99), dict(ROW, symbol="000002.SZ")])
+        db.commit()
+        delete_factor_values(db, run_id=99)
+        statuses.record_status(db, **dict(EVENT, trade_date=date(2026, 1, 6)))
+        db.commit()
+    engine.dispose()
+    original = _values(database)
+    assert archive.migrate(database, apply=True)["result"] == "archived"
+    assert _values(database) == original
+    assert archive.migrate(database, apply=True)["result"] == "already archived"
+    with Session(engine) as db:
+        factors.upsert_value(db, **dict(ROW, symbol="000002.SZ", run_id=12))
+        factors.upsert_value(db, **dict(ROW, symbol="000003.SZ"))
+        db.commit()
+    engine.dispose()
+    current = _values(database)
+    assert archive.migrate(database, apply=True)["result"] == "archived"
+    assert sorted(_values(database)) == sorted(current)
+    assert archive.migrate(database, apply=True, restore=True)["result"] == "restored"
+    assert sorted(_values(database)) == sorted(current)
+    assert all(digest(path) == sha for path, sha in hashes.items())
+
+
 def test_switch_write_fold_and_restore(database: Path) -> None:
     original = _values(database)
     assert archive.migrate(database)["result"] == "preview"

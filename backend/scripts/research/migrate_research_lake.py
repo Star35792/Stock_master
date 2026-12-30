@@ -15,6 +15,18 @@ from scripts.research import lake_inputs as src
 
 ROOT = src.ROOT
 PIN = "081d6ef70ad392366ce07ef579e49ffdcf652986267d35dc26613d3ad09d1b6d"
+# A reviewed physical rewrite is valid only for this already sealed generation.
+# Never rewrite the inventory, the historic receipt, or the creation/continuation pin.
+ORIGINAL_CONTROL = (
+    7892119552, "6938b27fbd1952a6e18326c819336e10e9e4e10be18f6a5bd67ddabbdcd051c7",
+)
+SHARED_CONTROL = (
+    4282658816, "334fb44fdcd6e1a945da7b6a5634112f3da3626ac903a87ed061c3808e59ee7f",
+)
+# Reviewed complete inventory after binary evidence and physical file sharing.
+# Restrict the exception to the already sealed snapshot, never lake creation.
+BOUND_INVENTORY = "a849a71b91e70a0d82cec810548db9e315b74208433a2ead0a82740942397da5"
+SHARED_V3_INVENTORY = "db2ff8fb1406a99ac4e9191b7f6b3a57d9f1c06184062c1c9270a125b150312c"
 LARGE = {
     "market.daily_bar",
     "market.adjustment_factor",
@@ -308,6 +320,20 @@ def check_generation(c, root, ready):
         raise ValueError("table receipts do not match the committed batches")
 
 
+def matches_ready_source(data, receipt):
+    if src.checkpoint_hash(data) == receipt["source"]:
+        return True
+    if receipt["source"] != PIN or receipt["snapshot"] != 131:
+        return False
+    if src.checkpoint_hash(data) in (BOUND_INVENTORY, SHARED_V3_INVENTORY):
+        return True
+    sources = data.get("source", {})
+    if sources.get("stock_master.duckdb") != list(SHARED_CONTROL):
+        return False
+    original = {**sources, "stock_master.duckdb": list(ORIGINAL_CONTROL)}
+    return src.checkpoint_hash({**data, "source": original}) == PIN
+
+
 def run(limit=None):
     start = monotonic()
     src.guards()
@@ -316,6 +342,11 @@ def run(limit=None):
     with duckdb_write_lock(root / "migration.lock", timeout_seconds=1):
         with src.source() as c:
             data = src.inventory(c)
+            if (root / "READY.json").exists():
+                if not matches_ready_source(data, verify_ready(root)):
+                    raise ValueError("unreviewed source fingerprint")
+                print("already verified, no writes", flush=True)
+                return
             if src.checkpoint_hash(data) != PIN:
                 raise ValueError("unreviewed source fingerprint")
             descriptor = root / "source.json"
@@ -326,10 +357,6 @@ def run(limit=None):
             if json.loads(descriptor.read_bytes()) != data:
                 raise ValueError("source differs, start a separate generation")
             ready = root / "READY.json"
-            if ready.exists():
-                verify_ready(root)
-                print("already verified, no writes", flush=True)
-                return
             print("frozen", PIN, shutil.disk_usage(root).free, flush=True)
             snapshot = migrate(c, root, limit)
         if snapshot is None:

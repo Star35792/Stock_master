@@ -44,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.config.settings import settings  # noqa: E402
 from app.database.base import Base  # noqa: E402
 from app.database.control_archive import KEYS, write_table  # noqa: E402
+from app.database.json_bodies import FIELDS, physical_name  # noqa: E402
 from app.database.session import engine  # noqa: E402
 
 # 显式导入所有模型子包，确保 ``Base.metadata`` 里注册了全部表与索引。
@@ -146,7 +147,7 @@ def actual_indexes(bind) -> list[ActualIndex]:
         for table_name, index_name, is_unique, sql in result:
             rows.append(
                 ActualIndex(
-                    table=table_name.removesuffix("_hot"),
+                    table=table_name.removesuffix("_hot").removesuffix("_refs"),
                     name=index_name,
                     unique=bool(is_unique),
                     columns=_columns_from_sql(sql),
@@ -215,6 +216,8 @@ def restore(
                 target = spec.table
                 if target in KEYS:
                     target = write_table(db.connection(), target)
+                if target in FIELDS:
+                    target = physical_name(db.connection(), target)
                 statement = (
                     f"CREATE {unique}INDEX {spec.name} ON {target} "
                     f"({', '.join(spec.columns)})"

@@ -357,9 +357,15 @@ def test_fresh_database_needs_no_sequence_default_ddl(tmp_path) -> None:
         defaults = connection.scalar(
             text(
                 "SELECT count(*) FROM information_schema.columns "
-                "WHERE column_default LIKE '%nextval%'"
+                "WHERE column_default LIKE '%nextval%' "
+                "AND NOT (table_schema='metadata' AND table_name='json_body')"
             )
         )
+        body_default = connection.scalar(text(
+            "SELECT column_default FROM information_schema.columns "
+            "WHERE table_schema='metadata' AND table_name='json_body' AND column_name='id'"
+        ))
+        assert body_default == "nextval('json_body_id_seq')"
     engine.dispose()
 
     assert alters == []

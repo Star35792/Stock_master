@@ -8,6 +8,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config.settings import settings
+from app.database.json_bodies import FIELDS, create_layout, physical_name
+from app.database.lake_binding import validate_control
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +30,7 @@ def _set_duckdb_session_timezone(dbapi_connection, connection_record) -> None:
     cursor = dbapi_connection.cursor()
     try:
         cursor.execute("SET TimeZone='UTC'")
+        validate_control(cursor)
     finally:
         cursor.close()
 
@@ -92,6 +95,9 @@ def apply_schema_compatibility(bind: Engine) -> None:
                 {"schema": schema, "name": name},
             ).scalar_one()
             if not exists:
+                continue
+            if table in FIELDS and physical_name(conn, table) != table:
+                # Only complete current layouts can be migrated to references.
                 continue
             conn.execute(text(statement))
         # DuckDB can invalidate the database when updating a security name
@@ -351,6 +357,8 @@ def ensure_duckdb_sequences(bind: Engine) -> None:
         for schema, table, column, sequence_name in bindings:
             logical = f"{schema}.{table}"
             physical = write_table(conn, logical) if logical in KEYS else logical
+            if logical in FIELDS:
+                physical = physical_name(conn, logical)
             table_exists = conn.execute(
                 text(
                     "SELECT count(*) FROM information_schema.tables "
@@ -414,7 +422,15 @@ def initialize_database(bind: Engine | None = None) -> None:
     import app.models  # noqa: F401
     from app.database.base import Base
 
-    Base.metadata.create_all(bind=resolved_bind)
+    with resolved_bind.begin() as conn:
+        # Populated or legacy databases require the checked, offline migration.
+        fresh = resolved_bind.dialect.name == "duckdb" and not conn.scalar(text(
+            "SELECT count(*) FROM duckdb_tables() "
+            "WHERE database_name=current_database() AND NOT internal"
+        ))
+        Base.metadata.create_all(bind=conn)
+        if fresh:
+            create_layout(conn.exec_driver_sql)
     ensure_duckdb_sequences(resolved_bind)
     apply_schema_compatibility(resolved_bind)
     checkpoint_duckdb(resolved_bind)
@@ -446,7 +462,10 @@ def checkpoint_duckdb(bind: Engine) -> None:
         logger.warning("schema upgrade checkpoint failed: %s", exc)
 
 
-Path(settings.metadata_db_path).parent.mkdir(parents=True, exist_ok=True)
+_data = Path(settings.metadata_db_path).parent
+if any((_data / name).exists() for name in (".retiring-131", ".retiring-v3")):
+    raise RuntimeError("DuckLake switch in progress or interrupted, verify the transition receipt")
+_data.mkdir(parents=True, exist_ok=True)
 engine = create_engine(settings.database_url)
 _create_schemas(engine)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)

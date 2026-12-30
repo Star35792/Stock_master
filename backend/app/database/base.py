@@ -1,6 +1,8 @@
 from sqlalchemy import MetaData
 from sqlalchemy.orm import DeclarativeBase
 
+from app.database import json_bodies  # noqa: F401  register ORM flush routing
+
 metadata = MetaData(
     naming_convention={
         "ix": "ix_%(column_0_label)s",

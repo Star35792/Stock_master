@@ -18,10 +18,12 @@ from pathlib import Path
 import duckdb
 
 from app.config.settings import settings
+from app.database import lake_binding as lake
 from app.database.control_archive import FACTOR, KEYS, STATUS
 from app.utils.duckdb_write_lock import duckdb_write_lock
 from scripts.maintenance.control_archive_checks import (
     Connection,
+    SharedArchive,
     archive_files,
     digest,
     literal,
@@ -64,13 +66,51 @@ def _export(con: Connection, name: str, path: Path, owner: Path) -> None:
     """, [name, path.as_posix(), digest(path), owner.as_posix()])
 
 
+def _fold_shared(con, previous, files, owner):
+    """Fold only inserts. Keep promoted IDs in hot storage behind their mask."""
+    if len(previous):
+        con.execute("DROP TABLE control_archive.deltas")
+    con.execute("CREATE TABLE control_archive.deltas AS FROM control_archive.files LIMIT 0")
+    con.execute("INSERT INTO control_archive.files FROM src.control_archive.files")
+    con.execute("INSERT INTO control_archive.masked_factor FROM src.control_archive.masked_factor")
+    con.execute(f"""
+        INSERT INTO {FACTOR}_hot SELECT * FROM src.{FACTOR}_hot
+        SEMI JOIN control_archive.masked_factor USING (id)
+    """)
+    for name, path in files.items():
+        union = f"SELECT * FROM src.{name}_hot"
+        if name in previous:
+            union += f" UNION ALL SELECT * FROM read_parquet({literal(previous[name])})"
+        query = f"SELECT * FROM ({union})"
+        if name == FACTOR:
+            query += " ANTI JOIN control_archive.masked_factor USING (id)"
+        con.execute(f"COPY ({query}) TO {literal(path)} (FORMAT PARQUET, COMPRESSION UNCOMPRESSED)")
+        with path.open("rb+") as stream:
+            os.fsync(stream.fileno())
+        con.execute(f"""
+            INSERT INTO control_archive.deltas
+            SELECT ?, ?, ?, count(*), ? FROM read_parquet({literal(path)})
+        """, [name, path.as_posix(), digest(path), owner.as_posix()])
+    for name, query in lake.control_views(owner.parent, files).items():
+        con.execute(f"CREATE OR REPLACE VIEW {name} AS {query}")
+
+
 def _build(
-    con: Connection, names: set[str], archived: bool, files: dict[str, Path], owner: Path
+    con: Connection, names: set[str], archived: bool, files: dict[str, Path], owner: Path,
+    previous=None
 ) -> None:
     # Copy just the catalog: constraints, defaults, sequences and all indexes.
     # Neither large table's native data/index pages enter the compact database.
     con.execute("COPY FROM DATABASE src TO dst (SCHEMA)")
     con.execute("USE dst")
+    if isinstance(previous, SharedArchive):
+        if files:
+            for name in sorted(names):
+                con.execute(f"INSERT INTO dst.{name} BY NAME SELECT * FROM src.{name}")
+            _fold_shared(con, previous, files, owner)
+            return
+        if len(previous):
+            con.execute("DROP TABLE control_archive.deltas")
     if archived:
         for name in KEYS:
             con.execute(f"DROP VIEW {name}")
@@ -149,6 +189,13 @@ def _switch(db: Path, work: Path, restore: bool, report: dict) -> None:
             if not previous and restore:
                 report["result"] = "already native"
                 return
+            if isinstance(previous, SharedArchive) and not restore and not con.execute(f"""
+                SELECT id FROM src.{STATUS}_hot
+                UNION ALL SELECT id FROM src.{FACTOR}_hot
+                    ANTI JOIN src.control_archive.masked_factor USING (id) LIMIT 1
+            """).fetchone():
+                report["result"] = "already archived"
+                return
             if previous and not restore and not any(
                 con.execute(f"SELECT 1 FROM src.{name} LIMIT 1").fetchone()
                 for name in [*(n + "_hot" for n in KEYS), "control_archive.masked_factor"]
@@ -161,7 +208,7 @@ def _switch(db: Path, work: Path, restore: bool, report: dict) -> None:
             if files:
                 root.mkdir(exist_ok=True)
             con.execute(f"ATTACH {literal(candidate)} AS dst")
-            _build(con, names, bool(previous), files, db)
+            _build(con, names, bool(previous), files, db, previous)
             con.execute("CHECKPOINT dst")
         _clean_stat(candidate)
         # Validate a *reopened* catalog under different aliases from production.
@@ -171,8 +218,9 @@ def _switch(db: Path, work: Path, restore: bool, report: dict) -> None:
             report["verified_rows"] = verify(con, names)
             if archive_files(con, "dst", db) != files:
                 raise ValueError("unexpected Parquet manifest")
+            table = "deltas" if isinstance(previous, SharedArchive) else "files"
             report["new_files"] = dict(con.execute(
-                "SELECT name, sha256 FROM dst.control_archive.files"
+                f"SELECT name, sha256 FROM dst.control_archive.{table}"
             ).fetchall()) if files else {}
         report["new_db_bytes"] = _clean_stat(candidate).st_size
         report["new_parquet_bytes"] = sum(path.stat().st_size for path in files.values())

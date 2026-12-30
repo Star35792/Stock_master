@@ -93,7 +93,7 @@ def main() -> int:
 
         print(f"rows inspected : {len(rows)}")
         print(f"rows to shrink : {len(to_update)}")
-        print(f"bytes released : {total_bytes / 1024 / 1024:.1f} MB (payload only)")
+        print(f"original payloads: {total_bytes / 1024 / 1024:.1f} MiB (logical size only)")
 
         stale = db.execute(
             text(
@@ -115,7 +115,16 @@ def main() -> int:
             print("dry run: nothing written")
             return 0
 
+        from app.database.json_bodies import intern, physical_name
+
+        target = physical_name(db.connection(), "raw.vendor_snapshot")
         for new_text, row_id, _old in to_update:
+            if target != "raw.vendor_snapshot":
+                db.execute(
+                    text(f"UPDATE {target} SET raw_payload=:body WHERE id=:id"),
+                    {"body": intern(db.connection(), new_text), "id": row_id},
+                )
+                continue
             db.execute(
                 text(
                     """

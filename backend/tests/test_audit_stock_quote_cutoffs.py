@@ -7,8 +7,10 @@ from hashlib import sha256
 import duckdb
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from app.database.session import initialize_database
+from app.models import RawVendorSnapshot
 from scripts.research import audit_stock_quote_cutoffs as cutoffs
 from scripts.research.audit_stock_quote_cutoffs import (
     DATASET,
@@ -58,6 +60,13 @@ def _quote(db, snapshot, body_time, *, lower="6.14", upper="7.50", day=DAY):
         "symbols": ["600015.SH"], "response_base64": b64encode(content).decode(),
         "body_sha256": sha256(content).hexdigest(),
     }, sort_keys=True)
+    if isinstance(db, Session):
+        db.add(RawVendorSnapshot(
+            id=snapshot, batch_id=snapshot, dataset=DATASET, source_name="tencent",
+            snapshot_date=day, raw_payload=json.loads(payload),
+            row_hash=sha256(payload.encode()).hexdigest(),
+        ))
+        return
     db.execute(
         """INSERT INTO raw.vendor_snapshot
           (id, batch_id, dataset, source_name, snapshot_date, raw_payload, row_hash)
@@ -218,8 +227,13 @@ def test_real_witness_write_can_be_read_back_and_keeps_first_per_cutoff(tmp_path
             VALUES ('SH', ?, TRUE)
         """, [day])
         for identifier, stamp in ((200, observed), (201, observed + timedelta(seconds=30))):
-            _quote(db, identifier, stamp.strftime("%Y%m%d%H%M%S"), day=day)
             _batch(db, identifier, identifier, stamp, stamp + timedelta(seconds=1))
+    try:
+        with Session(engine) as session, session.begin():
+            for identifier, stamp in ((200, observed), (201, observed + timedelta(seconds=30))):
+                _quote(session, identifier, stamp.strftime("%Y%m%d%H%M%S"), day=day)
+    finally:
+        engine.dispose()
     with duckdb.connect(str(path), read_only=True) as db:
         rows = audit(db, started)
         first_quote, second_quote = cutoffs._observations(db, day, started)

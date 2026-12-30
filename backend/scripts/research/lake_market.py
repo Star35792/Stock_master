@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 from scripts.research import lake_inputs as src
-from scripts.research.migrate_research_lake import attach, verify_ready
+from scripts.research.migrate_research_lake import attach, matches_ready_source, verify_ready
 
 _active = ContextVar("pure_snapshot", default=None)
 
@@ -16,14 +16,15 @@ def snapshot():
         raise ValueError("nested research snapshots")
     evidence = verify_ready()
     with src.source() as con:
-        if src.checkpoint_hash(src.inventory(con)) != evidence["source"]:
+        initial = src.inventory(con)
+        if not matches_ready_source(initial, evidence):
             raise ValueError("source control or release changed")
         token = _active.set(evidence["snapshot"])
         try:
             yield evidence["snapshot"]
             if (
                 verify_ready() != evidence
-                or src.checkpoint_hash(src.inventory(con)) != evidence["source"]
+                or src.checkpoint_hash(src.inventory(con)) != src.checkpoint_hash(initial)
             ):
                 raise ValueError("source or lake changed during replay")
         finally:

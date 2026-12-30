@@ -8,7 +8,10 @@ from pathlib import Path
 
 import duckdb
 
+from app.database import lake_binding as lake
 from app.database.control_archive import FACTOR, KEYS, STATUS
+from app.database.evidence_parts import TABLES
+from app.database.json_bodies import BODY, FIELDS, HISTORY
 
 Connection = duckdb.DuckDBPyConnection
 
@@ -36,6 +39,39 @@ def tables(con: Connection, catalog: str) -> set[str]:
     return names
 
 
+class SharedArchive(dict[str, Path]):
+    """Only disposable delta files appear in the mapping. Never own lake assets."""
+
+    def __bool__(self):
+        return True
+
+
+def evidence_layout(con, catalog, tables, views, data=None):
+    """Allow exactly the five bound evidence views, never arbitrary read_parquet."""
+    expected = {f"metadata.{name}" for name in TABLES}
+    hot = {name + "_hot" for name in expected}
+    marked = con.execute("""
+        SELECT count(*) FROM duckdb_columns() WHERE database_name=?
+        AND schema_name='metadata' AND table_name IN ('json_body','json_body_history')
+        AND column_name='is_part' AND data_type='BOOLEAN'
+    """, [catalog]).fetchone()[0]
+    if not (marked or expected.intersection(views) or hot.intersection(tables)):
+        return False
+    if (marked != 2 or not expected.issubset(views) or not hot.issubset(tables)
+            or not {BODY, HISTORY}.issubset(tables) or not FIELDS.keys() <= views.keys()):
+        raise ValueError("incomplete evidence layout")
+    if data is None:
+        path = con.execute("SELECT path FROM duckdb_databases() WHERE database_name=?",
+                           [catalog]).fetchone()[0]
+        data = Path(path).absolute().parent
+    from app.database.shared_lake import validate_evidence
+
+    validate_evidence(con, catalog, data)
+    for name in expected:
+        views.pop(name)
+    return True
+
+
 def archive_files(con: Connection, catalog: str, owner: Path) -> dict[str, Path]:
     root = owner.parent / "control_parquet"
     names = tables(con, catalog)
@@ -43,16 +79,43 @@ def archive_files(con: Connection, catalog: str, owner: Path) -> dict[str, Path]
         SELECT schema_name || '.' || view_name, sql FROM duckdb_views()
         WHERE database_name=? AND NOT internal
     """, [catalog]).fetchall()}
+    evidence_layout(con, catalog, names, views, owner.parent)
+    if BODY in names or views.keys() & FIELDS.keys():
+        for name in FIELDS:
+            sql = views.pop(name, "")
+            if (
+                BODY not in names or name + "_refs" not in names
+                or HISTORY not in names or HISTORY not in sql
+                or name + "_refs" not in sql or BODY + " " not in sql
+            ):
+                raise ValueError("incomplete JSON reference layout")
     if not views and names.issuperset(KEYS):
         return {}
     if set(views) != {*KEYS, "control_archive.visible_factor"} or not all(
         name + "_hot" in names for name in KEYS
     ):
         raise ValueError("unsupported views or incomplete control-plane layout")
+    def manifest(table):
+        return con.execute(
+            f"SELECT name, path, sha256, row_count, owner_db FROM {catalog}.control_archive.{table}"
+        ).fetchall()
+
+    records = manifest("files")
+    shared = any(r[2] == lake.READY for r in records)
+    if shared:
+        expected = (owner.parent / lake.GENERATION / "READY.json").as_posix()
+        if sorted(records) != sorted(
+            (key, expected, lake.READY, lake.ROWS[key], owner.as_posix()) for key in KEYS
+        ):
+            raise ValueError("invalid shared archive manifest or owner")
+        lake.receipt(owner.parent)
+        has_delta = con.execute("""
+            SELECT count(*) FROM duckdb_tables() WHERE database_name=?
+            AND schema_name='control_archive' AND table_name='deltas'
+        """, [catalog]).fetchone()[0]
+        records = manifest("deltas") if has_delta else []
     files = {}
-    for name, location, expected, rows, owner_db in con.execute(
-        f"SELECT name, path, sha256, row_count, owner_db FROM {catalog}.control_archive.files"
-    ).fetchall():
+    for name, location, expected, rows, owner_db in records:
         if owner_db != owner.as_posix():
             raise ValueError("archive owner mismatch: do not migrate a catalog copy")
         path = Path(location)
@@ -69,6 +132,27 @@ def archive_files(con: Connection, catalog: str, owner: Path) -> dict[str, Path]
         ):
             raise ValueError(f"invalid archive file or checksum: {path}")
         files[name] = path
+    if shared:
+        if has_delta and files.keys() != KEYS.keys():
+            raise ValueError("incomplete shared delta manifest")
+        # Generate DuckDB's canonical SQL via temporary views, so an altered
+        # predicate or an extra file cannot silently change the sealed row set.
+        prior = con.execute("SELECT current_database()").fetchone()[0]
+        try:
+            con.execute(f"USE {catalog}")
+            for key, query in lake.control_views(owner.parent, files).items():
+                con.execute(f"CREATE TEMP VIEW verify_lake_view AS {query}")
+                sql = con.execute("""
+                    SELECT sql FROM duckdb_views() WHERE temporary AND view_name='verify_lake_view'
+                """).fetchone()[0]
+                con.execute("DROP VIEW verify_lake_view")
+                # DuckDB removes quotes from DATE type names on checkpoint.
+                expected_sql = sql.split(" AS ", 1)[1].replace(' AS "DATE")', ' AS DATE)')
+                if expected_sql != views[key].split(" AS ", 1)[1]:
+                    raise ValueError(f"unexpected shared view: {key}")
+        finally:
+            con.execute('USE "' + prior.replace('"', '""') + '"')
+        return SharedArchive(files)
     if files.keys() != KEYS.keys():
         raise ValueError("incomplete Parquet manifest")
     return files
