@@ -8,6 +8,8 @@
 
 [第三期共享层](trusted-daily-data-center.md#第三期共享历史与原始证据)由 `shared_lake/v3` 快照 21、快照 131 及首份 HiThink 日线原件共同支撑。旧发布按固定清单、成员条件与差异行读取。主库保留事务、引用、业务热写和无法拆分的证据。研究策略继续从原可信入口读，原始证据只用于采集、审计与修复。
 
+[早期版本](trusted-daily-data-center.md#第四期早期版本去重)还引用 `shared_lake/v4b` 快照 1。清理按 `WarmLayerStore.release_dependencies` 保留物理依赖，历史研究按 `release_sources` 核对原父链和检查点成员。物理共享不扩大历史可见范围。
+
 ## 主数据链路
 
 ```text

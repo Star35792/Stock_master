@@ -27,7 +27,7 @@ MEMBERS = """trade_date BETWEEN DATE '2026-09-30' AND DATE '2026-12-21'
     AND run_id IS NOT NULL AND run_id NOT IN (390,391,462,1249,1250,1323,1414)"""
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=4096)
 def _digest(path: Path, stamp: tuple) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()

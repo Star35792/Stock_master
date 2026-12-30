@@ -159,7 +159,7 @@ def check_baseline_anchor(store: WarmLayerStore, release_tag: str) -> None:
     base = summary.get("base_release_tag")
     if not summary.get("all_ok") or not base:
         raise ValueError("unexpected baseline parent")
-    if base not in store.release_dependencies(release_tag):
+    if base not in store.release_sources(release_tag):
         raise ValueError("baseline anchor outside the warm release lineage")
 
 

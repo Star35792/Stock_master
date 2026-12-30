@@ -122,7 +122,7 @@ def _inventory(c):
     lineage = store.release_lineage(TAG)
     summaries = {
         tag: store.release_path(tag) / "export_summary.json"
-        for tag in store.release_dependencies(TAG)
+        for tag in store.release_sources(TAG)
     }
     meta = {tag: json.loads(p.read_bytes()) for tag, p in summaries.items()}
     checkpoint = meta[lineage[-1]]["checkpoint"]["tables"]
@@ -176,6 +176,10 @@ def _inventory(c):
         shared_lake.verify_active(shared)
         shared_lake.validate_evidence(c, "ctrl", shared)
         identity["shared_v3"] = shared_lake.READY
+        from app.database import legacy_layers
+
+        if ready := legacy_layers.active(shared):
+            identity["shared_v4b"] = ready
     return dict(
         **identity,
         release=TAG,

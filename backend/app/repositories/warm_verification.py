@@ -66,7 +66,7 @@ def checked_layer(conn, path: Path, summary: dict) -> dict:
 def verified_layers(conn, store, tag, schema, table):
     """Check ancestors and full checkpoint digests before skipping any new write."""
     summaries = {}
-    for parent in store.release_dependencies(tag):
+    for parent in store.release_sources(tag):
         folder = store.release_path(parent)
         path = folder / "export_summary.json"
         if path.resolve() != path or not store._release_is_complete(parent):
@@ -86,7 +86,8 @@ def verified_layers(conn, store, tag, schema, table):
         name = path.parents[1].name
         if path.resolve() != path or name not in summaries:
             raise ValueError(f"unverified layer: {path}")
-        if name not in pinned and not (path / "manifest.json").is_file():
+        if (name not in pinned and not (path / "manifest.json").is_file()
+                and not shared_lake.binding(path)):
             raise ValueError(f"missing parent manifest: {path}")
         actual = checked_layer(conn, path, summaries[name])
         if name in pinned and pinned[name] != actual:

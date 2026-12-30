@@ -309,7 +309,17 @@ class WarmLayerStore:
                 raise ValueError(f"changed or missing checkpoint source: {source}")
 
     def release_dependencies(self, release_tag: str) -> list[str]:
-        """All tags to retain, including physical layers outside the logical parent chain."""
+        """All tags to retain. Shared file donors do not extend historical eligibility."""
+        from app.database import legacy_layers as old, version_members as vm
+
+        tags = self.release_sources(release_tag)
+        for key, donor in ((old.FACTOR, old.EXTENDED), (old.RAW, vm.RAW)):
+            if key.split("/")[0] in tags and shared_lake.binding(self._exported_root() / key):
+                tags.extend(self.release_sources(donor.split("/")[0]))
+        return list(dict.fromkeys(tags))
+
+    def release_sources(self, release_tag: str) -> list[str]:
+        """Logical input releases, including checkpoint members, excluding physical donors."""
         lineage = self.release_lineage(release_tag)
         root = self.release_path(lineage[-1]) / "export_summary.json"
         summary = json.loads(root.read_text("utf-8"))

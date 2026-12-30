@@ -60,15 +60,21 @@ def marker(key):
 
 
 def binding(folder: Path):
+    from app.database import legacy_layers
+
     folder = folder.absolute()
+    key = "/".join(folder.parts[-3:])
+    if (key in legacy_layers.DEPENDENCIES and len(folder.parents) > 4
+            and folder.parents[2].name == "exported") or (folder / legacy_layers.MARKER).exists():
+        if (folder / MARKER).exists():
+            raise ValueError("ambiguous layer generation")
+        return legacy_layers.binding(folder, key)
     flag = folder / MARKER
     if not flag.exists():
         if len(folder.parents) > 4 and folder.parents[2].name == "exported":
-            key = "/".join(folder.parts[-3:])
             if key in vm.LAYERS and (folder.parents[4] / "shared-v3-transition.json").exists():
                 raise ValueError(f"missing shared binding: {folder}")
         return None
-    key = "/".join(folder.parts[-3:])
     data = folder.parents[4]
     if (key not in vm.LAYERS or folder != data / "warm/exported" / key
             or folder.resolve() != folder or flag.is_symlink() or flag.read_bytes() != marker(key)

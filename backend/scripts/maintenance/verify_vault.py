@@ -10,12 +10,16 @@ from app.database import lake_binding as sealed, version_members as vm
 from scripts.maintenance.checkpoint_warm_layer import _layer
 from scripts.maintenance.control_archive_checks import digest, literal
 from scripts.maintenance.share_ducklake import _manifest
-from scripts.maintenance.vault_build import CATALOG, DATA, DB, DUMP, PREVIOUS, ROOT, _configure
+from scripts.maintenance.vault_build import DATA, DB, DUMP, PREVIOUS, ROOT, _configure
 from scripts.maintenance.version_members import original
 
 
-def tables(c):
-    c.execute(f"LOAD ducklake; ATTACH 'ducklake:{CATALOG.as_posix()}' AS vault (READ_ONLY)")
+def catalog_inventory(c, root):
+    catalog = root / "catalog.ducklake"
+    if catalog.resolve() != catalog or catalog.with_suffix(".ducklake.wal").exists():
+        raise ValueError("unexpected or unsealed catalog")
+    c.execute(f"LOAD ducklake; ATTACH {sealed.sql_path('ducklake:' + catalog.as_posix())} "
+              "AS vault (READ_ONLY)")
     snapshot = c.execute("SELECT max(snapshot_id) FROM vault.snapshots()").fetchone()[0]
     result = {}
     seen = {}
@@ -29,22 +33,25 @@ def tables(c):
         ).fetchall():
             path = Path(file)
             if (deleted or key or path.resolve() != path or path.stat().st_size != size
-                    or path.parent != ROOT / "files/main" / name):
+                    or path.parent != root / "files/main" / name):
                 raise ValueError("not an immutable table")
             if c.execute(f"""
                 SELECT DISTINCT compression FROM parquet_metadata({literal(path)})
             """).fetchall() != [("UNCOMPRESSED",)]:
                 raise ValueError("unexpected codec")
-            rel = path.relative_to(ROOT / "files").as_posix()
+            rel = path.relative_to(root / "files").as_posix()
             paths[rel] = [size, digest(path)]
         if not paths or paths.keys() & seen.keys():
             raise ValueError(name)
         seen.update(paths)
         result[name] = paths
-    if seen != _manifest(ROOT / "files"):
+    if seen != _manifest(root / "files"):
         raise ValueError("file list changed")
-    return dict(previous=PREVIOUS, parent=sealed.READY, catalog=digest(CATALOG),
-                snapshot=snapshot, tables=result, dump=DUMP)
+    return dict(catalog=digest(catalog), snapshot=snapshot, tables=result)
+
+
+def tables(c):
+    return dict(previous=PREVIOUS, parent=sealed.READY, dump=DUMP, **catalog_inventory(c, ROOT))
 
 
 def compare(c, key, left, right):

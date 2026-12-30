@@ -30,7 +30,7 @@ def prepare(store: WarmLayerStore, source: str, tag: str) -> dict:
         raise ValueError("expected current source and a fresh checkpoint tag")
     summaries = {}
     sources = {}
-    for parent in store.release_dependencies(source):
+    for parent in store.release_sources(source):
         if not _RELEASE_TAG.fullmatch(parent) or parent >= tag:
             raise ValueError(f"invalid source: {parent}")
         folder = store.release_path(parent)

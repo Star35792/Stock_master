@@ -235,6 +235,10 @@ V1 暂不引入以下设计：
 
 正文登记和引用行通过同一 SQLAlchemy 事务写入。命中摘要后再比对原文，更新只切换本行的引用。业务行删除或改写不会立即删除历史正文。反向迁移可还原全部仍有引用的业务记录，不保留已无业务引用的正文。
 
+### 早期版本成员
+
+`shared_lake/v4b` 的六张只读表只服务固定的早期发布。`capture_headers` 保存批次边界和采集属性，`capture_members` 保存同版选中行 ID、批内序号及可空的批次 25 原 ID，`vendor_members` 保存供应商 ID、来源属性、时间与无法重算的哈希。`raw_residue` 保存例外行，`residue_copies` 为重复内容保存独立 ID、批次和时间。`factor_members` 按因子名称与版本记录原运行 ID、更新时间及创建时间。对外列序、定点精度、空值与重复数保持不变。
+
 ### 控制面大表的两种物理布局
 
 新库仍由 ORM 建表。显式运行[离线归档](../relations/trusted-daily-data-center.md#控制面大表归档)后，原名保留为同列、同类型的 DuckDB 持久视图。历史来自独占 Parquet 或经全列验证的 DuckLake 131 固定文件集合。增量仍归本表所有。读者继续按原名查询，写者由 `app.database.control_archive.write_table` 在当前 catalog 内选择物理表。
