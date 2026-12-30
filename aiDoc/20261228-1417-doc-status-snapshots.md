@@ -7,7 +7,7 @@ note: >-
 ---
 # 一次性快照 · 回测、实验和清单
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 151 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 152 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -162,3 +162,4 @@ note: >-
 | [`research/20261228-2216-stock-entry-results.md`](research/20261228-2216-stock-entry-results.md) | evidence | 2026-12-28 | — | — |
 | [`research/20261228-2222-pure-stock-peer-staggered.md`](research/20261228-2222-pure-stock-peer-staggered.md) | plan | 2026-12-28 | — | — |
 | [`research/20261228-2223-pure-stock-quarterly-scope.md`](research/20261228-2223-pure-stock-quarterly-scope.md) | plan | 2026-12-28 | — | — |
+| [`research/20261229-1610-income-breadth-plan.md`](research/20261229-1610-income-breadth-plan.md) | plan | 2026-12-29 | — | — |

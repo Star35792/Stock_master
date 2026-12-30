@@ -14,9 +14,9 @@ note: >-
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（42 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（188 份）
 
-## 一次性快照 `status: snapshot`（151 份）
+## 一次性快照 `status: snapshot`（152 份）
 
-- [一次性快照 · 回测、实验和清单](20261228-1417-doc-status-snapshots.md)（151 份）
+- [一次性快照 · 回测、实验和清单](20261228-1417-doc-status-snapshots.md)（152 份）
 
 ## 部分被取代 `status: partially_superseded`（48 份）
 
@@ -77,7 +77,7 @@ note: >-
 | --- | --- | --- | --- | --- |
 | [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
 
-合计 430 份带时间戳文档，不含自动生成的索引页。
+合计 431 份带时间戳文档，不含自动生成的索引页。
 
 ## 如何引用
 
