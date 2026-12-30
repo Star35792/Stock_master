@@ -12,6 +12,7 @@ from typing import NamedTuple
 import duckdb
 
 from scripts.research import (
+    dynamic_stock_universe,
     main_board_opportunities as original,
     mixed_account_market as venue,
 )
@@ -22,6 +23,11 @@ REPORTS_SHA = "0e7f53d759749de0cb58b7a22d66e46f36cedcd806427c1067af669a710495c7"
 ranks, replay = original.ranks, original.replay
 ref, scope = ranks.ref, ranks.scope
 digest = replay.digest
+_EXISTING = {
+    "liquidity_20": 1, "volatility_20": 2, "momentum_60": 3,
+    "momentum_20": 8, "volume_stability_20": 10,
+}
+_ADDITIONAL = tuple(k for k in dynamic_stock_universe.HISTORY if k not in _EXISTING)
 
 
 class Stock(NamedTuple):
@@ -55,10 +61,14 @@ class HoldingInputs(NamedTuple):
     industry: str
 
 
-def _sections(con, days, *, selection_inputs=False):
+def _sections(con, days, *, selection_inputs=False, full_factors=False):
     # Columns through b.close reproduce the archived section hash, including excluded names.
     # panel uses chained ex-date adjustments. Only the yield denominator uses the raw close.
     extra = ",volume_stability_20" if selection_inputs else ""
+    if full_factors:
+        if not selection_inputs:
+            raise ValueError("expanded factor rows require the raw selection fields")
+        extra += "," + ",".join(_ADDITIONAL)
     cursor = con.execute(f"""
         WITH status AS (
             SELECT symbol,trade_date,
@@ -171,7 +181,23 @@ def _holding_inputs(income, rows, labels, tracked):
     })
 
 
-def _panel(con, days, universe, tape, first, observe, *, selection_inputs=False, tracked=None):
+def _factors(rows, eligible):
+    """Expose this session's 16 as-of values without joining later returns or the next open."""
+    from app.strategies.income_multifactor import MarketFactors
+
+    indices = {**_EXISTING, **{k: i for i, k in enumerate(_ADDITIONAL, 11)}}
+    if indices.keys() != set(MarketFactors._fields):
+        raise ValueError("different market factor definitions")
+    columns = tuple(indices[k] for k in MarketFactors._fields)
+    return MappingProxyType({
+        row[0]: MarketFactors(*(row[i] for i in columns)) for row in rows if row[0] in eligible
+    })
+
+
+def _panel(
+    con, days, universe, tape, first, observe, *,
+    selection_inputs=False, tracked=None, full_factors=False,
+):
     """Rebuild the entire original segment. Stream only the requested common dates."""
     starts, stops, industries_hash = original._industries(con, days)
     events, actions_hash = original._dividends(con, days, universe)
@@ -179,7 +205,9 @@ def _panel(con, days, universe, tape, first, observe, *, selection_inputs=False,
     labels, dropped, coverage = {}, Counter(), Counter()
     evidence, observations, previous, streamed = [], [], [], []
     rated = 0
-    sections = _sections(con, days, selection_inputs=selection_inputs)
+    sections = _sections(
+        con, days, selection_inputs=selection_inputs, full_factors=full_factors,
+    )
     for i, (expected, (day, rows)) in enumerate(zip(days, sections, strict=True)):
         if expected != day:
             raise ValueError("panel calendar differs from the frozen segment")
@@ -213,6 +241,8 @@ def _panel(con, days, universe, tape, first, observe, *, selection_inputs=False,
                 if len(trends) != len(rows):
                     raise ValueError("duplicate stock trend observation")
                 extra = () if tracked is None else (_holding_inputs(income, rows, labels, tracked),)
+                if full_factors:
+                    extra = (*extra, _factors(rows, captured[0][0]))
                 observe(day, expanded, _supplement(income, rows, captured[0][0]),
                         MappingProxyType(trends), *extra)
             else:
@@ -228,7 +258,9 @@ def _panel(con, days, universe, tape, first, observe, *, selection_inputs=False,
     )
 
 
-def _segment(h, label, first, observe, *, selection_inputs=False, tracked=None):
+def _segment(
+    h, label, first, observe, *, selection_inputs=False, tracked=None, full_factors=False,
+):
     period = ref.PERIODS[label]
     lo = h.days.index(period.start)
     days = h.days[lo:lo+period.sessions]
@@ -249,7 +281,7 @@ def _segment(h, label, first, observe, *, selection_inputs=False, tracked=None):
         ref.build_history(con, break_ambiguous_actions=True)
         result = _panel(
             con, days, universe, h.tape, first, observe, selection_inputs=selection_inputs,
-            tracked=tracked,
+            tracked=tracked, full_factors=full_factors,
         )
         if (
             expected["factor_version"] != ref.VERSION or expected["version"] != original.VERSION
@@ -274,7 +306,9 @@ def _check(h):
         raise ValueError("expected the original verified mixed-account history")
 
 
-def stream(h, observe, *, progress=None, selection_inputs=False, tracked=None) -> dict:
+def stream(
+    h, observe, *, progress=None, selection_inputs=False, tracked=None, full_factors=False,
+) -> dict:
     """Call observe(day, tuple[Stock,...]) in order. Publish nothing until this returns.
 
     h is the previously verified mixed_account_market.History. Only a compact shortlist
@@ -284,13 +318,16 @@ def stream(h, observe, *, progress=None, selection_inputs=False, tracked=None) -
     stocks' 20/60-session momentum, including those outside buy eligibility. When the
     caller supplies a tracked set, a fifth argument maps its previously selected names
     with today's quotes to HoldingInputs. Update the set only after observing a close.
+    With full_factors the last argument adds all 16 session-local factors.
     The original Stock and source digests are unchanged. No account or file output belongs here.
     """
     _check(h)
     h.verify_derived()
     days = h.days[-venue.SAMPLE:]
     reports, coverage = {}, Counter()
-    segment = (partial(_segment, selection_inputs=True, tracked=tracked)
+    if full_factors and not selection_inputs:
+        raise ValueError("expected current stock inputs for all-factor ranking")
+    segment = (partial(_segment, selection_inputs=True, tracked=tracked, full_factors=full_factors)
                if selection_inputs else _segment)
     n = 0
     for label in ranks.study.PERIODS:
