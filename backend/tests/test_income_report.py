@@ -145,3 +145,94 @@ def test_read_only_command_distinguishes_packed_hash_and_body(monkeypatch, capsy
     with pytest.raises(SystemExit) as invalid:
         report.main()
     assert invalid.value.code == 2
+
+
+def test_tables_keep_cost_order_missing_sharpe_and_common_triples(monkeypatch, capsys):
+    layers = [
+        dict(
+            supplemental=extra,
+            stress=stress,
+            paired=15,
+            sharpe_paired=15,
+            delta=dict(total=D(i) / 100, drawdown=D("-.015"), sharpe=D(".056")),
+        )
+        for i, (extra, stress) in enumerate(report.compare.SCENARIOS, 1)
+    ]
+    layers[0]["sharpe_paired"] = 0
+    layers[0]["delta"]["sharpe"] = None
+    pair = dict(
+        interval=60,
+        name=study.breadth.FULL,
+        reference=study.HOLD,
+        continuous=dict(layers=layers[::-1], common_triple=[]),
+        stable=[1, 3],
+    )
+    result = dict(
+        decisions={study.breadth.FULL: False},
+        body_sha256="b" * 64,
+        levels=[[dict(interval=20)]],
+        contrasts=[pair, dict(interval=20)],
+    )
+    monkeypatch.setattr(study, "read", lambda *_: {})
+    monkeypatch.setattr(report, "summarize", lambda _: result)
+    args = ["income_report", "--read", "20261229-1610", "a" * 64, "--tables"]
+    monkeypatch.setattr(sys, "argv", args)
+    report.main()
+    text = capsys.readouterr().out
+    assert "F 未通过" in text and "仅供诊断" in text and "a" * 64 in text and "b" * 64 in text
+    # Redirected stdout on Chinese Windows may still default to the GBK code page.
+    assert text.encode("gbk").decode("gbk") == text
+    assert text.count("F - H") == 1 and "| 0 | 2 |" in text
+    assert "15（夏普 0） / 1.00 / -1.50 / — | 15 / 2.00 / -1.50 / 0.056" in text
+    monkeypatch.setattr(sys, "argv", [*args, "--detail"])
+    with pytest.raises(SystemExit, match="2"):
+        report.main()
+
+
+def test_table_levels_separate_cash_counts_order_totals_and_worst_account():
+    row = dict(
+        name=study.HOLD,
+        complete=18,
+        median_total=D(".25"),
+        median_cagr=D(".05"),
+        median_drawdown=D("-.08"),
+        median_sharpe=None,
+        sharpe_count=0,
+        worst_drawdown=D("-.17"),
+        median_turnover=D(".66"),
+        median_friction=D("70"),
+        median_exposure=D(".61"),
+        risk=dict(
+            mean_count=8,
+            mean_effective=D("6.1"),
+            mean_cash_weight=D(".37"),
+            peak_symbol_weight=D(".23"),
+            peak_industry_weight=D(".44"),
+        ),
+        orders=146,
+        trades=144,
+        rejected=1,
+        pending=1,
+    )
+    assert report.income_tables._levels(row) == (
+        "H",
+        18,
+        "25.00",
+        "5.00",
+        "-8.00",
+        "—",
+        0,
+        "-17.00",
+        "0.66",
+        "70.00",
+    )
+    assert report.income_tables._exposure(row) == (
+        "H",
+        "8.00",
+        "6.10",
+        "61.00",
+        "37.00",
+        "23.00",
+        "44.00",
+        "146 / 144 / 1 / 1",
+    )

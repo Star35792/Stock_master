@@ -1,0 +1,130 @@
+"""A readable view of the verified report. No new backtest or decision logic."""
+
+from decimal import localcontext
+from itertools import product
+
+from scripts.research import income_study as study
+
+LABELS = {
+    study.OLD: "old",
+    study.BASE: "B",
+    study.HOLD: "H",
+    study.breadth.FULL: "F",
+    study.breadth.THREE: "D3",
+    study.breadth.FIVE: "D5",
+    study.breadth.EIGHT: "D8",
+    study.selection.NAME: "S",
+    study.holdings.NAME: "A",
+}
+
+
+def _number(value, scale=1, places=2):
+    return "—" if value is None else f"{value * scale:.{places}f}"
+
+
+def _table(columns, rows):
+    def line(cells):
+        return "| " + " | ".join(map(str, cells)) + " |"
+
+    alignment = ["---"] + ["---:"] * (len(columns) - 1)
+    return "\n".join([line(columns), line(alignment), *map(line, rows)])
+
+
+def _levels(row):
+    return (
+        LABELS[row["name"]],
+        row["complete"],
+        _number(row["median_total"], 100),
+        _number(row["median_cagr"], 100),
+        _number(row["median_drawdown"], 100),
+        _number(row["median_sharpe"], 1, 3),
+        row["sharpe_count"],
+        _number(row["worst_drawdown"], 100),
+        _number(row["median_turnover"]),
+        _number(row["median_friction"]),
+    )
+
+
+def _exposure(row):
+    risk = row["risk"]
+    return (
+        LABELS[row["name"]],
+        _number(risk["mean_count"]),
+        _number(risk["mean_effective"]),
+        _number(row["median_exposure"], 100),
+        _number(risk["mean_cash_weight"], 100),
+        _number(risk["peak_symbol_weight"], 100),
+        _number(risk["peak_industry_weight"], 100),
+        " / ".join(str(row[k]) for k in ("orders", "trades", "rejected", "pending")),
+    )
+
+
+def _paired(row):
+    period = row["continuous"]
+    layers = {(x["supplemental"], x["stress"]): x for x in period["layers"]}
+    changes = []
+    for key in product((False, True), repeat=2):
+        layer = layers[key]
+        delta = layer["delta"]
+        count = str(layer["paired"])
+        if layer["sharpe_paired"] != layer["paired"]:
+            count += f"（夏普 {layer['sharpe_paired']}）"
+        changes.append(
+            " / ".join(
+                (
+                    count,
+                    _number(delta["total"], 100),
+                    _number(delta["drawdown"], 100),
+                    _number(delta["sharpe"], 1, 3),
+                )
+            )
+        )
+    return (
+        f"{LABELS[row['name']]} - {LABELS[row['reference']]}",
+        *changes,
+        len(period["common_triple"]),
+        len(row["stable"]),
+    )
+
+
+def render(report):
+    """Expose missing cells explicitly. Medians and decisions come from the paired report."""
+    levels = [
+        x
+        for x in report["levels"][0]
+        if x["interval"] == 60 and not x["supplemental"] and not x["stress"]
+    ]
+    pairs = [x for x in report["contrasts"] if x["interval"] == 60]
+    verdict = "，".join(
+        f"{LABELS[k]} {'通过' if passed else '未通过'}" for k, passed in report["decisions"].items()
+    )
+    with localcontext(prec=64):
+        return "\n\n".join(
+            (
+                f"历史研究 · 60 日主设置 · {verdict}。仅供诊断，不得据此交易或晋级。",
+                "old 为旧排序，B 为定期调仓，H 为八只补空位，F 改为五只。"
+                "D3、D5、D8 均限 60% 买入总预算。S 仅重排，A 仅补买旧仓。",
+                "严格基础，20 个起点。按各组完成账户取中位数，最坏回撤单列。"
+                "夏普缺值不计，不算改善。",
+                _table(
+                    "组 完成 累计% 年化% 回撤% 夏普 夏普户数 最坏% 换手倍数 交易摩擦元".split(),
+                    map(_levels, levels),
+                ),
+                "只数按有仓日平均，有效只数为股票内权重平方和的倒数。"
+                "占比以净值为分母，峰值取各户峰值的中位数。现金含预留，交易笔数为完成户合计。",
+                _table(
+                    "组 实持 有效 股票% 现金% 单股峰值% 行业峰值% 委托/成交/拒绝/未决".split(),
+                    map(_exposure, levels),
+                ),
+                "逐户配对后取中位数。各层依次列可比户数、累计差和回撤差（百分点）、夏普差。"
+                "共同三升要求同一起点四层均改善。",
+                _table(
+                    "比较 严格基础 严格压力 补充基础 补充压力 共同三升/20 通过段/6".split(),
+                    map(_paired, pairs),
+                ),
+                f"正文 SHA-256 `{report['body_sha256']}`",
+                f"压缩包 SHA-256 `{report['packed_sha256']}`"
+                if "packed_sha256" in report
+                else "未保存压缩包。",
+            )
+        )

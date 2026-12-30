@@ -10,6 +10,7 @@ from scripts.research import (
     income_breadth as breadth,
     income_contributions as contributions,
     income_study as study,
+    income_tables,
 )
 from scripts.research.income_study import BASE, HOLD, OLD
 
@@ -253,7 +254,9 @@ def main():
     source.add_argument("--replay", action="store_true", help="read the frozen DuckLake snapshot")
     source.add_argument("--read", nargs=2, metavar=("STAMP", "PACKED_SHA256"))
     parser.add_argument("--store", help="persist a verified replay under local yyyyMMdd-HHmm")
-    parser.add_argument("--detail", action="store_true")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--detail", action="store_true", help="full paired evidence as JSON")
+    output.add_argument("--tables", action="store_true", help="60-day study tables as Markdown")
     args = parser.parse_args()
     if args.store is not None:
         if not args.replay:
@@ -261,13 +264,16 @@ def main():
         study.receipt_path(args.store)
     receipt = study.run() if args.replay else study.read(*args.read)
     report = summarize(receipt)
-    if not args.detail:
+    if not args.detail and not args.tables:
         report = {k: report[k] for k in ("contract", "body_sha256", "decisions")}
     if args.store:
         report["packed_sha256"] = study.store(args.store, receipt)
     elif args.read:
         report["packed_sha256"] = args.read[1]
-    print(json.dumps(study.encoded(report), ensure_ascii=False, allow_nan=False))
+    if args.tables:
+        print(income_tables.render(report))
+    else:
+        print(json.dumps(study.encoded(report), ensure_ascii=False, allow_nan=False))
 
 
 if __name__ == "__main__":
