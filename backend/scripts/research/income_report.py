@@ -346,6 +346,11 @@ def _comparisons(version):
             (opportunity.CONTROL, HOLD),
             (HOLD, BASE),
         )
+    elif version == study.FILINGS.version:
+        pairs = study.filings.PAIRS
+        tested = tuple(main for main, _ in pairs)
+        additional = {main: (peer,) for main, peer in pairs}
+        diagnostics = (*pairs, *((peer, HOLD) for _, peer in pairs), (HOLD, BASE))
     else:
         raise ValueError("unknown income comparison")
     required = {n: (BASE, HOLD, *additional.get(n, ())) for n in tested}
@@ -405,6 +410,7 @@ def main():
         (study.VALUATION, "relative yield and impact exits"),
         (study.MULTIFACTOR, "grouped scores, demand and risk exits"),
         (study.SEQUENCE, "sequential yield and volatility screens, replacement decisions"),
+        (study.FILINGS, "operating deterioration at original annual disclosures"),
     ):
         variant.add_argument(
             "--" + design.label.removeprefix("income-"),

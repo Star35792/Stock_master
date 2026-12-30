@@ -14,6 +14,7 @@ from scripts.research import (
     income_breadth as breadth,
     income_contributions as contributions,
     income_decisions as decisions,
+    income_filings as filings,
     income_holdings as holdings,
     income_industry as industry,
     income_selection as selection,
@@ -101,7 +102,21 @@ SEQUENCE = Design(
     24_000_000,
     sequence,
 )
-ROTATING = (decisions.risk.NAME, *value_decisions.impact.ARMS, *sequence.opportunity.ARMS)
+FILINGS = Design(
+    "income_filings_v1",
+    "income-filings",
+    "20261229-1912-income-filings-plan",
+    "db7d84339ed610f7db71720a6a8bf14b3016ecd0d4fc35802aa91477da3274db",
+    filings.ARMS,
+    24_000_000,
+    filings,
+)
+ROTATING = (
+    decisions.risk.NAME,
+    *value_decisions.impact.ARMS,
+    *sequence.opportunity.ARMS,
+    *filings.exits.ARMS,
+)
 BREADTH_REFERENCE = (
     "20261229-1646",
     "7229c300c8b75bb40ea92d4150b8ce412215c77428fdc682455365b34152e53a",
@@ -109,7 +124,7 @@ BREADTH_REFERENCE = (
 
 
 def registered():
-    return BREADTH, INDUSTRY, MULTIFACTOR, VALUATION, SEQUENCE
+    return BREADTH, INDUSTRY, MULTIFACTOR, VALUATION, SEQUENCE, FILINGS
 
 
 def _require_registered(design):
@@ -360,6 +375,8 @@ def replay(prepared, controls, design=BREADTH, *, signals=None):
     if audit.base.digest(_panel(days, history, menus)) != audit.base.PANEL:
         raise ValueError("income inputs changed after control replay")
     if design.signals:
+        if design is FILINGS and signals is None:
+            raise ValueError("prepare annual inputs outside the research snapshot")
         if signals is None:
             joint, proof = design.signals.prepare(history, menus)
         else:
@@ -379,11 +396,18 @@ def replay(prepared, controls, design=BREADTH, *, signals=None):
 
 
 def run(design=BREADTH):
-    with localcontext(Context(prec=28)), lake_market.snapshot() as snapshot:
-        if snapshot != SNAPSHOT:
-            raise ValueError("wrong research generation")
-        prepared = audit.inputs()
-        return replay(prepared, audit.run(prepared=prepared), design)
+    with localcontext(Context(prec=28)):
+        with lake_market.snapshot() as snapshot:
+            if snapshot != SNAPSHOT:
+                raise ValueError("wrong research generation")
+            prepared = audit.inputs()
+            controls = audit.run(prepared=prepared)
+            if design is not FILINGS:
+                return replay(prepared, controls, design)
+        # Annual originals require their own control connection, outside the reader.
+        signals = filings.inputs(prepared[1])
+        with lake_market.snapshot():
+            return replay(prepared, controls, design, signals=signals)
 
 
 def receipt_path(stamp, design=BREADTH):
