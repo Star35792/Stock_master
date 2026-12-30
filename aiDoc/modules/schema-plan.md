@@ -220,16 +220,31 @@ V1 暂不引入以下设计：
   - 该列的 DuckDB ORM 映射保留原生 Decimal 精度，物理列类型不变，无需迁移。已有行按库内实际值读取，不回填历史写入时损失的精度。
 - `trade.paper_position`：模拟推演账户的当前持仓行，与 `paper_account` / `paper_order` / `paper_fill` / 净值快照及组件同域，仍只是本地推演结果，不对应任何真实账户持仓；真实持仓账本在 `positions` 域。
 
+### 原始快照与因子运行的共享正文
+
+新控制库初始化时启用，旧库通过[离线迁移](../relations/trusted-daily-data-center.md#共享-json-正文迁移)显式切换。两种布局保留同名、同列、同类型的逻辑读取。迁移后物理关系如下。
+
+| 对象 | 约束与用途 |
+| --- | --- |
+| `metadata.json_body` | `id BIGINT` 主键、`digest VARCHAR UNIQUE NOT NULL`。每份 JSON 原文的 UTF-8 SHA-256 只有一个登记。正 ID 由 `json_body_id_seq` 分配。普通正文只占 `body JSON` 或 `pdf BLOB` 之一。第三期结构化正文标记 `is_part=true`，这两列均空。负 ID 为历史索引，不另存正文 |
+| `metadata.json_body_history` | 负 ID 主键。普通正文只占 `body JSON` 或 `pdf BLOB` 之一，结构化正文只保留 `is_part` 标记。日常增量不重写历史行组 |
+| `raw.vendor_snapshot_refs`、`factor.factor_run_refs` | 沿用原表列序、索引、业务 ID 和默认序列。`raw_payload`、`metadata`、`parameters` 改存 BIGINT 正文 ID。旧版双列引用仍保留原生 JSON 参数。SQL NULL 不登记，JSON null 有独立正文 |
+| `raw.vendor_snapshot`、`factor.factor_run` | 只读视图解析引用，缺失正文时读取该值报错。原 ORM 模型保留，显式 SQL 写视图不受支持 |
+
+第三期五个 `metadata.evidence_*` 视图读取固定 DuckLake 文件及同名 `_hot` 增量表。`vendor_items` 与 `revisions` 以摘要复用内容，负部件 ID 来自封存表，正 ID 在热表内连续分配。`parts` 以正文 ID 保存原文头尾、类型与修订引用，`observations` 以正文 ID 和序号保存有序观测，`status` 保存日期、状态和可选证券代码。对外仍返回完整 JSON。仅能逐字节还原的格式拆分，其他格式保留原文。
+
+正文登记和引用行通过同一 SQLAlchemy 事务写入。命中摘要后再比对原文，更新只切换本行的引用。业务行删除或改写不会立即删除历史正文。反向迁移可还原全部仍有引用的业务记录，不保留已无业务引用的正文。
+
 ### 控制面大表的两种物理布局
 
-新库仍由 ORM 建表。显式运行[离线归档](../relations/trusted-daily-data-center.md#控制面大表归档)后，原名保留为同列、同类型的 DuckDB 持久视图。每个视图只读取清单中的单个 ZSTD Parquet 文件和本表的增量。读者继续按原名查询，写者由 `app.database.control_archive.write_table` 在当前 catalog 内选择物理表。
+新库仍由 ORM 建表。显式运行[离线归档](../relations/trusted-daily-data-center.md#控制面大表归档)后，原名保留为同列、同类型的 DuckDB 持久视图。历史来自独占 Parquet 或经全列验证的 DuckLake 131 固定文件集合。增量仍归本表所有。读者继续按原名查询，写者由 `app.database.control_archive.write_table` 在当前 catalog 内选择物理表。
 
 | 逻辑表 | 迁移后的写入表 | 历史记录的处理 |
 | --- | --- | --- |
 | `factor.factor_value` | `factor.factor_value_hot` | 同键重算先将历史行按原 ID 和时间戳转入热表，事务内屏蔽旧行，再按原四列唯一键 upsert。保留 `DECIMAL(24,10)`、版本和 `run_id`。失效操作同时处理历史与热表 |
 | `market.security_status_event` | `market.security_status_event_hot` | 按 `symbol, trade_date, status, source_name` 在全集防重，保留来源、批次、JSON 原文、有效区间和时间戳。BaoStock 按原对账规则只补缺失观察 |
 
-`control_archive.files` 以逻辑表名为主键，记录所有者主库绝对路径、文件绝对路径、SHA-256 和行数。`control_archive.masked_factor` 以已被替换或删除的归档行 ID 为主键。`control_archive.visible_factor` 用反连接排除这些 ID。重新归档时只写当前有效行，发布新清单并清空热表和屏蔽表。回迁时还原原表名及索引，移除以上内部对象。序列沿用原高水位，检查缺失序列时按逻辑表最大 ID 修复。
+`control_archive.files` 以逻辑表名为主键，记录所有者主库绝对路径、文件绝对路径、SHA-256 和行数。`control_archive.masked_factor` 以已被替换或删除的归档行 ID 为主键。`control_archive.visible_factor` 用反连接排除这些 ID。独占归档重写当前有效行并清空热表与屏蔽表。共享布局的清单指向固定 READY，`control_archive.deltas` 只登记本库拥有的增量文件。折叠保留屏蔽 ID 及同 ID 的修订热行，不复制固定历史。回迁时还原原表名及索引，移除以上内部对象。序列沿用原高水位，检查缺失序列时按逻辑表最大 ID 修复。
 
 ## 17. 温层 Parquet 研究层表
 

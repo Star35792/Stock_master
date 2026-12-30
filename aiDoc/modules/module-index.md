@@ -47,6 +47,9 @@
 | `database.research_session` / `backtest.rebalance` / `utils.duckdb_write_lock` | 独立 research.duckdb 引擎与会话（strategy 产物域，`research_db=None` 兼容贯穿）、回测调仓日选择（daily/weekly/monthly/N 交易日）、DuckDB 跨进程写锁（主库 `duckdb_write.lock` / 研究库 `research_write.lock`） |
 | `database.session` / `scripts.maintenance.recover_duckdb_wal` | 控制面 schema 兼容桥：为旧组合计划/目标表幂等补齐 nullable `style_risk` / `score`；序列默认值仅在缺失或指向错误序列时才补发 DDL，初始化末尾立即 CHECKPOINT，避免 WAL 留下不可回放的默认表达式条目（DuckDB #18259）；`recover_duckdb_wal` 用 ATTACH 绕过该回放缺陷并无损折回 WAL |
 | `database.control_archive` / `scripts.maintenance.parquet_control_plane` / `scripts.maintenance.control_archive_checks` | 因子值和证券状态的[归档与回迁](../relations/trusted-daily-data-center.md#控制面大表归档)，含视图读写路由、逐行比较和清单校验 |
+| `database.shared_lake`、`version_members`、`vendor_projection`、`evidence_parts` | [共享历史与原始证据](../relations/trusted-daily-data-center.md#第三期共享历史与原始证据)。`scripts.maintenance.vault_build`、`vault_control`、`verify_vault`、`publish_vault` 负责离线构建、逐列核验和切换，`partition_reuse` 在发布前复用相同分区 |
+| `database.lake_binding` / `scripts.maintenance.share_ducklake` | [共享快照 131 的物理文件](../relations/trusted-daily-data-center.md#共享快照-131-的物理文件)，包含固定成员、发布层映射、候选验证与旧分区退役 |
+| `database.json_bodies` / `scripts.maintenance.deduplicate_json` | 原始快照和因子运行[共享正文](schema-plan.md#原始快照与因子运行的共享正文)，包括 ORM 写入路由、原文字节判重、候选库校验与反向迁移 |
 | `scripts.maintenance.compact_control_plane` | 原生库空闲块回收。与 `slim_metadata_db` 一样拒绝重建带用户视图的库，以免丢失归档入口 |
 
 当前公共边界：`api` 已暴露行情、数据质量、因子、回测、策略研究、运维查询，以及组合草案、只读风险前数据核对、paper 账本一致性审计、paper 账户不可变净值快照、绑定服务端事实源的正式风险评估、短时人工确认和幂等 paper 执行批次。账本审计只读取既有订单、成交、执行批次、现金和持仓事实并报告差异，不自动修复。执行入口只消费确认记录，重新验证全部哈希并固定使用本地 PaperBrokerAdapter；当前无实盘入口，券商适配与统一订单状态机属于后续 P6。
