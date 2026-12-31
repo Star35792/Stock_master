@@ -29,7 +29,7 @@
       "role": "external_research_observations",
       "captured_at": "2026-11-10T16:46:00+08:00",
       "observation_count": 18,
-      "origin_commit": "42b4f34681272a1fd67954292c0791eebadb01f6"
+      "origin_commit": "1d54de144e3748abf489bed245ffe90a8e7daabf"
     },
     {
       "path": "deliverables/research/evidence/value-investing/value_investing_20261110_reference.json",
@@ -40,7 +40,7 @@
       "generated_at": "2026-11-11T20:17:55.112212+08:00",
       "target_trade_date": "2026-11-10",
       "embedded_snapshot_hash": "a1f1f65b05900975c9cea3d53edfd84c8914bf30092f69229201b9fdf09ec110",
-      "origin_commit": "1c805c109f289b01a829c12504cd1211f97d85fd"
+      "origin_commit": "eaadc1e1cf42a89f7fedb5c912c13c2fb3834dc0"
     }
   ],
   "constraints": {
