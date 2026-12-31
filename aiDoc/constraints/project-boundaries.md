@@ -11,4 +11,4 @@
 ## 历史模板与外部参考隔离
 
 - 凡是描述 Go、Gin、GVA、gin-vue-admin、`server/`、`web/`、`enter.go` 的内容，不作为当前 Stock Master 实现规范，除非文档明确说明它只是历史参考。
-- 未纳入版本管理的顶层目录（如 `OSkhQuant-main/`、`a-stock-data-main/`、`同花顺数据来源参考/`）是外部下载参考，不是本项目实现规范；`libs/hithink_sdk/` 是上游 SDK 副本，其文档口径不代表本仓库实现。
+- 未纳入版本管理的顶层目录（如 `OSkhQuant-main/`、`同花顺数据来源参考/`）是外部下载参考，不是本项目实现规范；`libs/hithink_sdk/` 是上游 SDK 副本，其文档口径不代表本仓库实现。外部参考中有价值的数据协议须整理为 `backend/app/data_sources/` 下的原生实现，不保留外部目录依赖。

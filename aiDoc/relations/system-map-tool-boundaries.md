@@ -18,7 +18,7 @@
 - 最新温层联读按业务键补入控制库独有的日线、复权因子、因子值和财报，原始日线只补非空 ID。固定 tag 的纯 Parquet 研究读取与日级重算分开。日级前复权以归档重叠日衔接控制库最新因子，先验收暂存文件的全历史键与控制库字段，再计算因子并检查发布条件。详见[数据中心](trusted-daily-data-center.md)。
 - 温层大表导出先占用新的 release 目录，逐表行数校验失败即停止后续大表写入；全部通过后才原子写入成功 summary。导出失败清理本次未发布目录，避免留下整套 Parquet；硬中断或删除受阻仍可能留下无有效 summary 的目录，需后续核对清理。历史失败目录也须按引用与状态核对后单独清理。
 - `libs/hithink_sdk/marketdb`：DuckDB SDK/toolkit，适合 notebook 和历史数据分析，不等同于后端 `market` 可信层。后端不 import 它（HiThink 取数走 `app/data_sources/hithink.py` 自有 urllib 实现），它也不参与 `scripts/ci_check.py` 的任何门命令。
-- `libs/a_stock_data/loader`：把未入库的 `a-stock-data-main/SKILL.md` 内嵌 Python 用 AST 白名单净化成可 import 模块，供 `data_sources/tencent.py`、`tdx_official.py` 与对账脚本真实 import。不变式：导入时不得发起任何外网请求（上游代码块常在模块级直接取数并打印）。它是外部实现的适配层，不是第二个事实源，产出仍只进 `raw`。
+- `app/data_sources/` 的供应商协议：`tencent.py`（腾讯报价）、`tdx_package.py`（通达信官网盘后包）、`sina_adjust.py`（新浪复权因子）与 `vendor_symbols.py`（A 股代码归一化）均为原生实现，只依赖标准库；导入时不得发起任何外网请求，产出仍只进 `raw` 或对账，不是第二个事实源。
 - 智能体的腾讯单股报价复用该适配器，通过原维护确认链写入 raw 快照和审计任务。通达信工具只读已有日线来源对账。`agent.db` 保留有界状态和原记录引用。见[数据源导入策略](../data/source-ingestion-policy.md#1-支持来源分类)。
 - [行业 ETF](../data/20261228-1217-industry-etf-evidence.md)与[换股权益](../data/20261228-1217-002013-exchange-evidence.md)的研究适配器只在主库追加受控原件。按批次和哈希在内存核验 `market` 记录供该次回放使用，关闭即释放，旧主档、温层和实盘不受影响。 [老百姓分派](../data/20261228-1253-603883-distribution.md)沿用该隔离路径，保留原两条市场记录。 [配股补证](../data/20261228-1319-main-board-rights.md)同样以原件引用重建内存观察，登记至除权各日须匹配交易状态。 [深市转增](../data/20261228-1404-sz-grants.md)沿用只追加原件与临时观察的边界。
 - 检查门：本地与 CI 共用 `scripts/ci_check.py`（backend = Ruff + 全量 pytest；frontend = `bun test` + `bun run build`），前端唯一运行时是 Bun（版本 pin 在 `frontend/.bun-version`），步骤契约由 `backend/tests/test_ci_check_runner.py` 锁定。

@@ -1,13 +1,8 @@
 # libs · 模块规则
 
-作用域：`libs/**`（SDK 副本与本地数据源适配层）。跨模块规则见根 [`AGENTS.md`](../AGENTS.md)。
+作用域：`libs/**`（上游 SDK 副本）。跨模块规则见根 [`AGENTS.md`](../AGENTS.md)。
 
-## a_stock_data/（本地代码，被后端 import）
-
-- `loader.py` 把未入库的 `a-stock-data-main/SKILL.md`（结构化 Markdown 与内嵌 Python）净化成可 import 的模块。
-- 后端数据源适配器及对账脚本通过仓库根 `libs/` import 本包；调用位置以当前代码为准。
-- 必须保持的不变式：AST 白名单只保留「可安全执行的定义」，导入时**不得**发起任何外网请求。上游代码块常在模块级直接取数并 `print`，不净化就会 import 即打几十个请求（触发供应商风控）、灌满 stdout、耗时数十秒。
-- 改这里等于改数据源实现：按 T2 评审，并保持 `SKILL.md` 变更后 loader 的白名单仍然覆盖所需端点。
+供应商协议实现位于 `backend/app/data_sources/`（`tencent.py`、`tdx_package.py`、`sina_adjust.py`、`vendor_symbols.py`），不属于 `libs/`。
 
 ## hithink_sdk/（vendored 上游副本）
 

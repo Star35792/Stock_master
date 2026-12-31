@@ -12,14 +12,13 @@ Stock Master 是 Python 3.13 + FastAPI + SQLAlchemy 2.x + DuckDB 的个人量化
 - `backend/app/database/`：四库 engine/session 与初始化兼容桥（`initialize_database` / `apply_schema_compatibility` / `checkpoint_duckdb`，以及独立智能体 SQLite 初始化）。
 - `backend/app/config/`：`settings.py`（pydantic-settings，读 `backend/.env`）与 `data_contracts.py`（合同版本常量，如复权因子可信来源）。
 - `backend/app/scheduler/`：随 API 进程启动的 3 个后台 worker（自动同步、估值输入准备、估值初筛）与 APScheduler 工厂；多数 cron 工厂无仓内调用方，须显式用 `backend/scripts/scheduler/` 运行。
-- `backend/app/data_sources/`：12 个数据源适配器模块 + `base.py`，只产 `raw`，不直接写 `market`。HiThink 走本目录自有 urllib 实现，不 import `libs/hithink_sdk`。
+- `backend/app/data_sources/`：数据源适配器模块 + `base.py`，只产 `raw`，不直接写 `market`。HiThink 走本目录自有 urllib 实现，不 import `libs/hithink_sdk`；腾讯报价（`tencent.py`）、通达信盘后包（`tdx_package.py`）、新浪复权因子（`sina_adjust.py`）与 A 股代码归一化（`vendor_symbols.py`）均在本层原生实现，只依赖标准库，无外部参考目录依赖。
 - `backend/app/lake/`、`backend/app/market/`：温层 release 读写与可信层构建。
 - `backend/app/factors/`、`indicators/`、`strategies/`、`backtest/`（自研日频事件引擎，合同 `daily_event_v4`）、`portfolio/`、`risk/`、`trade/`（本地模拟推演）：研究到持仓推演的能力层。
 - `backend/app/utils/`：跨层工具，含 `duckdb_write_lock.py`（域写锁）与 `discard.py`。
 - `backend/scripts/`：导入、因子、维护、修复、调度与研究脚本入口（一次性任务，写库前持域锁）。
 - `backend/tests/`：pytest 用例，`test_ci_check_runner.py` 锁定共享检查门契约。
 - `frontend/`：Vue 3 工作台；12 个工作区路由由 `WorkspaceRoutePage.vue` 分发，回测详情独立页；`bun test` + `bun run build`。
-- `libs/a_stock_data/`：本地代码，把 `a-stock-data` 的 SKILL.md 内嵌 Python 净化为可 import 模块，被 `data_sources/tencent.py`、`tdx_official.py` 真实 import；导入时不得发起网络请求。
 - `libs/hithink_sdk/`：上游 HiThink MarketDB SDK 副本（包名 `marketdb`），后端不 import，不参与检查门。
 - `scripts/`：仓库级共享脚本，`ci_check.py` 是本地与 CI 共用的唯一门。
 - `deliverables/`：入库的研究产物与证据（选股池 CSV、回测意图清单、价值初筛快照）。
@@ -35,6 +34,6 @@ Stock Master 是 Python 3.13 + FastAPI + SQLAlchemy 2.x + DuckDB 的个人量化
 
 - `libs/hithink_sdk/marketdb` 不是后端的 DuckDB 可信层，也不是后端依赖。
 - `backend/app/lake` 的 curated 数据集是因子服务可配置的生产消费源，不替代 DuckDB 事实层。
-- `OSkhQuant-main/`、`a-stock-data-main/`、`同花顺数据来源参考/` 是未入库的外部参考，不是实现规范。
+- `OSkhQuant-main/`、`同花顺数据来源参考/` 等未入库的外部参考不是实现规范；历史参考方法若需使用，应整理为 `backend/app/data_sources/` 下的原生实现。
 - `backtrader` 与 `plotly` 仍在 `pyproject.toml` 的可选组里，但仓内已无 import；回测是仓库自研引擎。
 - 历史模板、外部参考资料和工具缓存不作为当前实现规范。
