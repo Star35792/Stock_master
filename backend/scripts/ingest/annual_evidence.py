@@ -41,6 +41,7 @@ JINKE = "main_board_000656_20250912_restructuring_v1"
 QUARTER_INDEX = "main_board_quarter_filing_directory_v1"
 QUARTER_MIRRORS = "main_board_quarter_mirror_directory_v1"
 QUARTER_PDFS = "main_board_quarter_filing_pdfs_v1"
+HISTORICAL_TABLES = "ashare_period_statements_v1"
 PDF_DATASETS = (DOCUMENTS, UNLISTED_PDF, BANK_NOTES, PROFIT_NOTES, JINKE, QUARTER_PDFS)
 SOURCES = ("hithink_finance", "eastmoney")
 SH = ZoneInfo("Asia/Shanghai")
@@ -97,6 +98,8 @@ def _rules(dataset):
         return "qm1_", ("eastmoney",), 350, 50_000_000
     if dataset == QUARTER_PDFS:
         return "qp1_", ("eastmoney", "szse", "cninfo"), 2350, 2_500_000_000
+    if dataset == HISTORICAL_TABLES:
+        return "hp1_", ("eastmoney",), 750, 175_000_000
     if dataset == JINKE:
         return "fj1_", ("cninfo", "szse", "eastmoney", "sina"), 6, 24_000_000
     raise ValueError("unknown annual raw dataset")

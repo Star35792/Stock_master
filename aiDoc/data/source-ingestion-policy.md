@@ -1,5 +1,7 @@
 # 数据源导入策略
 
+[历史三表补采](20261230-0605-period-statements-and-market-coverage.md)仅入 `ashare_period_statements_v1`，不认证首发版本。
+
 [历史文件目录](../relations/system-map.md#历史文件目录)只登记外部文件。原始同花顺下载、晚采估值和隔离证据不因登记获得可信资格。短期行情及复权下载沿用现有缓存路径，已登记的旧版保留固定硬链接，下载回到相同版本时复用原文件。
 
 历史复用沿用[5A 固定成员](../relations/trusted-daily-data-center.md#第五期历史版本复用)。已核实的重复日线复用正文，原始批次、导入时间、空 ID 和原始报文字节保持不变。供体时间不参与旧版本可得性判定。
