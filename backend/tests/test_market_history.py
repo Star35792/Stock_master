@@ -83,8 +83,11 @@ def catalog(tmp_path, monkeypatch):
         c.execute("COPY FROM DATABASE src TO dst (SCHEMA); USE dst")
         history_control.install(c, queries)
     with duckdb.connect(str(dst)) as c:
-        fingerprint = sealed_lake.fingerprint(history.definitions(c, "control"))
-    monkeypatch.setattr(history, "receipt", lambda data: {"views": fingerprint})
+        views = history.definitions(c, "control")
+        fingerprint = sealed_lake.fingerprint(views)
+    monkeypatch.setattr(
+        history, "receipt", lambda data: {"views": fingerprint, "views_sql": views}
+    )
     engine = create_engine(f"duckdb:///{dst}")
     initialize_database(engine)
     yield engine
@@ -330,7 +333,7 @@ def test_changed_projection_fails_closed(catalog, tmp_path):
     with duckdb.connect(str(tmp_path / "control.db")) as c:
         assert history.validate(c, "control", tmp_path)
         c.execute("CREATE OR REPLACE VIEW market.daily_bar AS SELECT * FROM market.daily_bar_hot")
-        with pytest.raises(ValueError, match="changed control history"):
+        with pytest.raises(ValueError, match="changed control history.*market\\.daily_bar"):
             history.validate(c, "control", tmp_path)
     from scripts.maintenance import export_warm_layer
 

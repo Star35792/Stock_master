@@ -142,6 +142,17 @@ def validate(c, catalog, data):
         return False
     if not present or not required <= tables or views.keys() != {*KEYS, *map(base, KEYS)}:
         raise ValueError("incomplete control history")
-    if seal.fingerprint(views) != receipt(data)["views"]:
-        raise ValueError("changed control history views")
+    expected = receipt(data)
+    if seal.fingerprint(views) != expected["views"]:
+        detail = ""
+        reference = expected.get("views_sql")
+        if isinstance(reference, dict):
+            diff = next(
+                (f"{name}: {reference.get(name)!r} != {sql!r}"
+                 for name, sql in views.items() if reference.get(name) != sql),
+                "",
+            )
+            if diff:
+                detail = f" ({diff[:400]})"
+        raise ValueError("changed control history views" + detail)
     return True
