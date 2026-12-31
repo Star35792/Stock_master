@@ -1,8 +1,10 @@
-"""Generate and verify the aiDoc timestamped-document status index.
+"""Generate, verify, and query the aiDoc timestamped-document status index.
 
 Status truth lives in each document's own YAML frontmatter; this script only
-aggregates it into the status index and its linked pages. Run with
-``--check`` to fail on any index drift or invalid timestamped document.
+aggregates it into a compact summary index, linked detail pages, and an
+on-demand query view. Run with ``--check`` to fail on any index drift or
+invalid timestamped document; use ``--query`` / ``--status`` / ``--doc`` to
+look up records without reading the generated detail tables.
 
 Standard library only, and must work from any current working directory.
 """
@@ -21,7 +23,8 @@ INDEX_PATH = AIDOC / INDEX_NAME
 CURRENT_PATH = AIDOC / "20261228-0000-doc-status-current.md"
 RESEARCH_PATH = AIDOC / "20261228-0000-doc-status-research.md"
 SNAPSHOT_PATH = AIDOC / "20261228-1417-doc-status-snapshots.md"
-INDEX_PATHS = (INDEX_PATH, CURRENT_PATH, RESEARCH_PATH, SNAPSHOT_PATH)
+SUPERSEDED_PATH = AIDOC / "20261228-1417-doc-status-superseded.md"
+INDEX_PATHS = (INDEX_PATH, CURRENT_PATH, RESEARCH_PATH, SNAPSHOT_PATH, SUPERSEDED_PATH)
 
 DOC_TYPES = ("decision", "plan", "evidence", "analysis", "config", "index")
 STATUSES = ("current", "snapshot", "partially_superseded", "withdrawn")
@@ -168,68 +171,100 @@ def index_header(title: str, as_of: str) -> list[str]:
 
 def render(entries: list[DocEntry]) -> dict[Path, str]:
     as_of = max(str(entry.meta["as_of"]) for entry in entries)
-    pages = {}
+    pages: dict[Path, str] = {}
+    current = [e for e in entries if e.status == "current"]
+    snapshot = [e for e in entries if e.status == "snapshot"]
+    superseded = [e for e in entries if e.status == "partially_superseded"]
+    withdrawn = [e for e in entries if e.status == "withdrawn"]
+    groups = (
+        (CURRENT_PATH, "现行文档 · 数据、规划及其他主题",
+         [e for e in current if not e.rel.startswith("research/")]),
+        (RESEARCH_PATH, "现行文档 · 研究",
+         [e for e in current if e.rel.startswith("research/")]),
+        (SNAPSHOT_PATH, "一次性快照 · 回测、实验和清单", snapshot),
+        (SUPERSEDED_PATH, "部分被取代与已撤销", [*superseded, *withdrawn]),
+    )
+    for path, title, group in groups:
+        page = index_header(title, as_of)
+        page += [f"返回[文档状态索引]({INDEX_NAME})。本页共 {len(group)} 份。", ""]
+        if path == SUPERSEDED_PATH:
+            head = f"## {STATUS_LABEL['partially_superseded']} `status: partially_superseded`"
+            page += [f"{head}（{len(superseded)} 份）", ""]
+            page += render_table(superseded)
+            tail = f"## {STATUS_LABEL['withdrawn']} `status: withdrawn`"
+            page += [f"{tail}（{len(withdrawn)} 份）", ""]
+            page += render_table(withdrawn)
+        else:
+            page += render_table(group)
+        pages[path] = "\n".join(page)
+
     out = index_header("文档状态索引", as_of)
     out += [
-        "按状态查找记录，引用前核对原文的日期、适用范围和[引用规则](#如何引用)。",
+        f"合计 {len(entries)} 份带时间戳文档，不含自动生成的索引页。按状态查明细：",
         "",
     ]
-    for status in STATUSES:
-        bucket = [e for e in entries if e.status == status]
-        out.append(f"## {STATUS_LABEL[status]} `status: {status}`（{len(bucket)} 份）")
-        out.append("")
-        if status == "current":
-            sections = (
-                (CURRENT_PATH, "现行文档 · 数据、规划及其他主题", False),
-                (RESEARCH_PATH, "现行文档 · 研究", True),
-            )
-        elif status == "snapshot":
-            sections = ((SNAPSHOT_PATH, "一次性快照 · 回测、实验和清单", None),)
-        else:
-            out += render_table(bucket)
-            continue
-        for path, title, research in sections:
-            group = [
-                entry for entry in bucket
-                if research is None or entry.rel.startswith("research/") == research
-            ]
-            out.append(f"- [{title}]({path.name})（{len(group)} 份）")
-            page = index_header(title, as_of)
-            page += [f"返回[文档状态索引]({INDEX_NAME})。本页共 {len(group)} 份。", ""]
-            pages[path] = "\n".join(page + render_table(group))
-        out.append("")
-    out.append(f"合计 {len(entries)} 份带时间戳文档，不含自动生成的索引页。")
-    out.append("")
+    for path, title, group in groups:
+        out.append(f"- [{title}]({path.name})（{len(group)} 份）")
     out += [
+        "",
+        "## 按需查询（不整表读入）",
+        "",
+        "```bash",
+        "python scripts/doc_status_index.py --query <关键词>",
+        "python scripts/doc_status_index.py --status <状态> [--query <关键词>]",
+        "python scripts/doc_status_index.py --doc <文件名或路径后缀>",
+        "```",
+        "",
         "## 如何引用",
         "",
-        "- `current` 的决策或口径仍然有效。正文中的运行数字仅反映当时情况。",
-        "- `snapshot` 记录单次实验、回测或清单。引用时须注明日期及当时的偏差声明。",
-        "- `partially_superseded` 只可引用仍然有效的部分。取代去向见 `superseded_by`。",
-        "- `withdrawn` 已撤销，仅保留作审计。",
+        "- `current` 的决策或口径仍然有效；`snapshot` 须注明日期及当时的偏差声明。",
+        "- `partially_superseded` 只可引用仍有效的部分，取代去向见 `superseded_by`。",
+        "- `withdrawn` 已撤销，仅保留作审计。原文 YAML 为状态真源，索引只做聚合。",
         "",
-        "原文 YAML 中的 `doc_type` 取 " + " / ".join(f"`{item}`" for item in DOC_TYPES) + "。",
-        "`as_of` 表示口径的最后核实日期，文件名前缀表示创建时间。",
-        "`superseded_by` 的路径相对 `aiDoc/`，`../` 开头表示仓库根方向。",
-        "`note` 说明有效范围。即使决策仍在执行，部分事实也可能已经更新。",
-        "例如[研究库拆分决策](relations/20261024-1427-research-database-split.md)"
-        "仍然有效，其备注说明研究库表数已由 6 增为 7。",
-        "",
-        "无时间戳的路线图、系统地图、模块索引和 Schema 规划等文档维护当前状态。",
-        "历史记录与现状冲突时，以当前文档和代码为准，按[项目规则](../AGENTS.md)"
-        "更新原文备注或补充新决策。",
-        "",
-        "索引根据原文的 YAML 生成。运行 `uv run --project backend python "
-        "scripts/doc_status_index.py` 重建全部页面，加 `--check` 可只读核对。",
+        "重建：`uv run --project backend python scripts/doc_status_index.py`；"
+        "只读核对加 `--check`。完整规则见[文档维护](constraints/document-maintenance.md)。",
         "",
     ]
     pages[INDEX_PATH] = "\n".join(out)
     return pages
 
 
+def query(entries: list[DocEntry], text: str | None, status: str | None,
+          doc: str | None) -> int:
+    if status is not None and status not in STATUSES:
+        print(f"Unknown status: {status!r}; expected one of {STATUSES}", file=sys.stderr)
+        return 2
+    needle = text.lower() if text else None
+    matches = []
+    for entry in entries:
+        if status and entry.status != status:
+            continue
+        if doc and not (entry.rel == doc or entry.rel.endswith(doc)
+                        or entry.path.name == doc):
+            continue
+        haystack = " ".join((entry.rel, str(entry.meta.get("note", "")),
+                             *(entry.meta.get("superseded_by") or []))).lower()
+        if needle and needle not in haystack:
+            continue
+        matches.append(entry)
+    if not matches:
+        print("No matching timestamped documents.")
+        return 0
+    for entry in matches:
+        sup = entry.meta.get("superseded_by") or []
+        sup_text = "、".join(str(item) for item in sup) if sup else "—"
+        note = str(entry.meta.get("note") or "—").strip()
+        print(f"{entry.rel} | {entry.status} | {entry.meta['as_of']} | {sup_text} | {note}")
+    print(f"matched {len(matches)} documents")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="verify without writing")
+    parser.add_argument("--query", metavar="TEXT", help="filter by path, note, or superseded_by")
+    parser.add_argument("--status", choices=STATUSES, help="filter by status")
+    parser.add_argument("--doc", metavar="PATH", help="match a document path or filename suffix")
     args = parser.parse_args(argv)
     entries, problems = collect()
     if not entries:
@@ -239,6 +274,8 @@ def main(argv: list[str] | None = None) -> int:
         for item in problems:
             print("  -", item, file=sys.stderr)
         return 1
+    if args.query or args.status or args.doc:
+        return query(entries, args.query, args.status, args.doc)
     for path, expected in render(entries).items():
         if args.check:
             if not path.is_file() or path.read_text(encoding="utf-8") != expected:

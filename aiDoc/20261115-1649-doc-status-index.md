@@ -7,92 +7,25 @@ note: >-
 ---
 # 文档状态索引
 
-按状态查找记录，引用前核对原文的日期、适用范围和[引用规则](#如何引用)。
-
-## 现行有效 `status: current`（231 份）
+合计 459 份带时间戳文档，不含自动生成的索引页。按状态查明细：
 
 - [现行文档 · 数据、规划及其他主题](20261228-0000-doc-status-current.md)（43 份）
 - [现行文档 · 研究](20261228-0000-doc-status-research.md)（188 份）
-
-## 一次性快照 `status: snapshot`（179 份）
-
 - [一次性快照 · 回测、实验和清单](20261228-1417-doc-status-snapshots.md)（179 份）
+- [部分被取代与已撤销](20261228-1417-doc-status-superseded.md)（49 份）
 
-## 部分被取代 `status: partially_superseded`（48 份）
+## 按需查询（不整表读入）
 
-| 文档 | 类型 | 截至 | 取代/去向 | 备注 |
-| --- | --- | --- | --- | --- |
-| [`data/20261015-0254-historical-attribute-gaps.md`](data/20261015-0254-historical-attribute-gaps.md) | analysis | 2026-10-15 | [`data/20261016-0024-low-price-oversold-screen.md`](data/20261016-0024-low-price-oversold-screen.md)、[`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | 本文所列「行业时点」缺口已于 2026-11-11 由申万生效区间交付关闭；ST 与退市时点缺口继续挂账。 |
-| [`data/20261023-0247-warm-factor-ic-evidence.md`](data/20261023-0247-warm-factor-ic-evidence.md) | evidence | 2026-10-23 | [`research/20261027-2122-strategy-readiness-audit.md`](research/20261027-2122-strategy-readiness-audit.md) | IC 数字是 v2-qfq-2y 旧口径下的日级快照，因子池资格以 2026-10-27 审计为准。 |
-| [`data/20261026-valuation-history-backfill.md`](data/20261026-valuation-history-backfill.md) | evidence | 2026-10-26 | [`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md)、[`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | §7「行业时点不可得」只否证东财 BOARD_NAME 这一条路径，已被 2026-11-11 申万区间交付取代；估值字段级 PIT 判定与偏差登记继续有效。 项目级实盘范围以 2026-12-17 的 P6 计划为准。 |
-| [`data/20261027-0118-daily-data-factor-closure.md`](data/20261027-0118-daily-data-factor-closure.md) | evidence | 2026-10-27 | [`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | 数据→因子闭环链路继续有效；其中行业族按当前标签口径的部分已被时点区间交付取代。 |
-| [`plans/20261021-1708-research-output-maximization-plan.md`](plans/20261021-1708-research-output-maximization-plan.md) | plan | 2026-10-21 | [`plans/20261025-2340-data-backfill-review-brief.md`](plans/20261025-2340-data-backfill-review-brief.md)、[`data/20261125-1025-stock-price-limit-lineage.md`](data/20261125-1025-stock-price-limit-lineage.md)、[`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | 优先级与工作量估算为计划快照。P2-1 的历史回填推导口径已改为原始双边价带恢复，旧覆盖率仅描述旧规则运行。 项目级实盘范围以 2026-12-17 的 P6 计划为准。 |
-| [`plans/20261024-1522-training-window-selection-plan.md`](plans/20261024-1522-training-window-selection-plan.md) | plan | 2026-10-24 | [`research/20261218-0937-stock-training-universe-and-factor-dedup.md`](research/20261218-0937-stock-training-universe-and-factor-dedup.md) | 训练证券类型、选参镜像信号归并、配置哈希和窗口 ID 已更新。原门槛、首跑记录与窗口结构保留。 |
-| [`plans/20261025-2340-data-backfill-review-brief.md`](plans/20261025-2340-data-backfill-review-brief.md) | plan | 2026-10-25 | [`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | 方案 C 的行业时点部分已于 2026-11-11 落地；ST 历史与指数成分历史序列仍为待决选项。 |
-| [`plans/20261118-1711-external-project-absorption-plan.md`](plans/20261118-1711-external-project-absorption-plan.md) | plan | 2026-11-18 | — | Hikyuu、New Tea Quant、TickFlow 两轮本地源码扫描的吸收方案与证据快照。A1、A2、B 首片及 C 训练窗统计诊断首片已交付；当前状态见取代文档及其引用。其余候选、准入条件和来源证据继续有效，不改变事实源或策略资格。真实公司行为仍 reject，候选内部顺序不替代 roadmap 的正式近期优先级。 |
-| [`plans/20261119-1049-agent-overall-plan-and-sqlite.md`](plans/20261119-1049-agent-overall-plan-and-sqlite.md) | plan | 2026-11-19 | — | 整体需求、存储决定和阶段4—5继续适用；阶段2—3“未交付”的状态由后续决定取代。 正文保留第一阶段落定时的事实与验证记录，当前阶段见living docs和取代文档。 |
-| [`plans/20261119-1405-agent-reviewable-plans.md`](plans/20261119-1405-agent-reviewable-plans.md) | decision | 2026-11-19 | — | 冻结计划、输入来源和审批合同继续适用；执行尚未交付的阶段描述由第三阶段取代。 正文保留第二阶段落定时的事实与验证，恢复与跨库核验继续留在第四阶段。 默认先规划入口由 plans/20261120-1424-agent-streaming-and-query-default.md 取代为默认查询；原计划合同继续适用。 |
-| [`plans/20261119-1457-agent-permissions-and-execution.md`](plans/20261119-1457-agent-permissions-and-execution.md) | decision | 2026-11-19 | — | 第三阶段权限与执行合同继续适用；恢复待交付状态已由第四阶段决定取代。 正文保留第三阶段落定时的实施边界与验证记录；默认写关闭，未知写结果不重放。 |
-| [`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | plan | 2026-12-17 | [`research/20261217-1630-research-monitoring-and-execution-boundaries.md`](research/20261217-1630-research-monitoring-and-execution-boundaries.md) | 量化维度补全计划，源自 2026-12-17 与 ima 订阅知识库（H-Skill 量化研究员链路、 卖方金工择时/轮动/配置体系）的对照缺口分析。六个维度按「不依赖新数据优先」排序， P0/P1 阶段实施与验收口径、P4 版本名和 P6 授权以同日后续决定为准。各阶段进度见 roadmap.md。 |
-| [`relations/20260722-1519-autonomous-agent-team.md`](relations/20260722-1519-autonomous-agent-team.md) | config | 2026-07-22 | [`../AGENTS.md`](../AGENTS.md) | 文中引用的规则真源 AGENT.MD 已降级为兼容入口，协作规则与长期小组口径以仓库根 AGENTS.md 为准；本文保留为历史小组配置。 |
-| [`relations/20260722-1721-tiered-storage-architecture.md`](relations/20260722-1721-tiered-storage-architecture.md) | decision | 2026-07-22 | [`relations/20261023-1925-position-ledger-sqlite.md`](relations/20261023-1925-position-ledger-sqlite.md)、[`relations/20261024-1427-research-database-split.md`](relations/20261024-1427-research-database-split.md)、[`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md)、[`plans/20261119-1049-agent-overall-plan-and-sqlite.md`](plans/20261119-1049-agent-overall-plan-and-sqlite.md) | 分层思路仍在位；具体库划分与清理策略由后续决策扩展或取代，新增独立智能体 SQLite 状态库。 |
-| [`relations/20261021-1045-storage-split-phase1.md`](relations/20261021-1045-storage-split-phase1.md) | decision | 2026-10-21 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 决策在位，文中的容量与行数数字是当日执行快照。 |
-| [`relations/20261021-1150-storage-split-phase2-warm-layer.md`](relations/20261021-1150-storage-split-phase2-warm-layer.md) | decision | 2026-10-21 | [`relations/20261109-1648-control-plane-compaction-and-index-recovery.md`](relations/20261109-1648-control-plane-compaction-and-index-recovery.md)、[`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 决策在位，文中的容量与行数数字是当日执行快照。 |
-| [`relations/20261021-1424-storage-split-phase3-warm-layer-extension.md`](relations/20261021-1424-storage-split-phase3-warm-layer-extension.md) | decision | 2026-10-21 | [`relations/20261109-1648-control-plane-compaction-and-index-recovery.md`](relations/20261109-1648-control-plane-compaction-and-index-recovery.md) | 决策在位，文中的容量与行数数字是当日执行快照。 |
-| [`relations/20261023-1925-position-ledger-sqlite.md`](relations/20261023-1925-position-ledger-sqlite.md) | decision | 2026-10-23 | [`relations/20261024-1427-research-database-split.md`](relations/20261024-1427-research-database-split.md)、[`plans/20261119-1049-agent-overall-plan-and-sqlite.md`](plans/20261119-1049-agent-overall-plan-and-sqlite.md)、[`relations/20261130-2147-ths-ledger-position-sync.md`](relations/20261130-2147-ths-ledger-position-sync.md)、[`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | 保留持仓账本独立 SQLite 决定。研究分库和智能体状态库取代单 DuckDB、SQLite 唯一例外的表述。 2026-11-30 增加同花顺手工账本输入。第 5 条项目级券商边界由 P6 更新，账本本身不承担交易执行。 |
-| [`relations/20261106-1442-duckdb-unreplayable-wal-recovery.md`](relations/20261106-1442-duckdb-unreplayable-wal-recovery.md) | decision | 2026-11-06 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | ATTACH 无损恢复手法仍在用；WAL 处置与备份口径以本地存储保留与清理决策为准。 |
-| [`relations/20261109-1648-control-plane-compaction-and-index-recovery.md`](relations/20261109-1648-control-plane-compaction-and-index-recovery.md) | decision | 2026-11-09 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | CTAS 压缩与序列/索引恢复流程仍在位；文中测试基线与空间数字是当日快照。 |
-| [`relations/20261111-1415-a-stock-data-integration-assessment.md`](relations/20261111-1415-a-stock-data-integration-assessment.md) | analysis | 2026-11-11 | [`relations/20261111-1458-multi-source-reconciliation-activation.md`](relations/20261111-1458-multi-source-reconciliation-activation.md)、[`relations/20261111-1531-tencent-valuation-source.md`](relations/20261111-1531-tencent-valuation-source.md)、[`relations/20261111-1810-industry-point-in-time-history.md`](relations/20261111-1810-industry-point-in-time-history.md) | 评估结论中的 P0/P1 已由同日两份决策落地，P3 行业时点历史已由 20261111-1810 交付；其余分期建议仍未执行。 |
-| [`relations/20261111-1531-tencent-valuation-source.md`](relations/20261111-1531-tencent-valuation-source.md) | decision | 2026-11-11 | [`relations/20261112-1005-tencent-quote-day-roll.md`](relations/20261112-1005-tencent-quote-day-roll.md) | 接入决策在位；取哪一天收盘的判定被行情日滚动决策修正。 |
-| [`relations/20261130-2147-ths-ledger-position-sync.md`](relations/20261130-2147-ths-ledger-position-sync.md) | decision | 2026-11-30 | [`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | 接入同花顺投资账本 MCP，把用户自己的记账账本流水同步进本机持仓账本。 不连券商、不下单；只读的是用户手工记的账本，不是券商账户。 2026-12-17 项目级券商边界更新，本账本接口继续只读且无交易权限。 |
-| [`research/20260722-1511-quant-readiness-gap-analysis.md`](research/20260722-1511-quant-readiness-gap-analysis.md) | analysis | 2026-07-22 | [`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | 缺口清单大量条目已在后续 ADR 中关闭，引用前先核对当前 roadmap 现状章节。 项目级实盘范围以 2026-12-17 的 P6 计划为准。 |
-| [`research/20261013-2021-strategy-optimization-review.md`](research/20261013-2021-strategy-optimization-review.md) | analysis | 2026-10-13 | — | 评审建议为当时切片，落地情况以 roadmap 与各 ADR 为准。 |
-| [`research/20261014-1445-project-optimization-proposal-1.md`](research/20261014-1445-project-optimization-proposal-1.md) | analysis | 2026-10-14 | [`plans/20261217-1454-quant-dimension-expansion-plan.md`](plans/20261217-1454-quant-dimension-expansion-plan.md) | 提案为当时切片，其中存储与备份建议已被撤销或改写。 项目级实盘范围以 2026-12-17 的 P6 计划为准。 |
-| [`research/20261116-1440-backtest-sharpe-visibility.md`](research/20261116-1440-backtest-sharpe-visibility.md) | decision | 2026-11-16 | — | — |
-| [`research/20261116-1546-backtest-run-discovery.md`](research/20261116-1546-backtest-run-discovery.md) | decision | 2026-11-16 | — | — |
-| [`research/20261116-1734-backtest-comparison-curves.md`](research/20261116-1734-backtest-comparison-curves.md) | decision | 2026-11-16 | — | — |
-| [`research/20261117-0129-portfolio-plan-discovery.md`](research/20261117-0129-portfolio-plan-discovery.md) | decision | 2026-11-17 | — | — |
-| [`research/20261118-1746-signal-behavior-audit.md`](research/20261118-1746-signal-behavior-audit.md) | decision | 2026-11-18 | — | 三项目吸收方案 A1 的首个前后端实现：有界内存行为审计器及因子选股运行适配器。 只核验 factor_frame 到 signal 的抽样稳定性，不认证历史 PIT、收益或公司行为会计。 A1 已交付事实与范围继续有效。A2 仅有合同、B–H 全部待实施的状态被后续文档部分取代： 已新增 A2 合成工具和 B 比较首片，真实事件引擎与其余能力仍待准入。 |
-| [`research/20261121-1354-volume-stability-challenger.md`](research/20261121-1354-volume-stability-challenger.md) | evidence | 2026-11-21 | — | — |
-| [`research/20261121-1409-volume-stability-continuous-scenario.md`](research/20261121-1409-volume-stability-continuous-scenario.md) | evidence | 2026-11-21 | — | — |
-| [`research/20261121-1505-etf-trend-forward-observation.md`](research/20261121-1505-etf-trend-forward-observation.md) | evidence | 2026-11-21 | — | — |
-| [`research/20261125-0947-conditional-order-fill-paths.md`](research/20261125-0947-conditional-order-fill-paths.md) | evidence | 2026-11-25 | [`data/20261125-1025-stock-price-limit-lineage.md`](data/20261125-1025-stock-price-limit-lineage.md) | 结果保留为成交情景对照。后续严格回放按原始价带与状态血缘阻断两个历史窗口。 |
-| [`research/20261128-1110-stock-exit-auction-acceptance.md`](research/20261128-1110-stock-exit-auction-acceptance.md) | evidence | 2026-11-28 | [`research/20261128-1158-stock-price-tick-replay-audit.md`](research/20261128-1158-stock-price-tick-replay-audit.md) | 合成持仓、受理故障表与失败预算保留。整数档位的跌停价取整顺序已修正，受影响的回撤值以复核记录为准。 |
-| [`research/20261128-1226-stock-auction-continuous-cutoff-observation.md`](research/20261128-1226-stock-auction-continuous-cutoff-observation.md) | decision | 2026-11-28 | [`research/20261128-1558-stock-forward-quote-read-witness.md`](research/20261128-1558-stock-forward-quote-read-witness.md) | 冻结参数和两个截止仍在用。实读现在可经独立凭证回看，取代只标注当次读取时间的显示方式。 |
-| [`research/20261128-2310-stock-signal-lookback-forward-cohort.md`](research/20261128-2310-stock-signal-lookback-forward-cohort.md) | plan | 2026-11-28 | [`research/20261129-1136-stock-forward-single-slot-tenure.md`](research/20261129-1136-stock-forward-single-slot-tenure.md) | 盘前冻结、四个目标和第五日主价格指标继续沿用。第三日单委托补充标签使用新计划。 |
-| [`research/20261226-0747-training-ic-v1-oos-review.md`](research/20261226-0747-training-ic-v1-oos-review.md) | analysis | 2026-12-26 | — | 问题清单与优化优先级已被 20261228-0940 独立复核取代（后者含更细的数字证据、参数门槛与执行优先级）； 本文件的业绩复核表与分窗口数据仍然有效，故为 partially_superseded 而非 withdrawn。 原结论：风控闸门有效、因子选股未通过样本外检验；PIT/可交易性/幸存者偏差三项仍未验证。 |
-| [`research/20261227-0115-stock-target-market-scope.md`](research/20261227-0115-stock-target-market-scope.md) | evidence | 2026-12-27 | [`data/20261227-0616-baostock-daily-status-refresh.md`](data/20261227-0616-baostock-daily-status-refresh.md) | 沪深状态截至 12 月 21 日的覆盖描述已由后续四日增量更新。原对照数字保留，北交所缺口未变。 只读研究。在发现北交所逐日状态覆盖缺口后追加的目标市场范围对照。 保留全市场训练、评分和原执行约束，不变更默认策略、冻结结果或状态数据。 |
-| [`research/20261228-0859-main-board-scope.md`](research/20261228-0859-main-board-scope.md) | plan | 2026-12-28 | [`research/20261228-1205-cash-trading-rules.md`](research/20261228-1205-cash-trading-rules.md) | 股票限制与原对照保留。新研究另允许经核实的境内股票型 ETF 与主板个股共用现金。 |
-| [`research/20261228-1205-cash-trading-rules.md`](research/20261228-1205-cash-trading-rules.md) | decision | 2026-12-28 | [`research/20261228-1532-personal-mixed-costs.md`](research/20261228-1532-personal-mixed-costs.md) | 仅五万元账户佣金假设更新。交易与其他费用规则沿用。 |
-| [`research/20261228-1525-mixed-three-way-plan.md`](research/20261228-1525-mixed-three-way-plan.md) | plan | 2026-12-28 | [`research/20261228-1532-personal-mixed-costs.md`](research/20261228-1532-personal-mixed-costs.md) | 仅主费表更新，原组别和判定保持不变。 |
-| [`research/20261228-1600-tiered-provisional-status-scenario.md`](research/20261228-1600-tiered-provisional-status-scenario.md) | evidence | 2026-12-28 | — | 仅推导价带版本由 v2 接替。下述状态逻辑和 v1 历史实跑记录保留。 分层 provisional 状态执行场景（tiered_provisional_status_v1）的定义、契约测试、金融专家 独立复核与 recent 时段实跑。实跑结论：该时段的 unknown 全部来自整段无观察的证券， 场景按设计零提级，tiered 与 adjacent 逐项相同；stored→adjacent 差距来自参考价而非状态。 产物 research_only，不构成晋级依据。 |
-| [`research/20261228-1858-stock-activity.md`](research/20261228-1858-stock-activity.md) | decision | 2026-12-28 | — | — |
-| [`strategy/20260922-1314-price-value-margin-strategy.md`](strategy/20260922-1314-price-value-margin-strategy.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
-| [`strategy/20261227-2359-price-value-v1-v2.md`](strategy/20261227-2359-price-value-v1-v2.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
-| [`strategy/20261227-2359-price-value-v3.md`](strategy/20261227-2359-price-value-v3.md) | decision | 2026-11-16 | [`research/20261217-1022-value-investing-growth-audit.md`](research/20261217-1022-value-investing-growth-audit.md) | 策略定义 @v3、锁定阈值和治理规则继续生效。内核修订号、完整窗口检查、成长路径归因与只读复查以 2026-12-17 修订为准。原实跑为历史快照。 |
-
-## 已撤销 `status: withdrawn`（1 份）
-
-| 文档 | 类型 | 截至 | 取代/去向 | 备注 |
-| --- | --- | --- | --- | --- |
-| [`relations/20261013-2207-storage-diagnosis-and-plan.md`](relations/20261013-2207-storage-diagnosis-and-plan.md) | plan | 2026-10-13 | [`relations/20261112-1341-local-storage-retention-and-cleanup.md`](relations/20261112-1341-local-storage-retention-and-cleanup.md) | 保留灾备副本、滚动备份、直接清理 WAL 与保留 30 份筛选快照的建议均已被撤销，不得作为当前口径引用。 |
-
-合计 459 份带时间戳文档，不含自动生成的索引页。
+```bash
+python scripts/doc_status_index.py --query <关键词>
+python scripts/doc_status_index.py --status <状态> [--query <关键词>]
+python scripts/doc_status_index.py --doc <文件名或路径后缀>
+```
 
 ## 如何引用
 
-- `current` 的决策或口径仍然有效。正文中的运行数字仅反映当时情况。
-- `snapshot` 记录单次实验、回测或清单。引用时须注明日期及当时的偏差声明。
-- `partially_superseded` 只可引用仍然有效的部分。取代去向见 `superseded_by`。
-- `withdrawn` 已撤销，仅保留作审计。
+- `current` 的决策或口径仍然有效；`snapshot` 须注明日期及当时的偏差声明。
+- `partially_superseded` 只可引用仍有效的部分，取代去向见 `superseded_by`。
+- `withdrawn` 已撤销，仅保留作审计。原文 YAML 为状态真源，索引只做聚合。
 
-原文 YAML 中的 `doc_type` 取 `decision` / `plan` / `evidence` / `analysis` / `config` / `index`。
-`as_of` 表示口径的最后核实日期，文件名前缀表示创建时间。
-`superseded_by` 的路径相对 `aiDoc/`，`../` 开头表示仓库根方向。
-`note` 说明有效范围。即使决策仍在执行，部分事实也可能已经更新。
-例如[研究库拆分决策](relations/20261024-1427-research-database-split.md)仍然有效，其备注说明研究库表数已由 6 增为 7。
-
-无时间戳的路线图、系统地图、模块索引和 Schema 规划等文档维护当前状态。
-历史记录与现状冲突时，以当前文档和代码为准，按[项目规则](../AGENTS.md)更新原文备注或补充新决策。
-
-索引根据原文的 YAML 生成。运行 `uv run --project backend python scripts/doc_status_index.py` 重建全部页面，加 `--check` 可只读核对。
+重建：`uv run --project backend python scripts/doc_status_index.py`；只读核对加 `--check`。完整规则见[文档维护](constraints/document-maintenance.md)。

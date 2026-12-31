@@ -17,6 +17,7 @@
 
 ## doc_status_index.py
 
-- 从 `aiDoc/` 各时间戳文档的 YAML frontmatter 生成[文档状态索引](../aiDoc/20261115-1649-doc-status-index.md)。主索引保留快照、部分被取代和已撤销的文档，现行文档按研究和其他主题分表。生成和 `--check` 覆盖全部页面，检查模式只比不写。
-- 索引页不参与自身统计。`backend/tests/test_doc_status_index.py` 检查 frontmatter、取代路径、分表归属、条目唯一性和索引漂移。文档大小检查见[根规则](../AGENTS.md#文档维护)。
-- `superseded_by` 路径相对 `aiDoc/`，`../` 开头指向仓库根方向；词表改动要同步根 `AGENTS.md` 的「文档维护」小节。
+- 从 `aiDoc/` 各时间戳文档的 YAML frontmatter 生成[文档状态索引](../aiDoc/20261115-1649-doc-status-index.md)：主索引只留状态计数与分表链接，现行/快照/部分被取代与已撤销的明细分别在四张分表。生成和 `--check` 覆盖全部页面，检查模式只比不写。
+- 查询用 `--query <关键词>`、`--status <状态>`、`--doc <文件名后缀>`，不整表读入明细页；`__main__` 为真源入口，标准库实现、任意工作目录可运行。
+- 索引页不参与自身统计。`backend/tests/test_doc_status_index.py` 检查 frontmatter、取代路径、分表归属、条目唯一性、主索引体积和索引漂移。文档与常驻预算检查见[根规则](../AGENTS.md#文档维护)。
+- `superseded_by` 路径相对 `aiDoc/`，`../` 开头指向仓库根方向；词表改动要同步[文档维护与上下文预算](../aiDoc/constraints/document-maintenance.md)的对应小节。

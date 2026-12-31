@@ -19,7 +19,9 @@ INDEX_PATH = AIDOC / "20261115-1649-doc-status-index.md"
 CURRENT_PATH = AIDOC / "20261228-0000-doc-status-current.md"
 RESEARCH_PATH = AIDOC / "20261228-0000-doc-status-research.md"
 SNAPSHOT_PATH = AIDOC / "20261228-1417-doc-status-snapshots.md"
+SUPERSEDED_PATH = AIDOC / "20261228-1417-doc-status-superseded.md"
 GENERATOR = REPO_ROOT / "scripts" / "doc_status_index.py"
+INDEX_PATHS = {INDEX_PATH, CURRENT_PATH, RESEARCH_PATH, SNAPSHOT_PATH, SUPERSEDED_PATH}
 
 DOC_TYPES = {"decision", "plan", "evidence", "analysis", "config", "index"}
 STATUSES = {"current", "snapshot", "partially_superseded", "withdrawn"}
@@ -28,7 +30,8 @@ STAMPED = re.compile(r"^20\d{6}(-\d{4})?-.*\.md$")
 
 def timestamped_docs() -> list[Path]:
     return sorted(
-        path for path in AIDOC.rglob("*.md") if STAMPED.match(path.name) and path != INDEX_PATH
+        path for path in AIDOC.rglob("*.md")
+        if STAMPED.match(path.name) and path not in INDEX_PATHS
     )
 
 
@@ -87,24 +90,44 @@ def test_index_is_generated_from_frontmatter() -> None:
 
 
 def test_index_lists_each_source_once_on_the_right_page() -> None:
-    expected = {INDEX_PATH: [], CURRENT_PATH: [], RESEARCH_PATH: [], SNAPSHOT_PATH: []}
+    expected = {p: [] for p in (CURRENT_PATH, RESEARCH_PATH, SNAPSHOT_PATH, SUPERSEDED_PATH)}
     for path in timestamped_docs():
-        if path in expected:
-            continue
         rel = path.relative_to(AIDOC).as_posix()
-        page = INDEX_PATH
         status = frontmatter(path)["status"]
-        if status == "snapshot":
-            page = SNAPSHOT_PATH
-        elif status == "current":
+        if status == "current":
             page = RESEARCH_PATH if rel.startswith("research/") else CURRENT_PATH
+        elif status == "snapshot":
+            page = SNAPSHOT_PATH
+        else:
+            page = SUPERSEDED_PATH
         expected[page].append(rel)
 
     main = INDEX_PATH.read_text(encoding="utf-8")
+    assert len(main.encode("utf-8")) <= 4_000
     for page, sources in expected.items():
         content = page.read_text(encoding="utf-8")
-        if page != INDEX_PATH:
-            assert f"]({page.name})" in main
-            assert f"]({INDEX_PATH.name})" in content
+        assert f"]({page.name})" in main
+        assert f"]({INDEX_PATH.name})" in content
         links = re.findall(r"^\| \[`[^`]+`\]\(([^)]+)\)", content, re.M)
         assert sorted(links) == sorted(sources), page.name
+
+
+def test_query_returns_matching_status_without_reading_tables() -> None:
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, str(GENERATOR), "--status", "withdrawn"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "matched 1 documents" in result.stdout
+    assert " | withdrawn | " in result.stdout
+
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, str(GENERATOR), "--doc", "20261024-1427-research-database-split.md"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "relations/20261024-1427-research-database-split.md |" in result.stdout
