@@ -17,8 +17,8 @@
 - 用户希望 vibe coding 时由 AI 主动维护产品、架构、代码规则、计划和记忆文档，不要让用户手动追文档。
 - 用户希望调试前端时同时启动后端，通过真实 FastAPI 接口联调；隔离样本与接口测试可补充反例，不能只启前端 mock 后就声称前后端验收完成。
 - 用户要求测试临时目录由其手动清理：AI 提供受限脚本及命令，只做预览，不代执行 `--apply`。入口 `scripts/cleanup_test_artifacts.py` 只接受 `backend/.pytest_tmp/` 下精确运行目录名，默认输出大小、数量和清单摘要，拒绝链接/越界，不涉及业务库、WAL 或温层。
-- 项目文档采用分层嵌套的 `AGENTS.md` 作为 AI 协作规则唯一真源（根 `AGENTS.md` 承载跨模块规则，`backend/`、`frontend/`、`scripts/`、`libs/` 各自的 `AGENTS.md` 承载模块规则，就近优先），`AGENT.MD` 仅为兼容入口、不承载规则；`aiDoc/` 仍是唯一项目文档目录，同时承载正式设计和轻量 reference。
-- 当前项目已经进入较大体量阶段，默认应通过 reference 精确读取相关文档，避免每次全量读取。
+- 项目文档采用分层嵌套的 `AGENTS.md` 与 [`aiDoc/constraints/`](../constraints/) 共同作为 AI 协作规则唯一真源（根 `AGENTS.md` 承载跨模块红线与路由，约束分篇承载完整条款，`backend/`、`frontend/`、`scripts/`、`libs/` 各自的 `AGENTS.md` 承载模块规则，就近优先），`AGENT.MD` 仅为兼容入口、不承载规则；`aiDoc/` 仍是唯一项目文档目录，同时承载正式设计和轻量 reference。
+- 当前项目已经进入较大体量阶段，常驻上下文受预算约束（见[文档维护与上下文预算](../constraints/document-maintenance.md)），默认按入口和约束路由精确读取相关文档，避免全量读取、整表读入状态索引或重复加载细则。
 - 日级数据→因子闭环由 `app/scheduler/daily_loop.py` 编排：行情同步完成后，按开关暂存构建 `curated/prices_qfq`，因子绑定暂存输入计算，经认证后发布并激活 market/curated release；失败不发布，任务留痕于物理 `metadata.job_log`（业务域称 system）。存储细节见 [系统关系](../relations/system-map.md)。
 - **存储偏好：本机只保留必要事实的单份权威数据，不做自动备份。** `backend/data/stock_master.duckdb` 是主事实库；研究库、手工 SQLite 账本、有效温层 release 链各自保存不同事实，不是主库备份。旧全库副本、过期 staging 和可重建缓存应有清理路径；清理前核对 active/父链/审计引用。2026-10-13 曾清理 6 个历史全量副本（31.6 GiB），背景见 `aiDoc/relations/20261013-2207-storage-diagnosis-and-plan.md`。
 - 用户明确选择估值筛选仅保留最新全量报告及跟踪 cohort；历史 `price_value_screen` 任务只需留日期、状态、数量和快照哈希摘要，不需保留旧报告 JSON，并接受旧全量报告无法精确回看的影响。

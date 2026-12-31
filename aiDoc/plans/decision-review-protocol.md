@@ -93,7 +93,7 @@ T2 是影响分级，不自动等于固定人数。主代理在确定方案前�
 当用户要求 AI 执行 `git commit` 或创建 PR 时，提交动作前必须：
 
 1. 读取 `git status` 和 staged diff；未暂存时检查拟提交 diff，不能把无关工作区变更混入评审或提交。
-2. 重新执行 T0/T1/T2 分级，并读取根 `AGENTS.md`、受影响模块的 `AGENTS.md`、`aiDoc/README.md`、`aiDoc/plans/README.md` 和受影响边界的 reference。
+2. 重新执行 T0/T1/T2 分级，并读取根 `AGENTS.md`、受影响模块的 `AGENTS.md`、`aiDoc/README.md`、约束层对应分篇和受影响边界的 reference。
 3. 核对变更与当前阶段、近期优先级、架构、金融语义、测试、文档同步和敏感信息的一致性。
 4. T2 若没有针对当前需求和当前 diff 的有效风险分级及触发式复核，按第 2 节补齐；T0/T1 只做轻量检查。
 5. 输出项目现状评审报告后，才能决定是否执行提交。
