@@ -24,30 +24,19 @@
 
 依赖
 ----
-``a-stock-data`` 是一个「结构化 Markdown + 内嵌 Python」的 Skill 包，不是 pip
-包。本模块通过 :mod:`a_stock_data.loader` 加载它 —— 该 loader 会用 AST 白名单
-剥离模块级副作用（import 零网络请求）。
+盘后包的下载与二进制解析由 :mod:`app.data_sources.tdx_package` 原生实现，
+只使用标准库，不依赖任何外部参考目录。
 """
 
 from __future__ import annotations
 
-import sys
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
 from typing import Any
 
 from app.data_sources.base import DailyBarRecord
-
-#: 仓库根目录（本文件位于 ``backend/app/data_sources/``）
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-
-#: ``libs/`` 下的 a-stock-data 加载器所在目录
-_LIBS_DIR = _REPO_ROOT / "libs"
-
-if str(_LIBS_DIR) not in sys.path:
-    sys.path.insert(0, str(_LIBS_DIR))
+from app.data_sources.tdx_package import fetch_daily_package
 
 
 class TdxOfficialDataError(RuntimeError):
@@ -89,44 +78,23 @@ class TdxOfficialDataSource:
     name = "tdx_official"
     source_type = "vendor"
 
-    def __init__(self, *, skill_path: Path | None = None) -> None:
-        self._skill_path = skill_path
-        self._module: Any | None = None
-
-    def _load(self) -> Any:
-        if self._module is not None:
-            return self._module
-        try:
-            from a_stock_data.loader import load
-        except ImportError as exc:  # pragma: no cover - 环境缺依赖时的显式失败
-            raise TdxOfficialDataError(
-                f"无法加载 a_stock-data loader（{_LIBS_DIR}）: {exc}"
-            ) from exc
-        kwargs = {"path": self._skill_path} if self._skill_path is not None else {}
-        module, _skipped = load(**kwargs)
-        self._module = module
-        return module
-
     def fetch_package(self, trade_date: date) -> TdxPackage:
         """下载并解析某一交易日的通达信官网盘后包。
 
         非交易日、当日包尚未发布（通常收盘后数小时）、或早于官网保留范围时，
-        底层会抛 ``ValueError`` —— 这里原样抛出，让上层把"没有盘后包"记成
-        一条可读的错误，而不是伪装成"抓到 0 行"。
+        底层抛 ``ValueError``，这里包装为 ``TdxOfficialDataError`` 并保留原因，
+        让上层把"没有盘后包"记成一条可读的错误，而不是伪装成"抓到 0 行"。
         """
-        module = self._load()
-        ymd = trade_date.strftime("%Y%m%d")
         try:
-            frame = module.tdx_daily_package(ymd)
+            source_rows = fetch_daily_package(trade_date)
         except (ValueError, RuntimeError) as exc:
             raise TdxOfficialDataError(f"{trade_date} 通达信盘后包不可用: {exc}") from exc
 
-        if frame is None or len(frame) == 0:
+        if not source_rows:
             raise TdxOfficialDataError(f"{trade_date} 通达信盘后包为空")
 
-        frame = frame.rename(columns={c: c.lower() for c in frame.columns})
         rows: list[dict[str, Any]] = []
-        for record in frame.to_dict("records"):
+        for record in source_rows:
             code = str(record.get("code", "")).zfill(6)
             exchange = _market_to_exchange(str(record.get("market", "")))
             if not code or not exchange:

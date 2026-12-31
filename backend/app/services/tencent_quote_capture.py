@@ -129,7 +129,7 @@ class TencentQuoteCaptureService:
                 "symbol": symbol,
                 "source_url": source_url,
                 "quote": {
-                    key: str(value) if isinstance(value, float) else value
+                    key: str(value) if isinstance(value, (float, Decimal)) else value
                     for key, value in quote.items()
                 },
             }

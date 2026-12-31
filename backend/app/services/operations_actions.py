@@ -88,7 +88,7 @@ class OperationsActionService:
             configured = service.data_source.has_local_source()
             executable = bool(symbol and configured)
             if not configured:
-                summary = "缺少本机 a-stock-data-main/SKILL.md。"
+                summary = "腾讯报价采集协议未就绪。"
             elif not symbol:
                 summary = "证券主数据中无对应的有效人民币股票。请核对代码和交易所。"
             else:

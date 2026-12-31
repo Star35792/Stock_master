@@ -95,22 +95,14 @@ The collector checks identity and price independently:
 
 from __future__ import annotations
 
-import sys
+import urllib.request
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from decimal import ROUND_HALF_UP, Decimal
-from pathlib import Path
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal
 
-_LIBS_ROOT = Path(__file__).resolve().parents[3] / "libs"
-if str(_LIBS_ROOT) not in sys.path:
-    sys.path.insert(0, str(_LIBS_ROOT))
-
-from a_stock_data.loader import (  # noqa: E402
-    DEFAULT_SKILL_PATH,
-    load as _load_a_stock_data,
-)
+from app.data_sources.vendor_symbols import vendor_quote_key
 
 #: Maximum number of codes per request.  The vendor builds the quote URL from
 #: the code list, and a large enough list overflows the URI length limit and
@@ -259,6 +251,100 @@ def stock_quote_key(symbol: str) -> str:
     return exchange.lower() + code
 
 
+def json_safe(value: Any) -> Any:
+    """Recursively turn ``Decimal`` values into strings for JSON columns.
+
+    Quote values are exact ``Decimal`` inside the adapter; database JSON
+    columns use the default JSON encoder, which rejects ``Decimal``.  Converting
+    at the snapshot boundary keeps the numeric precision as text.
+    """
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [json_safe(item) for item in value]
+    return value
+
+
+def _quote_number(value: str) -> Decimal:
+    """Parse a vendor numeric field as an exact decimal; blank means zero.
+
+    The vendor's GBK payload carries decimal text, so parsing it directly into
+    ``Decimal`` keeps financial quantities exact from the boundary onward.
+    """
+    text = value.strip()
+    if not text:
+        return Decimal(0)
+    try:
+        number = Decimal(text)
+    except InvalidOperation as exc:
+        raise ValueError(f"腾讯报价返回无法识别的数值 {value!r}") from exc
+    if not number.is_finite():
+        raise ValueError(f"腾讯报价返回非有限数值 {value!r}")
+    return number
+
+
+def fetch_raw_quotes(codes: list[str]) -> dict[str, dict[str, Any]]:
+    """Fetch and parse the Tencent ``qt.gtimg.cn`` quote endpoint.
+
+    ``codes`` accepts bare six-digit codes as well as explicit ``sh``/``sz``/``bj``
+    prefixes or ``CODE.EXCHANGE`` suffixes; the result uses the original request
+    keys so explicit ``sh000001`` and ``sz000001`` cannot collide.
+    """
+    prefixed = [vendor_quote_key(code) for code in codes]
+    key_of = dict(zip(prefixed, codes, strict=True))
+    url = "https://qt.gtimg.cn/q=" + ",".join(prefixed)
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        payload = response.read().decode("gbk")
+
+    quotes: dict[str, dict[str, Any]] = {}
+    for line in payload.strip().split(";"):
+        if not line.strip() or "=" not in line or '"' not in line:
+            continue
+        vendor_key = line.split("=")[0].split("_")[-1]
+        vals = line.split('"')[1].split("~")
+        if len(vals) < 53:
+            continue
+        code = key_of.get(vendor_key, vendor_key[2:])
+        quote = {
+            "name": vals[1],
+            "price": _quote_number(vals[3]),
+            "last_close": _quote_number(vals[4]),
+            "open": _quote_number(vals[5]),
+            "change_amt": _quote_number(vals[31]),
+            "change_pct": _quote_number(vals[32]),
+            "high": _quote_number(vals[33]),
+            "low": _quote_number(vals[34]),
+            "amount_wan": _quote_number(vals[37]),
+            "turnover_pct": _quote_number(vals[38]),
+            "pe_ttm": _quote_number(vals[39]),
+            "amplitude_pct": _quote_number(vals[43]),
+            # 44 = 流通市值，45 = 总市值（历史上曾标反）。单位均为亿元。
+            "float_mcap_yi": _quote_number(vals[44]),
+            "mcap_yi": _quote_number(vals[45]),
+            "pb": _quote_number(vals[46]),
+            "limit_up": _quote_number(vals[47]),
+            "limit_down": _quote_number(vals[48]),
+            "vol_ratio": _quote_number(vals[49]),
+            "pe_static": _quote_number(vals[52]),
+        }
+        # 僵尸报价检测：对已迁移的北交所老码 / 长期停牌股，供应商照样返回
+        # HTTP 200 与一份定格在最后交易日的报价（成交额为 0、最新价等于昨收）。
+        quote["is_stale"] = (
+            quote["amount_wan"] == 0
+            and quote["price"] == quote["last_close"]
+            and quote["price"] > 0
+        )
+        if quote["is_stale"] and vendor_key[2:4] in ("43", "83", "87"):
+            quote["stale_reason"] = "北交所老号段，多数已迁至 920xxx，请按名称反查现行代码"
+        elif quote["is_stale"]:
+            quote["stale_reason"] = "成交量为 0（停牌 / 未开盘 / 废码），报价非当日真实成交"
+        quotes[code] = quote
+    return quotes
+
+
 class TencentQuoteDataSource:
     """Fetch valuation observations from the Tencent quote endpoint."""
 
@@ -267,21 +353,15 @@ class TencentQuoteDataSource:
 
     @staticmethod
     def has_local_source() -> bool:
-        return DEFAULT_SKILL_PATH.is_file()
+        """The vendor protocol is implemented in this adapter; no external asset needed."""
+        return callable(fetch_raw_quotes)
 
     def __init__(self, *, batch_size: int = BATCH_SIZE) -> None:
         if batch_size < 1:
             raise ValueError("batch_size must be positive")
         self.batch_size = batch_size
-        self._module: Any | None = None
 
     # ------------------------------------------------------------------ fetch
-
-    def _load(self) -> Any:
-        if self._module is None:
-            module, _skipped = _load_a_stock_data()
-            self._module = module
-        return self._module
 
     def fetch_quotes(self, codes: list[str]) -> dict[str, dict[str, Any]]:
         """Fetch parsed vendor quotes for bare codes or explicit vendor-prefixed codes.
@@ -290,14 +370,13 @@ class TencentQuoteDataSource:
         abort the whole sweep, and a failed batch is reported rather than
         silently skipped.
         """
-        module = self._load()
         cleaned = [code.strip() for code in codes if code and code.strip()]
         if not cleaned:
             return {}
         quotes: dict[str, dict[str, Any]] = {}
         for offset in range(0, len(cleaned), self.batch_size):
             chunk = cleaned[offset : offset + self.batch_size]
-            quotes.update(module.tencent_quote(chunk))
+            quotes.update(fetch_raw_quotes(chunk))
         return quotes
 
     # --------------------------------------------------------------- normalise
@@ -415,12 +494,14 @@ class TencentQuoteDataSource:
                         price_basis=price_basis,
                         places=_RATIO_PLACES,
                     ),
-                    raw_payload={
-                        **payload,
-                        "_close_field": close_field,
-                        "_quote_day_price": str(price_basis),
-                        "_caliber": "restated_to_close",
-                    },
+                    raw_payload=json_safe(
+                        {
+                            **payload,
+                            "_close_field": close_field,
+                            "_quote_day_price": str(price_basis),
+                            "_caliber": "restated_to_close",
+                        }
+                    ),
                 )
             )
         return records
@@ -434,5 +515,6 @@ __all__ = [
     "TencentQuoteDataSource",
     "ValuationRecord",
     "close_field_for_quote_day",
+    "json_safe",
     "to_symbol",
 ]

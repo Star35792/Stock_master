@@ -133,6 +133,7 @@ from app.data_sources.tencent import (
     CloseField,
     TencentQuoteDataSource,
     close_field_for_quote_day,
+    json_safe,
     stock_quote_key,
     to_symbol,
 )
@@ -517,7 +518,7 @@ class TencentValuationCollectionService:
                     "fetched_at_utc": fetched_at,
                     "requested_codes": len(codes),
                     "received": len(quotes),
-                    "quotes": quotes,
+                    "quotes": json_safe(quotes),
                 }
                 db.add(
                     RawVendorSnapshot(

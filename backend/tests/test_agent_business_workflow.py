@@ -2,6 +2,7 @@
 
 import json
 from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -79,6 +80,16 @@ def approve(client, model, steps, text):
     ("quote", "expected_status", "observation_status"),
     [
         ({"price": 12.34, "pe_ttm": 0, "pb": 1.5, "is_stale": False}, "success", "captured"),
+        (
+            {
+                "price": Decimal("12.34"),
+                "pe_ttm": Decimal("0"),
+                "pb": Decimal("1.5"),
+                "is_stale": False,
+            },
+            "success",
+            "captured",
+        ),
         ({"price": 12.34, "is_stale": True}, "partial", "vendor_stale"),
         (None, "failed", "no_quote"),
     ],

@@ -1,4 +1,4 @@
-"""跨源对账：用 a-stock-data 独立源核验 market 层的可信度。
+"""跨源对账：用独立厂商数据核验 market 层的可信度。
 
 对账对象
 --------
@@ -17,26 +17,23 @@
 新浪 qfq 因子是**除数**（前复权价 = 不复权价 ÷ factor），项目 v1 因子是**乘数**
 （前复权价 = 不复权价 × factor）。两者互为倒数，对账必须先统一方向再比数值。
 
-用法::
+用法（从 ``backend/`` 目录运行）::
 
-    python scripts/ingest/reconcile_with_a_stock_data.py --trade-date 2026-11-10
-    python scripts/ingest/reconcile_with_a_stock_data.py --trade-date 2026-11-10 --write
+    python -m scripts.ingest.reconcile_vendor_sources --trade-date 2026-11-10
 """
 
 from __future__ import annotations
 
 import argparse
-import sys
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 
+from app.data_sources.sina_adjust import fetch_adjust_factors
+from app.data_sources.tdx_package import fetch_daily_package
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO_ROOT / "libs"))
-
-from a_stock_data.loader import load  # noqa: E402
-
 DEFAULT_DB = REPO_ROOT / "backend" / "data" / "stock_master.duckdb"
 
 #: 生产路径使用的复权因子版本（curated 层按此过滤）
@@ -48,9 +45,9 @@ def _market_prefix(market: str) -> str:
     return {"sh": "SH", "sz": "SZ", "bj": "BJ"}.get(str(market).lower(), "SZ")
 
 
-def fetch_tdx_package(mod, ymd: str) -> pd.DataFrame:
+def fetch_tdx_package(ymd: str) -> pd.DataFrame:
     """取通达信官网盘后包并归一化列名与 symbol 格式。"""
-    frame = mod.tdx_daily_package(ymd)
+    frame = pd.DataFrame(fetch_daily_package(ymd))
     frame = frame.rename(columns={c: c.lower() for c in frame.columns})
     frame["code6"] = frame["code"].astype(str).str.zfill(6)
     frame["symbol"] = frame.apply(
@@ -126,13 +123,13 @@ def reconcile_daily_bar(con, pkg: pd.DataFrame, trade_date: str) -> dict:
     }
 
 
-def reconcile_adjustment_factor(con, mod, symbols: list[str]) -> pd.DataFrame:
+def reconcile_adjustment_factor(con, symbols: list[str]) -> pd.DataFrame:
     """复权因子对拍（先统一方向：新浪是除数，项目 v1 是乘数）。"""
     rows = []
     for symbol in symbols:
         code = symbol.split(".")[0]
         try:
-            sina_steps = mod.sina_adjust_factor(code, "qfq")
+            sina_steps = fetch_adjust_factors(code, "qfq")
         except Exception as exc:
             rows.append({"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"})
             continue
@@ -186,7 +183,7 @@ def reconcile_adjustment_factor(con, mod, symbols: list[str]) -> pd.DataFrame:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="a-stock-data 跨源对账")
+    parser = argparse.ArgumentParser(description="独立厂商跨源对账")
     parser.add_argument("--db", default=str(DEFAULT_DB))
     parser.add_argument("--trade-date", required=True, help="交易日 YYYY-MM-DD")
     parser.add_argument(
@@ -196,14 +193,10 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    mod, skipped = load()
-    if skipped:
-        print(f"[loader] {len(skipped)} 个代码块被跳过（多为可选依赖缺失）")
-
     ymd = args.trade_date.replace("-", "")
     con = duckdb.connect(args.db, read_only=True)
     try:
-        pkg = fetch_tdx_package(mod, ymd)
+        pkg = fetch_tdx_package(ymd)
         result = reconcile_daily_bar(con, pkg, args.trade_date)
 
         print(f"\n=== 日线对拍 {args.trade_date}（通达信官网盘后包 vs market.daily_bar）===")
@@ -239,7 +232,7 @@ def main() -> int:
             )
 
         symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
-        factors = reconcile_adjustment_factor(con, mod, symbols)
+        factors = reconcile_adjustment_factor(con, symbols)
         print("\n=== 复权因子对拍（新浪 vs market.adjustment_factor v1，已归一方向）===")
         print(factors.to_string(index=False))
     finally:

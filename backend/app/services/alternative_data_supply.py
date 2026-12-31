@@ -257,7 +257,7 @@ DATASET_SUPPLY_REGISTRY: dict[str, DatasetSupplySpec] = {
             pit_semantics=PitSemantics.NEXT_SESSION_PUBLISH,
             status=SupplyStatus.NOT_CONNECTED,
             blocker="端点可用但未接入；业绩预告有公告日，可按公告日切 PIT",
-            notes="a-stock-data §14.1 earnings_forecast 可提供",
+            notes="东财 datacenter 业绩预告端点可提供，纳入前须登记来源与 PIT 口径",
         ),
         DatasetSupplySpec(
             dataset="profit_warning",
@@ -276,7 +276,7 @@ DATASET_SUPPLY_REGISTRY: dict[str, DatasetSupplySpec] = {
             pit_semantics=PitSemantics.NEXT_SESSION_PUBLISH,
             status=SupplyStatus.NOT_CONNECTED,
             blocker="端点可用但未接入；两融为 T+1 披露",
-            notes="a-stock-data §4.1 margin_trading 可提供",
+            notes="东财 datacenter 融资融券明细端点可提供，T+1 披露",
         ),
         DatasetSupplySpec(
             dataset="northbound_flow",
