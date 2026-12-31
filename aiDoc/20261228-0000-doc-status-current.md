@@ -1,13 +1,13 @@
 ---
 doc_type: index
 status: current
-as_of: 2026-12-29
+as_of: 2026-12-30
 note: >-
   由 scripts/doc_status_index.py 生成。索引日期取全部原文中最近的核实日。
 ---
 # 现行文档 · 数据、规划及其他主题
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 42 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 43 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -44,6 +44,7 @@ note: >-
 | [`plans/20261226-0814-delisted-history-backfill-t2.md`](plans/20261226-0814-delisted-history-backfill-t2.md) | plan | 2026-12-26 | — | 步骤 2「回补退市股历史日线」的单独 T2 方案与评审材料。基于 2026-12-26 技术侦察： Tushare daily 端点 4/4 有界窗口实测可取到退市股历史 OHLCV，状态类端点被 provider_rejected； 回测读取的温层 2022-2024 分区 95 只窗口内退市股 0 行。数据库专家独立复核为「有条件通过」， 发现 P0-1（范围口径矛盾）、P0-2（温层重导出消费链未打通）及 P1-3~8。本版已按复核修正 基线数字、明确「仅窗口内」口径、补容量/写锁/恢复 runbook 与消费链打通方案。 架构师独立复核已完成（有条件通过，推荐选项 1 的限定形态），其 5 项 P0 澄清已落地； P0-2 消费链已实施闭合：`--release-tag` 参数化、复用 `WarmLayerStore.connect()` 生成的 三键去重视图、血缘校验扩至父链全部物理层、契约测试覆盖 95 只新增与重叠键逐字段比对； `BASELINE` 保持为 data_version/血缘锚、只做依赖链成员断言，父选择取当前 checkpoint。 2026-12-26 实测闭合：契约测试 4 项通过，真实温层默认发布 1 层/367 文件、 checkpoint 8 层/560 文件全量校验与血缘锚断言通过，  默认发布完整回放 #89-94 `check_control()` 逐日净值比对通过。动工前只读核实已完成：95 只 PIT 快照 24,404/24,404 全覆盖，但 LTD 与摘牌日差 1～81 日历日、温层涨跌停参考价全 NULL，证据见 `aiDoc/data/20261226-1656-delisted-window-pit-coverage-and-limit-exposure.md`。 P1-3 `delist_reason` 分类清单与回填策略已落地 `aiDoc/data/20261226-1700-delisted-reason-classification-and-backfill-policy.md` （95 只：吸收合并 2 / 主动 1 / 强制 92，逐只证据等级 + 抽样复核）。 2026-12-26 用户确认 P0-1「仅窗口内」口径与 L0 覆盖率阈值 ≥0.95 并授权动工； 上游 4 项 P1 已收紧为可执行方案，按「本步骤只做数据层」处理，不作为数据回补动工阻断。 |
 | [`plans/20261226-1705-upstream-p1-tightening-for-steps-3-4.md`](plans/20261226-1705-upstream-p1-tightening-for-steps-3-4.md) | plan | 2026-12-26 | — | 步骤 3/4 上游金融专家 4 项 P1 的收紧方案：把换股权益转换、LTD 成交截止、 真判定验收充分性、回补口径承接写成可执行条款与判定契约；只归档方案与只读证据， 不改数据、代码、schema，不宣称 P0 或 P1 已关闭。 |
 | [`plans/20261228-0940-training-ic-v1-optimization-plan.md`](plans/20261228-0940-training-ic-v1-optimization-plan.md) | plan | 2026-12-28 | — | 把 20261228-0940 独立复核的三档优化建议转成带验收门槛、T 分级与阻断项的执行计划。 本轮只交付门槛与文档层，不擅自改写运行时因子口径或回测假设（T2，需评审并关闭 P0 后动工）。 |
+| [`plans/20261229-0405-ducklake-holdings-selection-plan.md`](plans/20261229-0405-ducklake-holdings-selection-plan.md) | plan | 2026-12-29 | — | — |
 | [`relations/20261024-1427-research-database-split.md`](relations/20261024-1427-research-database-split.md) | decision | 2026-10-24 | — | 决策不变；文中「6 张表」现为 7 张，研究库另含 strategy.external_observation。 |
 | [`relations/20261111-0300-intraday-snapshot-guard.md`](relations/20261111-0300-intraday-snapshot-guard.md) | decision | 2026-11-11 | — | — |
 | [`relations/20261111-1458-multi-source-reconciliation-activation.md`](relations/20261111-1458-multi-source-reconciliation-activation.md) | decision | 2026-11-11 | — | — |
