@@ -161,16 +161,19 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--store", required=True)
     ap.add_argument("--compare", help="local source archive timestamp, enables DuckLake")
+    ap.add_argument("--candidates", action="store_true")
     args = ap.parse_args()
     with localcontext(Context(prec=28)):
         if not args.compare:
+            if args.candidates:
+                ap.error("require paired verified source for candidates")
             data = run()
             print(data["seconds"], flush=True)
             archive(args.store, "source", data)
             return
         if not re.fullmatch(r"[0-9]{8}-[0-9]{4}", args.compare):
             ap.error("invalid source timestamp")
-        from scripts.research import lake_market
+        from scripts.research import lake_market, lake_pure_policy as policy
 
         ref = FOLDER / f"{args.compare}-lake-source.json.gz"
         contents = ref.read_bytes()
@@ -181,7 +184,20 @@ def main():
             closes = check(previous, data)
             print("identical closes", closes, data["seconds"], flush=True)
             data.update(snapshot=version, closes=closes, source_sha256=sha256(contents).hexdigest())
+            if args.candidates:
+                trial = run(policy.NAMES, policy.Book, prepared=prepared)
+                for a, b in zip(data["paths"], trial["paths"], strict=True):
+                    if b[: len(a)] != a:
+                        raise ValueError("candidate batch changed control books")
+                trial.update(
+                    snapshot=version,
+                    plan=policy.PLAN,
+                    policy=policy.VERSION,
+                    source_sha256=data["source_sha256"],
+                )
         archive(args.store, "control", data)
+        if args.candidates:
+            archive(args.store, "trial", trial)
 
 
 if __name__ == "__main__":

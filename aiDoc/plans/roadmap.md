@@ -1,6 +1,6 @@
 # Stock Master 路线图
 
-[离线湖验收](../data/20261229-1206-ducklake-verification.md)通过。固定研究快照只供显式读取，默认策略和原库读取路径不变。
+纯股账户按[持有和选股预登记](../research/20261229-0705-lake-pure-freeze.md)分项对照，[离线湖验收](../data/20261229-1206-ducklake-verification.md)通过。[持有复核与选股重排](../research/20261229-1205-lake-pure-results.md)均未达标，默认策略不变。
 
 先建立可复现、可审计、可回放的数据底座，再做因子、组合、回测和持仓管理。收益结论不得依赖无法解释的数据误差。
 

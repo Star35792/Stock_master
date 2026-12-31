@@ -7,7 +7,7 @@ note: 单一冻结代的只读研究入口。原发布链、元数据与默认�
 
 # 本地 DuckLake 的研究读取边界
 
-[快照 131 验收与文件摘要](20261229-1206-ducklake-verification.md)
+[快照 131 验收与文件摘要](20261229-1206-ducklake-verification.md) · [执行计划](../plans/20261229-0405-ducklake-holdings-selection-plan.md) · [纯股预登记](../research/20261229-0705-lake-pure-freeze.md)
 
 ## 选择和版本
 
@@ -32,7 +32,12 @@ $python = ".\.venv\Scripts\python.exe"
 $first = Get-Date -Format 'yyyyMMdd-HHmm'
 & $python -u -m scripts.research.lake_replay_audit --store $first
 $second = Get-Date -Format 'yyyyMMdd-HHmm'
-& $python -u -m scripts.research.lake_replay_audit --compare $first --store $second
+& $python -u -m scripts.research.lake_replay_audit --compare $first --store $second --candidates
+# 复算本次已封存的结果，无需重跑账户
+& $python -m scripts.research.lake_paired_report 20261229-0811
+& $python -m scripts.research.lake_execution_bounds
+# 新回放使用上一步打印的两个压缩档 SHA-256 在核对后重算
+# & $python -m scripts.research.lake_paired_report $second --source $first --trial-sha256 $trialHash --control-sha256 $controlHash --store
 ```
 
 重跑不带 limit 的迁移命令会检查来源，跳过同代已提交批次。已就绪时只核实封存文件、目录末端版本、表统计与事务账本。缺失、内容差异或来源移动须隔离诊断，不能手改指纹或补造完成标记。需要新版本时另审输入与目录。回滚只需退出 lake_market.snapshot() 或不提供 --compare，下一次 prepare_market 恢复原始路径。异常不会触发两条读取路径混用。策略晋级仍受原有硬门禁约束。
