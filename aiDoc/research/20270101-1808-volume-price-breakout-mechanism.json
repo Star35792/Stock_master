@@ -1,0 +1,505 @@
+{
+  "signal_counts": {
+    "tradable_rows": 4569961,
+    "breakout20_rows": 450326,
+    "entry_dates": 2435,
+    "symbols": 3208
+  },
+  "index_regime_coverage": {
+    "symbol": "000300.SH",
+    "first": "2017-12-15",
+    "last": "2026-12-25",
+    "sessions_with_ma20": 2191
+  },
+  "M1_runup": [
+    {
+      "breakout20": false,
+      "median_runup20": -0.012499999999999956,
+      "mean_runup20": -0.002305811992867962,
+      "median_drawdown20": 0.012658227848101111,
+      "n": 4119635
+    },
+    {
+      "breakout20": true,
+      "median_runup20": 0.12151115057089401,
+      "mean_runup20": 0.16993812324720892,
+      "median_drawdown20": -0.10834591391165288,
+      "n": 450326
+    }
+  ],
+  "M2_gap_decomposition": [
+    {
+      "breakout20": false,
+      "vol_bucket": "<1.0",
+      "n": 2836518,
+      "mean20": 0.0007504989209551691,
+      "excess20": 0.0015048260516330825,
+      "mean_cc20": -5.3353977287712245e-05,
+      "excess_cc20": 0.0019808604267118808,
+      "mean_gap": -0.0007888798190909981,
+      "median_gap": 0.0,
+      "low_open_freq": 0.4693370533872868,
+      "mean_day1_intraday": 0.0005397682562655215
+    },
+    {
+      "breakout20": false,
+      "vol_bucket": "1.5-2.0",
+      "n": 242864,
+      "mean20": 0.005583097683226946,
+      "excess20": -0.0027490768131285034,
+      "mean_cc20": 0.0027487334649525805,
+      "excess_cc20": -0.004065660383465879,
+      "mean_gap": -0.0028557292571993876,
+      "median_gap": -0.0016290435187339969,
+      "low_open_freq": 0.5580077738981487,
+      "mean_day1_intraday": 0.0028617346648868464
+    },
+    {
+      "breakout20": false,
+      "vol_bucket": "1.0-1.5",
+      "n": 886393,
+      "mean20": 0.004870126656020072,
+      "excess20": 0.0010456581600679644,
+      "mean_cc20": 0.003308504883261361,
+      "excess_cc20": 0.0008772928132301233,
+      "mean_gap": -0.0015586029712267467,
+      "median_gap": -0.000608272506082641,
+      "low_open_freq": 0.5137687233540879,
+      "mean_day1_intraday": 0.001804745544493122
+    },
+    {
+      "breakout20": true,
+      "vol_bucket": "1.0-1.5",
+      "n": 134582,
+      "mean20": 0.0007307337867802105,
+      "excess20": -0.00137255947364049,
+      "mean_cc20": 0.000802815480751182,
+      "excess_cc20": -0.0004842456587187641,
+      "mean_gap": 6.936888106970499e-05,
+      "median_gap": 0.0,
+      "low_open_freq": 0.49443461978570685,
+      "mean_day1_intraday": 0.00021386709437262228
+    },
+    {
+      "breakout20": false,
+      "vol_bucket": "2.0-3.0",
+      "n": 114094,
+      "mean20": 0.0007190252283395106,
+      "excess20": -0.008326283346277887,
+      "mean_cc20": -0.004388003111459759,
+      "excess_cc20": -0.01187984218503904,
+      "mean_gap": -0.005223511824854288,
+      "median_gap": -0.0032820192432966855,
+      "low_open_freq": 0.60984802005364,
+      "mean_day1_intraday": 0.003978696925365674
+    },
+    {
+      "breakout20": false,
+      "vol_bucket": "3.0-5.0",
+      "n": 32967,
+      "mean20": -0.013112785759330859,
+      "excess20": -0.01772655666441366,
+      "mean_cc20": -0.023775344553951683,
+      "excess_cc20": -0.02686241045171762,
+      "mean_gap": -0.010973856402602464,
+      "median_gap": -0.007653061224489721,
+      "low_open_freq": 0.692965692965693,
+      "mean_day1_intraday": 0.005085824961880024
+    },
+    {
+      "breakout20": false,
+      "vol_bucket": ">5.0",
+      "n": 6799,
+      "mean20": -0.027317735021817207,
+      "excess20": -0.028696584455050526,
+      "mean_cc20": -0.04958385102429107,
+      "excess_cc20": -0.04955617491017714,
+      "mean_gap": -0.023239568604492833,
+      "median_gap": -0.017681728880157066,
+      "low_open_freq": 0.7879099867627593,
+      "mean_day1_intraday": 0.008271742652323678
+    },
+    {
+      "breakout20": true,
+      "vol_bucket": "2.0-3.0",
+      "n": 91184,
+      "mean20": -0.004496709326283873,
+      "excess20": -0.009150258569693983,
+      "mean_cc20": -0.006318517471444386,
+      "excess_cc20": -0.009996244601533777,
+      "mean_gap": -0.0018869459351213535,
+      "median_gap": -0.002151116046897772,
+      "low_open_freq": 0.5625658010177224,
+      "mean_day1_intraday": 0.0013595904001724051
+    },
+    {
+      "breakout20": true,
+      "vol_bucket": "1.5-2.0",
+      "n": 99831,
+      "mean20": -0.0009760901005661319,
+      "excess20": -0.004679343083809533,
+      "mean_cc20": -0.0016460156690530888,
+      "excess_cc20": -0.004426718957050801,
+      "mean_gap": -0.0007079766894566169,
+      "median_gap": -0.0010272213662043672,
+      "low_open_freq": 0.5288337290020134,
+      "mean_day1_intraday": 0.0009423374991261028
+    },
+    {
+      "breakout20": true,
+      "vol_bucket": "<1.0",
+      "n": 66233,
+      "mean20": -0.0006862187271978021,
+      "excess20": -0.0012052018365322837,
+      "mean_cc20": 0.0016901626889423596,
+      "excess_cc20": 0.0019236713526329166,
+      "mean_gap": 0.002524978856445825,
+      "median_gap": 0.0,
+      "low_open_freq": 0.4447178898736279,
+      "mean_day1_intraday": -0.0010830965634021296
+    },
+    {
+      "breakout20": true,
+      "vol_bucket": "3.0-5.0",
+      "n": 45108,
+      "mean20": -0.014261446056612002,
+      "excess20": -0.018595527249764102,
+      "mean_cc20": -0.019027064778062597,
+      "excess_cc20": -0.02215645129301549,
+      "mean_gap": -0.004958414656462757,
+      "median_gap": -0.004908979546755343,
+      "low_open_freq": 0.611000266028199,
+      "mean_day1_intraday": 0.0016351985801186801
+    },
+    {
+      "breakout20": true,
+      "vol_bucket": ">5.0",
+      "n": 13388,
+      "mean20": -0.027139960915180183,
+      "excess20": -0.029380517550201157,
+      "mean_cc20": -0.03955480863798543,
+      "excess_cc20": -0.04036681437345052,
+      "mean_gap": -0.012962941783396478,
+      "median_gap": -0.012236735258038367,
+      "low_open_freq": 0.6779205258440394,
+      "mean_day1_intraday": 0.004963952657921602
+    }
+  ],
+  "M4_regime": [
+    {
+      "index_above_ma20": true,
+      "breakout20": false,
+      "vol_bucket": "2.0-3.0",
+      "n": 51562,
+      "mean20": 0.008322070011724287,
+      "excess20": -0.00600589053144011
+    },
+    {
+      "index_above_ma20": true,
+      "breakout20": false,
+      "vol_bucket": "1.0-1.5",
+      "n": 404313,
+      "mean20": 0.006658328448994751,
+      "excess20": 0.0017491402399032892
+    },
+    {
+      "index_above_ma20": true,
+      "breakout20": false,
+      "vol_bucket": "1.5-2.0",
+      "n": 111611,
+      "mean20": 0.01094544770893939,
+      "excess20": -0.0005823681716902733
+    },
+    {
+      "index_above_ma20": false,
+      "breakout20": false,
+      "vol_bucket": "<1.0",
+      "n": 1424997,
+      "mean20": 0.00377178454239017,
+      "excess20": 0.002465607642084168
+    },
+    {
+      "index_above_ma20": false,
+      "breakout20": false,
+      "vol_bucket": "1.0-1.5",
+      "n": 406646,
+      "mean20": 0.0059342115678386554,
+      "excess20": 0.00018461261845889547
+    },
+    {
+      "index_above_ma20": false,
+      "breakout20": false,
+      "vol_bucket": "2.0-3.0",
+      "n": 52561,
+      "mean20": -0.0026905037992387866,
+      "excess20": -0.01060353485270431
+    },
+    {
+      "index_above_ma20": false,
+      "breakout20": false,
+      "vol_bucket": "1.5-2.0",
+      "n": 110185,
+      "mean20": 0.003952980132759012,
+      "excess20": -0.005110813037391186
+    },
+    {
+      "index_above_ma20": false,
+      "breakout20": false,
+      "vol_bucket": ">5.0",
+      "n": 3240,
+      "mean20": -0.035198489070863606,
+      "excess20": -0.03240665344988626
+    },
+    {
+      "index_above_ma20": true,
+      "breakout20": false,
+      "vol_bucket": "<1.0",
+      "n": 1140880,
+      "mean20": 0.00024676612743370854,
+      "excess20": 0.000605690265604559
+    },
+    {
+      "index_above_ma20": true,
+      "breakout20": true,
+      "vol_bucket": "1.0-1.5",
+      "n": 85537,
+      "mean20": 0.005802029010060666,
+      "excess20": 0.0010317944724654888
+    },
+    {
+      "index_above_ma20": true,
+      "breakout20": true,
+      "vol_bucket": "2.0-3.0",
+      "n": 53677,
+      "mean20": 0.004450900750079743,
+      "excess20": -0.005390661270427981
+    },
+    {
+      "index_above_ma20": true,
+      "breakout20": true,
+      "vol_bucket": "1.5-2.0",
+      "n": 61941,
+      "mean20": 0.006144545222320823,
+      "excess20": -0.0016983684232539484
+    },
+    {
+      "index_above_ma20": true,
+      "breakout20": true,
+      "vol_bucket": "<1.0",
+      "n": 42802,
+      "mean20": 0.002457989042574406,
+      "excess20": 0.0012104084361011435
+    },
+    {
+      "index_above_ma20": true,
+      "breakout20": false,
+      "vol_bucket": ">5.0",
+      "n": 3012,
+      "mean20": -0.015155308720941034,
+      "excess20": -0.0238957909358754
+    },
+    {
+      "index_above_ma20": true,
+      "breakout20": false,
+      "vol_bucket": "3.0-5.0",
+      "n": 14438,
+      "mean20": -0.003106485702749134,
+      "excess20": -0.012709464405132407
+    },
+    {
+      "index_above_ma20": false,
+      "breakout20": true,
+      "vol_bucket": "1.0-1.5",
+      "n": 38986,
+      "mean20": -0.008323705876935017,
+      "excess20": -0.00820526587311897
+    },
+    {
+      "index_above_ma20": false,
+      "breakout20": true,
+      "vol_bucket": "3.0-5.0",
+      "n": 16167,
+      "mean20": -0.026304952428944404,
+      "excess20": -0.026274334058275416
+    },
+    {
+      "index_above_ma20": false,
+      "breakout20": false,
+      "vol_bucket": "3.0-5.0",
+      "n": 15833,
+      "mean20": -0.01722535160235962,
+      "excess20": -0.02068263795798023
+    },
+    {
+      "index_above_ma20": false,
+      "breakout20": true,
+      "vol_bucket": "1.5-2.0",
+      "n": 29556,
+      "mean20": -0.01297410233790419,
+      "excess20": -0.012788109505413673
+    },
+    {
+      "index_above_ma20": false,
+      "breakout20": true,
+      "vol_bucket": "2.0-3.0",
+      "n": 29118,
+      "mean20": -0.018097425068531806,
+      "excess20": -0.017936315317878235
+    },
+    {
+      "index_above_ma20": true,
+      "breakout20": true,
+      "vol_bucket": "3.0-5.0",
+      "n": 24852,
+      "mean20": -0.004503462757012808,
+      "excess20": -0.01466325985130177
+    },
+    {
+      "index_above_ma20": false,
+      "breakout20": true,
+      "vol_bucket": "<1.0",
+      "n": 18900,
+      "mean20": -0.00746394995228249,
+      "excess20": -0.009135008370299489
+    },
+    {
+      "index_above_ma20": true,
+      "breakout20": true,
+      "vol_bucket": ">5.0",
+      "n": 6679,
+      "mean20": -0.014203456651704777,
+      "excess20": -0.022967415893157112
+    },
+    {
+      "index_above_ma20": false,
+      "breakout20": true,
+      "vol_bucket": ">5.0",
+      "n": 5325,
+      "mean20": -0.03817246076639051,
+      "excess20": -0.03840676660182365
+    }
+  ],
+  "M5_strength_quintiles": {
+    "trend_pool": {
+      "trend_up_share_of_breakouts": 0.6363501108086143,
+      "quintiles": [
+        {
+          "quintile": 1,
+          "n": 57313,
+          "mean20": 0.0007715884767270107,
+          "excess20": 0.0015682600853701998,
+          "win20": 0.4520963830195593
+        },
+        {
+          "quintile": 2,
+          "n": 57313,
+          "mean20": -0.0005541495707479082,
+          "excess20": -6.75944582686433e-05,
+          "win20": 0.4452916441296041
+        },
+        {
+          "quintile": 3,
+          "n": 57313,
+          "mean20": -0.0008484980913319213,
+          "excess20": -0.0021076158233100393,
+          "win20": 0.4352241201821576
+        },
+        {
+          "quintile": 4,
+          "n": 57313,
+          "mean20": -0.006996518463007465,
+          "excess20": -0.008677378435458767,
+          "win20": 0.4146703191248059
+        },
+        {
+          "quintile": 5,
+          "n": 57313,
+          "mean20": -0.023162543988452754,
+          "excess20": -0.025329117108702334,
+          "win20": 0.3649259330343901
+        }
+      ]
+    },
+    "no_trend_pool": {
+      "trend_up_share_of_breakouts": null,
+      "quintiles": [
+        {
+          "quintile": 1,
+          "n": 32753,
+          "mean20": 0.006394947190059481,
+          "excess20": 0.0014327105515915572,
+          "win20": 0.4832229108783928
+        },
+        {
+          "quintile": 2,
+          "n": 32752,
+          "mean20": 0.0060627108815196245,
+          "excess20": 0.0006729105205735209,
+          "win20": 0.47765021983390327
+        },
+        {
+          "quintile": 3,
+          "n": 32752,
+          "mean20": 0.005549683441383788,
+          "excess20": -0.0010254312480357628,
+          "win20": 0.46659745969711774
+        },
+        {
+          "quintile": 4,
+          "n": 32752,
+          "mean20": 0.001964530564293246,
+          "excess20": -0.006117224699324033,
+          "win20": 0.45423180263800683
+        },
+        {
+          "quintile": 5,
+          "n": 32752,
+          "mean20": -0.010707276435284347,
+          "excess20": -0.01982865388507973,
+          "win20": 0.40373106985832924
+        }
+      ]
+    }
+  },
+  "M6_buy_weak": [
+    {
+      "deep_loser": false,
+      "n": 4139640,
+      "mean20": 0.00196993664988552,
+      "excess20": 0.0011490047291208452,
+      "win20": 0.4324344629001556
+    },
+    {
+      "deep_loser": true,
+      "n": 430321,
+      "mean20": -0.005462120315790109,
+      "excess20": -0.011053297275424607,
+      "win20": 0.376723422747205
+    }
+  ],
+  "study_window": {
+    "start": "2016-10-26",
+    "end": "2026-12-30"
+  },
+  "scenario_only": true,
+  "research_only": true,
+  "execution_eligible": false,
+  "release_tag": null,
+  "pre_registered_mechanisms": {
+    "M1": "breakout rows show materially larger prior 20-session run-up than non-breakout rows (chase-exhaustion)",
+    "M2": "signal-close to next-open gap is negative on median for breakout entries and low-open frequency near or above 60 percent (overnight erosion)",
+    "M3": "very heavy volume buckets (3.0-5.0, >5.0) show weaker day-1 intraday and forward returns than light buckets (distribution)",
+    "M4": "breakout excess20 is better when the index is above its MA20 than below (regime dependence)",
+    "M5": "strength ranking is monotonic increasing inside the trend-filtered pool but not outside (explains the H3 contradiction)",
+    "M6": "deep 20-session losers (drawdown >= 15 percent) show positive excess (short-term reversal mirror)"
+  },
+  "entry_blocked_rule": "entry open >= signal close * 1.095 treated as unbuyable gap-up proxy and excluded (no limit-price field available historically)",
+  "limitations": [
+    "Same P1 point-in-time caveats as the companion event study (global qfq, unverified historical ST membership).",
+    "One-word-board exclusion here uses an open >= 9.5 percent gap proxy instead of stored limit prices.",
+    "Regime test uses CSI 300 trusted index closes; dates without a 20-session index history are dropped from M4 only.",
+    "research_only: no qualification gate, no T2 review, no strategy or default changes."
+  ],
+  "code_version": "source-8243ae11dba287be5fda",
+  "script_sha256": "2c15a87ad2e94442f79dba574a190e5a23bc871bb8539b4953418d2602d485c0"
+}

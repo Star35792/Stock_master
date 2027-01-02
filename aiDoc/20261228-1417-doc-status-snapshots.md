@@ -1,13 +1,13 @@
 ---
 doc_type: index
 status: current
-as_of: 2026-12-30
+as_of: 2027-01-01
 note: >-
   由 scripts/doc_status_index.py 生成。索引日期取全部原文中最近的核实日。
 ---
 # 一次性快照 · 回测、实验和清单
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 179 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 182 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -36,6 +36,7 @@ note: >-
 | [`data/20261229-1206-ducklake-verification.md`](data/20261229-1206-ducklake-verification.md) | evidence | 2026-12-29 | — | — |
 | [`data/20261229-2135-dividend-index-receipt.md`](data/20261229-2135-dividend-index-receipt.md) | evidence | 2026-12-29 | — | — |
 | [`data/20261230-0605-period-statements-and-market-coverage.md`](data/20261230-0605-period-statements-and-market-coverage.md) | evidence | 2026-12-30 | — | — |
+| [`data/20261230-2304-valuation-history-2020-2024-backfill.md`](data/20261230-2304-valuation-history-2020-2024-backfill.md) | evidence | 2026-12-30 | — | — |
 | [`modules/20261227-2359-schema-v1-table-contracts.md`](modules/20261227-2359-schema-v1-table-contracts.md) | plan | 2026-12-27 | — | 保留 V1 初始设计，用于核查字段与约束沿革。 |
 | [`plans/20261118-1435-frontend-backend-capability-gap-analysis.md`](plans/20261118-1435-frontend-backend-capability-gap-analysis.md) | analysis | 2026-11-18 | — | — |
 | [`plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md`](plans/20261218-1016-pbo-backtest-overfit-diagnostic-plan.md) | plan | 2026-12-18 | — | PBO（回测过拟合概率）诊断脚本的详细落地方案，已实施并验证。 实现：`app/services/backtest_overfit.py`（CSCV-PBO + block bootstrap 纯函数）、 `scripts/factors/backtest_overfit_probability.py`（CLI 只读入口）、 `tests/test_backtest_overfit.py`（9 项单测）。冒烟：volume_stability_20 版本间 PBO=0、difference 模式 p=0.4689 不显著，均只读不写库。 |
@@ -190,3 +191,5 @@ note: >-
 | [`research/20261229-2108-income-exit-diagnostic-plan.md`](research/20261229-2108-income-exit-diagnostic-plan.md) | plan | 2026-12-29 | — | — |
 | [`research/20261229-2121-income-comparisons-plan.md`](research/20261229-2121-income-comparisons-plan.md) | plan | 2026-12-29 | — | — |
 | [`research/20261229-2145-income-exit-review.md`](research/20261229-2145-income-exit-review.md) | evidence | 2026-12-29 | — | — |
+| [`research/20261230-2113-income-yield-plan.md`](research/20261230-2113-income-yield-plan.md) | plan | 2026-12-30 | — | — |
+| [`research/20261230-2127-income-yield-results.md`](research/20261230-2127-income-yield-results.md) | evidence | 2026-12-30 | — | — |
