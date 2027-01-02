@@ -29,8 +29,7 @@ P0 已接入东方财富免 Cookie 估值和因子批处理。P0-3 全市场自�
 - V1 统一参考数据同步、采集和 raw → market 构建，支持 ETF/指数识别、交易日历、证券生命周期、复权与公司行为。API 支持缺日检测、多源对账、修复和质量评分 2.0。
 - 12 只行业 ETF 的[信号](../research/20261228-1229-industry-etf-signals.md)、[对照](../research/20261228-1238-industry-etf-results.md)和[单日相对轮动](../research/20261228-1716-playbook.md)仅供研究。
 - 因子框架含元数据、价量计算与命令行、横截面变换、行业中性化和统计报告。
-- 主板短线允许空仓，最多一个自然月。[初筛](../research/20261229-2214-short-term-factors.md)及[账户回测](../research/20261229-2310-short-signals-results.md)均未通过。
-- 流动性冲击[剔除证券](../research/20261230-0105-liquidity-exclusion-results.md)、[叠加因子](../research/20261230-0106-liquidity-factors-results.md)和[调整数量](../research/20261230-0110-liquidity-count-results.md)均未稳定改善，停止。
+- [主板短线归因](../research/20270101-1600-l-phase.md)。可空仓，限一自然月。[初筛](../research/20261229-2214-short-term-factors.md)、[回测](../research/20261229-2310-short-signals-results.md)、[去券商](../research/20261230-0105-liquidity-exclusion-results.md)、[因子](../research/20261230-0106-liquidity-factors-results.md)、[数量](../research/20261230-0110-liquidity-count-results.md)、[退出](../research/20261230-0204-liquidity-exit-results.md)、[去重](../research/20270101-1531-liquidity-fresh-results.md)均未通过。
 - [第一轮研究入口](../research/20261228-1827-playbook-guide.md)涵盖个股量价、股本、财务与指数回归。
 - [第二轮研究入口](../research/20261228-1943-playbook-round-two.md)含时段、行业、年报和换手参考价。采集期间可[只查发布缺口](../research/20261228-1939-stock-publication-gaps.md)。分钟与真实成交笔数待可信输入。
 - [第三轮研究入口与待补数据](../research/20261228-2055-playbook-round-three.md)汇总固定股票组、指数趋势、行业 ETF 量价、换手分布与精度核对。五分钟波动带和基金重仓待可信输入。

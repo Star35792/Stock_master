@@ -11,3 +11,5 @@ frontend/.bun-version text eol=lf
 /aiDoc/research/20261230-*-liquidity-*.md text eol=lf
 /deliverables/research/20261229-2353-liquidity-exclusion-*.csv text eol=crlf
 /deliverables/research/20261230-*-liquidity-*.csv text eol=crlf
+/deliverables/research/20261230-*-liquidity-exit-*.json.gz binary
+/deliverables/research/20270101-1556-liquidity-phase-*.csv text eol=crlf

@@ -1,13 +1,13 @@
 ---
 doc_type: index
 status: current
-as_of: 2026-12-30
+as_of: 2027-01-01
 note: >-
   由 scripts/doc_status_index.py 生成。索引日期取全部原文中最近的核实日。
 ---
 # 一次性快照 · 回测、实验和清单
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 183 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 188 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -194,3 +194,8 @@ note: >-
 | [`research/20261230-0105-liquidity-exclusion-results.md`](research/20261230-0105-liquidity-exclusion-results.md) | evidence | 2026-12-30 | — | — |
 | [`research/20261230-0106-liquidity-factors-results.md`](research/20261230-0106-liquidity-factors-results.md) | evidence | 2026-12-30 | — | — |
 | [`research/20261230-0110-liquidity-count-results.md`](research/20261230-0110-liquidity-count-results.md) | evidence | 2026-12-30 | — | — |
+| [`research/20261230-0124-liquidity-exit-plan.md`](research/20261230-0124-liquidity-exit-plan.md) | plan | 2026-12-30 | — | — |
+| [`research/20261230-0204-liquidity-exit-results.md`](research/20261230-0204-liquidity-exit-results.md) | evidence | 2026-12-30 | — | — |
+| [`research/20261230-2151-liquidity-fresh-plan.md`](research/20261230-2151-liquidity-fresh-plan.md) | plan | 2026-12-30 | — | — |
+| [`research/20270101-1531-liquidity-fresh-results.md`](research/20270101-1531-liquidity-fresh-results.md) | evidence | 2027-01-01 | — | — |
+| [`research/20270101-1600-l-phase.md`](research/20270101-1600-l-phase.md) | analysis | 2027-01-01 | — | — |
