@@ -7,7 +7,7 @@ note: >-
 ---
 # 现行文档 · 研究
 
-返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 190 份。
+返回[文档状态索引](20261115-1649-doc-status-index.md)。本页共 191 份。
 
 | 文档 | 类型 | 截至 | 取代/去向 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -201,3 +201,4 @@ note: >-
 | [`research/20261228-2055-playbook-round-three.md`](research/20261228-2055-playbook-round-three.md) | index | 2026-12-28 | — | — |
 | [`research/20270101-1741-volume-price-breakout-event-study.md`](research/20270101-1741-volume-price-breakout-event-study.md) | evidence | 2027-01-01 | — | — |
 | [`research/20270101-1808-volume-price-breakout-mechanism.md`](research/20270101-1808-volume-price-breakout-mechanism.md) | evidence | 2027-01-01 | — | — |
+| [`research/20270101-2124-breakout-tail-results.md`](research/20270101-2124-breakout-tail-results.md) | evidence | 2027-01-01 | — | — |

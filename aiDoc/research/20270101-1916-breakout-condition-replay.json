@@ -1,0 +1,304 @@
+{
+  "signal_counts": {
+    "tradable_rows": 4152818,
+    "breakout20_rows": 413540,
+    "entry_dates": 2174
+  },
+  "regime_days": {
+    "total": 2174,
+    "above_ma20": 1034,
+    "below_ma20": 1140
+  },
+  "holdout_split_date": "2020-08-24",
+  "top_n": 5,
+  "arms": {
+    "combo_mild": {
+      "positions": 5171,
+      "entry_dates_with_picks": 1043,
+      "candidate_day_counts": {
+        "mean": 82.01054650047939,
+        "median": 67.0,
+        "p90": 160.0,
+        "max": 507.0
+      },
+      "position_stats_by_split": {
+        "exploration": {
+          "n": 1751,
+          "mean20": 0.005204740504206449,
+          "median20": -0.008536585365853555,
+          "win20": 0.47001713306681897,
+          "net_mean20_25bp": 0.0027047405042064493,
+          "net_mean20_50bp": 0.0002047405042064493
+        },
+        "holdout": {
+          "n": 3420,
+          "mean20": 0.004978776589711911,
+          "median20": -0.009108842155169494,
+          "win20": 0.46286549707602337,
+          "net_mean20_25bp": 0.002478776589711911,
+          "net_mean20_50bp": -2.1223410288088995e-05
+        },
+        "full": {
+          "n": 5171,
+          "mean20": 0.0050552923147708815,
+          "median20": -0.008849557522123908,
+          "win20": 0.4652871784954554,
+          "net_mean20_25bp": 0.0025552923147708815,
+          "net_mean20_50bp": 5.529231477088142e-05
+        }
+      },
+      "slot_cum_gross": 0.2614485342392934,
+      "slot_cum_net25bp": 0.10727867777255473,
+      "slot_cum_net50bp": -0.028064911686700333,
+      "daily_marked": {
+        "cumulative": -0.14434065316931832,
+        "max_drawdown": 0.6088261092453026,
+        "exposure_share": 0.9036529680365297,
+        "marked_days": 1979
+      }
+    },
+    "combo_light": {
+      "positions": 5180,
+      "entry_dates_with_picks": 1049,
+      "candidate_day_counts": {
+        "mean": 122.3441372735939,
+        "median": 99.0,
+        "p90": 240.0,
+        "max": 680.0
+      },
+      "position_stats_by_split": {
+        "exploration": {
+          "n": 1752,
+          "mean20": 0.011017602888158824,
+          "median20": -0.00019120458891014325,
+          "win20": 0.5,
+          "net_mean20_25bp": 0.008517602888158823,
+          "net_mean20_50bp": 0.006017602888158824
+        },
+        "holdout": {
+          "n": 3428,
+          "mean20": 0.0031723950878546486,
+          "median20": -0.011501400632878522,
+          "win20": 0.45507584597432904,
+          "net_mean20_25bp": 0.0006723950878546486,
+          "net_mean20_50bp": -0.0018276049121453515
+        },
+        "full": {
+          "n": 5180,
+          "mean20": 0.005825832166258687,
+          "median20": -0.0076960414330098925,
+          "win20": 0.4702702702702703,
+          "net_mean20_25bp": 0.003325832166258687,
+          "net_mean20_50bp": 0.0008258321662586868
+        }
+      },
+      "slot_cum_gross": 0.2696192732276843,
+      "slot_cum_net25bp": 0.11361604755904797,
+      "slot_cum_net50bp": -0.023234441706627362,
+      "daily_marked": {
+        "cumulative": 0.060313861561390736,
+        "max_drawdown": 0.5019514765624347,
+        "exposure_share": 0.9082191780821918,
+        "marked_days": 1989
+      }
+    },
+    "chase_strong": {
+      "positions": 10865,
+      "entry_dates_with_picks": 2174,
+      "candidate_day_counts": {
+        "mean": 190.22079116835326,
+        "median": 151.0,
+        "p90": 369.0,
+        "max": 1645.0
+      },
+      "position_stats_by_split": {
+        "exploration": {
+          "n": 3255,
+          "mean20": -0.042161964956861496,
+          "median20": -0.07581573896353166,
+          "win20": 0.3204301075268817,
+          "net_mean20_25bp": -0.0446619649568615,
+          "net_mean20_50bp": -0.047161964956861493
+        },
+        "holdout": {
+          "n": 7610,
+          "mean20": -0.05034245910877055,
+          "median20": -0.09163381411210753,
+          "win20": 0.30013140604467803,
+          "net_mean20_25bp": -0.05284245910877055,
+          "net_mean20_50bp": -0.055342459108770545
+        },
+        "full": {
+          "n": 10865,
+          "mean20": -0.04789169901079872,
+          "median20": -0.08643483708664135,
+          "win20": 0.30621260929590427,
+          "net_mean20_25bp": -0.05039169901079872,
+          "net_mean20_50bp": -0.052891699010798716
+        }
+      },
+      "slot_cum_gross": -0.994793597113337,
+      "slot_cum_net25bp": -0.9960351887902105,
+      "slot_cum_net50bp": -0.9969807962365943,
+      "daily_marked": {
+        "cumulative": -0.9976369176433173,
+        "max_drawdown": 0.997716513555652,
+        "exposure_share": 1.0013698630136987,
+        "marked_days": 2193
+      }
+    }
+  },
+  "pool_benchmark": {
+    "days_with_signals": 2174,
+    "positions_total": 4152818,
+    "slot_cum_gross": 0.5008915976761006,
+    "slot_cum_net25bp": 0.1437835502382785,
+    "exploration_mean_ret20": 0.003933150309722874,
+    "holdout_mean_ret20": 0.0038022669492462457,
+    "mean_daily_positions": 1910.2198712051518
+  },
+  "index_buy_hold": {
+    "cumulative": -0.020688582261267685,
+    "max_drawdown": 0.45602577259234134,
+    "start": "2017-12-18",
+    "end": "2026-12-25",
+    "symbol": "000300.SH"
+  },
+  "recent_picks_combo_mild": [
+    {
+      "entry_date": "2026-08-12",
+      "symbols": [
+        "000571.SZ",
+        "002913.SZ",
+        "600206.SH",
+        "603198.SH",
+        "603786.SH"
+      ]
+    },
+    {
+      "entry_date": "2026-08-13",
+      "symbols": [
+        "002362.SZ",
+        "002757.SZ",
+        "003010.SZ",
+        "600693.SH",
+        "603334.SH"
+      ]
+    },
+    {
+      "entry_date": "2026-08-14",
+      "symbols": [
+        "001979.SZ",
+        "002779.SZ",
+        "002920.SZ",
+        "600829.SH",
+        "605060.SH"
+      ]
+    },
+    {
+      "entry_date": "2026-08-17",
+      "symbols": [
+        "003023.SZ",
+        "600176.SH",
+        "603026.SH",
+        "603995.SH",
+        "605006.SH"
+      ]
+    },
+    {
+      "entry_date": "2026-08-18",
+      "symbols": [
+        "000798.SZ",
+        "000988.SZ",
+        "002600.SZ",
+        "600584.SH",
+        "600875.SH"
+      ]
+    },
+    {
+      "entry_date": "2026-08-19",
+      "symbols": [
+        "000657.SZ",
+        "001221.SZ",
+        "600295.SH",
+        "603217.SH",
+        "603667.SH"
+      ]
+    },
+    {
+      "entry_date": "2026-11-30",
+      "symbols": [
+        "000027.SZ",
+        "002242.SZ",
+        "002718.SZ",
+        "600600.SH",
+        "603195.SH"
+      ]
+    },
+    {
+      "entry_date": "2026-12-01",
+      "symbols": [
+        "000683.SZ",
+        "002262.SZ",
+        "002420.SZ",
+        "600016.SH",
+        "600483.SH"
+      ]
+    },
+    {
+      "entry_date": "2026-12-02",
+      "symbols": [
+        "002080.SZ",
+        "002833.SZ",
+        "002916.SZ",
+        "600428.SH",
+        "603629.SH"
+      ]
+    },
+    {
+      "entry_date": "2026-12-03",
+      "symbols": [
+        "000021.SZ",
+        "002032.SZ",
+        "002248.SZ",
+        "002690.SZ",
+        "600522.SH"
+      ]
+    }
+  ],
+  "study_window": {
+    "start": "2016-10-26",
+    "end": "2026-12-30"
+  },
+  "release_tag": null,
+  "scenario_only": true,
+  "research_only": true,
+  "execution_eligible": false,
+  "replay_design": {
+    "arms": {
+      "combo_mild": "breakout20 AND vol_bucket = '1.0-1.5' AND index_above_ma20",
+      "combo_light": "breakout20 AND vol_bucket IN ('<1.0', '1.0-1.5') AND index_above_ma20",
+      "chase_strong": "breakout20"
+    },
+    "ranking": {
+      "combo_mild": "breakout_strength20 ASC, symbol",
+      "combo_light": "breakout_strength20 ASC, symbol",
+      "chase_strong": "breakout_strength20 DESC, symbol"
+    },
+    "top_n": 5,
+    "entry": "signal at close T when index (CSI 300) is above its MA20, buy at T+1 open; entry open >= signal close * 1.095 excluded as unbuyable gap proxy",
+    "exit": "close of the 20th symbol session after the signal date",
+    "position_stats": "per-position 20-session open-to-close return, split exploration/holdout at the last 30 percent of pool entry dates",
+    "slot_chain": "each entry date deploys 1/20 of equity into its picks; equity compounds (1 + mean_ret/20) per entry date",
+    "daily_marked": "equal-weight mean daily return of open positions, cash on days without positions",
+    "pool_benchmark": "slot chain over ALL eligible rows each day"
+  },
+  "limitations": [
+    "Same P1 point-in-time caveats as the companion studies (global qfq, unverified historical ST membership, LEAD skips suspended sessions).",
+    "Ranking within the mild pool is a design choice, not an optimized parameter; no parameter search was run.",
+    "Slot chaining understates capital use on cash days; daily-marked cumulative and drawdown are the realistic figures.",
+    "research_only: no qualification gate, no T2 review, no strategy or default changes; recent_picks are retrospective, not trade advice."
+  ],
+  "code_version": "source-8243ae11dba287be5fda",
+  "script_sha256": "a5dff22572c3b8cdaf5c5e4e3c3ad9f924a25c58ec818710e11b4fb59f26be16"
+}
